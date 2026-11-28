@@ -9,6 +9,7 @@ import { wechatAdapter } from "./wechat";
 import { telegramAdapter } from "./telegram";
 import { discordAdapter } from "./discord";
 import { matrixAdapter } from "./matrix";
+import { qqAdapter } from "./qq";
 import { channelLabel } from "./types";
 import type { ChannelAdapter, ChannelId, ChannelStatus, PluginChannelId } from "./types";
 
@@ -28,6 +29,7 @@ registerChannel(feishuAdapter);
 registerChannel(telegramAdapter);
 registerChannel(discordAdapter);
 registerChannel(matrixAdapter);
+registerChannel(qqAdapter);
 
 export function getChannelAdapter(id: ChannelId | string): ChannelAdapter | undefined {
   return adapters.get(id as ChannelId | PluginChannelId);

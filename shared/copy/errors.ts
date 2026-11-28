@@ -621,4 +621,30 @@ export const ERRORS = {
     zh: "这个通道还没有填凭据。先把机器人凭据填上，再启动。",
     en: "This channel has no credentials yet. Fill in the bot's credentials, then start it.",
   },
+  /**
+   * The QQ channel's settings form (C9.1).
+   *
+   * The AppID and AppSecret are the two values the platform issues and
+   * the access token is derived from; the portal Token is a legacy field.
+   */
+  "errors.qqCredentialsIncomplete": {
+    zh: "QQ 通道要 AppID 和 AppSecret 都填上（Token 是旧版字段，可以留空）。",
+    en: "The QQ channel needs both the AppID and the AppSecret (the Token is a legacy field and may be left empty).",
+  },
+  "errors.qqAppIdInvalid": {
+    zh: "AppID 看起来不对：它应该是 QQ 开放平台机器人管理端里的那串数字。",
+    en: "That AppID does not look right: it should be the number from the QQ Open Platform's bot console.",
+  },
+  "errors.qqIntentsInvalid": {
+    zh: "事件订阅 intents 要是一个非负整数（单聊默认 33554432）。",
+    en: "The event-subscription intents must be a non-negative integer (33554432 for private messages).",
+  },
+  "errors.qqCommandPrefixInvalid": {
+    zh: "命令前缀最多 8 个字符，而且不能有空格。",
+    en: "The command prefix may be at most 8 characters and cannot contain spaces.",
+  },
+  "errors.qqConnectionClosed": {
+    zh: "QQ 连接被平台关闭了（代码 {{code}}，不会自动重连）。检查 AppID / AppSecret、事件订阅权限与机器人状态，然后重新启动这个通道。",
+    en: "QQ closed the connection (code {{code}}) and will not reconnect: check the AppID / AppSecret, the event-subscription permissions and the bot's status, then start the channel again.",
+  },
 } satisfies CopyTable;

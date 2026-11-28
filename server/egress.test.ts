@@ -30,6 +30,7 @@ const CALL_SITES: Array<{ file: string; purpose: string }> = [
   { file: "server/channels/telegram.ts", purpose: "The Telegram Bot API, long polling and sends (C9.1)" },
   { file: "server/channels/discord.ts", purpose: "The Discord Gateway and REST API (C9.1)" },
   { file: "server/channels/matrix.ts", purpose: "The user's own Matrix homeserver (C9.1)" },
+  { file: "server/channels/qq.ts", purpose: "The QQ Open Platform gateway, token and message API (C9.1)" },
 ];
 
 function walk(dir: string, files: string[] = []): string[] {

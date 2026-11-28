@@ -102,6 +102,7 @@ import { feishuAdapter } from "./feishu";
 import { telegramAdapter } from "./telegram";
 import { discordAdapter } from "./discord";
 import { matrixAdapter } from "./matrix";
+import { qqAdapter } from "./qq";
 import { clearAllActivePersonas, getActivePersonaId, handleCommand } from "./commands";
 import { handleCommand as handleWechatCommand } from "../wechat/commands";
 
@@ -178,6 +179,7 @@ describe("channel adapter interface", () => {
       telegramAdapter,
       discordAdapter,
       matrixAdapter,
+      qqAdapter,
     ];
 
     for (const adapter of adapters) {
@@ -201,6 +203,7 @@ describe("channel adapter interface", () => {
       [telegramAdapter, "telegram"],
       [discordAdapter, "discord"],
       [matrixAdapter, "matrix"],
+      [qqAdapter, "qq"],
     ] as const) {
       expect(adapter.id).toBe(id);
       expect(adapter.requiresCredentials).toBe(true);

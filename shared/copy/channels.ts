@@ -172,6 +172,10 @@ export const CHANNELS = {
     zh: "飞书",
     en: "Feishu",
   },
+  "channels.channelNameQQ": {
+    zh: "QQ 机器人",
+    en: "QQ",
+  },
   "channels.channelLabelWechat": {
     zh: "微信（ClawBot）",
     en: "WeChat (ClawBot)",

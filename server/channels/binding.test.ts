@@ -77,6 +77,16 @@ describe("the code", () => {
     expect(isBindCommand("在吗")).toBe(false);
   });
 
+  it("recognises the channel's own command prefix", () => {
+    expect(isBindCommand("!bind 123456", "!")).toBe(true);
+    expect(isBindCommand("/bind 123456", "!")).toBe(false);
+    // An empty prefix means the bare word is the command.
+    expect(isBindCommand("bind 123456", "")).toBe(true);
+    // A regex-looking prefix is matched literally, not compiled.
+    expect(isBindCommand(".*bind 1", ".*")).toBe(true);
+    expect(isBindCommand("xxbind 1", ".*")).toBe(false);
+  });
+
   it("survives a cursor that is not JSON", async () => {
     cursor = "not json";
     expect(await readChannelCursor(1, "telegram")).toEqual({});
@@ -198,7 +208,7 @@ describe("the gate", () => {
 
 describe("every bot adapter gates its inbound path", () => {
   const ROOT = resolve(import.meta.dirname, "../..");
-  const ADAPTERS = ["telegram", "discord", "matrix"];
+  const ADAPTERS = ["telegram", "discord", "matrix", "qq"];
 
   it("asks the gate before it answers anything", () => {
     for (const channel of ADAPTERS) {
@@ -224,5 +234,10 @@ describe("every bot adapter gates its inbound path", () => {
     // room is observed as a joined room with exactly two members.
     expect(matrix).toContain("matrixRoomIsDirect");
     expect(matrix).toContain("membership=join");
+    const qq = readFileSync(resolve(ROOT, "server/channels/qq.ts"), "utf-8");
+    // The QQ channel only interprets C2C_MESSAGE_CREATE; a group @ message
+    // is not a private conversation and never reaches the pipeline.
+    expect(qq).toContain("C2C_MESSAGE_CREATE");
+    expect(qq).toContain('type !== "C2C_MESSAGE_CREATE"');
   });
 });

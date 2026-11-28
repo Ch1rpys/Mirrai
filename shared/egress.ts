@@ -550,6 +550,27 @@ export const EGRESS_ITEMS: EgressItem[] = [
     },
   },
   {
+    id: "channel-qq",
+    side: "server",
+    destination: {
+      zh: "QQ 开放平台（api.bot.qq.com：/gateway、/app/getAppAccessToken 与 /v2/users 消息接口）",
+      en: "The QQ Open Platform (api.bot.qq.com: /gateway, /app/getAppAccessToken and the /v2/users message API)",
+    },
+    payload: {
+      zh: "获取 access_token 的请求（AppID 与 AppSecret）；WebSocket 长连接（心跳与事件）；收到的和发出的单聊文本；access_token 在 Authorization 头与鉴权负载里",
+      en: "The access-token request (AppID and AppSecret); the WebSocket long connection (heartbeats and events); the direct messages received and sent; the access_token in the Authorization header and the identify payload",
+    },
+    when: {
+      zh: "用户自己启动 QQ 通道之后，持续发生",
+      en: "Continuously, after the user starts the QQ channel",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "在设置里停止这个通道，或清除它的凭据",
+      en: "Stop the channel in Settings, or clear its credentials",
+    },
+  },
+  {
     id: "channel-matrix",
     side: "server",
     destination: {
