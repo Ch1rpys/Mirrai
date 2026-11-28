@@ -83,10 +83,11 @@ nohup $NODE dist/index.js > /tmp/mirrai_server.log 2>&1 &
 
 ## 四、当前进度
 
-- 仓库累计 **1778 个提交**（`exec/v6`；`main` 仍是 `f71e77b`，本分支未合并），工作区**干净**。
-- 测试（阶段 1 收尾实测，`corepack pnpm gate` 不带 `--fast`、不带 `DATABASE_URL`）：**740 个文件 / 6424 个用例**（`715 passed | 25 skipped` 文件、`6286 passed | 138 skipped` 用例）；138 个跳过用例里 137 个是既有数据库测试，新增的 1 个来自 `server/db-sharing.test.ts` 的新用例（`skipIf(!DATABASE_URL)`，该文件已在 `skip-audit` 登记），没有非 DB 跳过。带 `DATABASE_URL` 顺序跑 29 个 DB 文件：`29 passed (29)` / `150 passed (150)` / **0 skipped**。迁移四步 + 43 次整段回滚/装回与基线逐项一致（表 62↔34、索引 171↔72、journal 84↔41、列 651↔369、`file_type` 7↔5 值；阶段 1 没有新增迁移）。`tsc --noEmit` 干净；客户端构建通过。
+- 仓库累计 **1785 个提交**（`exec/v6`；`main` 仍是 `f71e77b`，本分支未合并），工作区**干净**。
+- 测试（阶段 2 收尾实测，`corepack pnpm gate` 不带 `--fast`、不带 `DATABASE_URL`）：**741 个文件 / 6472 个用例**（`716 passed | 25 skipped` 文件、`6334 passed | 138 skipped` 用例）；138 个跳过用例仍是既有数据库测试，没有非 DB 跳过、没有新增 DB 跳过。带 `DATABASE_URL` 顺序跑 29 个 DB 文件：`29 passed (29)` / `150 passed (150)` / **0 skipped**。迁移四步 + **44 次**整段回滚/装回（表 62↔34、索引 171↔72、journal **85↔41**、列 651↔369、`file_type` 7↔5 值；阶段 2 新增 `0087_qq_channel`，channel 枚举多一个 `qq`，回滚后枚举值仍在）。`tsc --noEmit` 干净；客户端构建通过。
 - **2026-11-28 阶段 1（用户决定第一批）已完成**：A7 只记录（保留连续对话天数，不改代码/测试/UI）、C8.3 首次启动「新建还是还原」（默认 `MIRRAI_BOOTSTRAP_ADMIN=ask`，保留 `auto`/`manual` 与命令行入口）、C8.5 加密账号禁止新建/接受家庭分享（旧分享只读兼容）、C9.7 插件消息写 `messages.metadata.pluginId`（不加枚举、无迁移）、C9.8 群聊不加密/无日限两条边界。5 个提交 `f45ae9b6`/`f491325e`/`e6273cf3`/`bb08a3eb`/`9ce3db1c`；「待用户决定」从 11 条减到 **5 条**（剩 C8.8、C9.1、B9.1/B9.2、偏差 610/615/626/627、偏差 642），逐条见 `docs/exec-v6-progress.md` 的「用户决定（2026-11-28）」与批次日志「阶段 1 · 实现会话 · 2026-11-28」。
 - 第五轮修复轮（2026-11-28，`5517e749`/`8deb8e75`/`680c8828`）修好 C3.2 承诺守卫与 C6.3 地址尾巴，并清理低危证据/文档；第五轮修复后独立验收（三遍）通过；提交见进度文件批次日志「修复会话 · 2026-11-28 · 按『第四轮修复后独立验收』再修（收尾）」。
+- **2026-11-28 阶段 2（C9.1 QQ 官方机器人通道）已完成**：QQ 官方 WebSocket 长连接实现（`server/channels/qq.ts`），只处理单聊 `C2C_MESSAGE_CREATE`、六位口令绑定、未绑定不回不落库；设置页「机器人通道 → QQ」可填 AppID / AppSecret / Token（旧版）/ 环境 / intents / 命令前缀，凭据加密存 `channel_states.credentialsEnc`、只回打码 AppID，保存/清除/未配置状态齐全；`QQ_BOT_APP_ID` / `QQ_BOT_APP_SECRET` / `QQ_BOT_TOKEN` 作为无界面兜底（设置页优先）；迁移 `0087_qq_channel`；出站清单加 `channel-qq`。企业微信按用户决定不做、不列设置页。6 个提交 `affa2265`/`ee6ca53e`/`87d9427f`/`87f6f6f1`/`a369cabe`/`13193daa`；「待用户决定」从 5 条减到 **4 条**（剩 C8.8、B9.1/B9.2、偏差 610/615/626/627、偏差 642）。**C9.1 保持 🟡：真实 QQ 机器人账号没有验过**，见进度文件未验证清单与批次日志「阶段 2 · 实现会话 · 2026-11-28」。官方 Node SDK 存在（`@tencent-connect/qqbot-nodejs`）但不在依赖白名单，按用户决定自己实现官方 WS 协议、没有新增依赖。
 - `docs/AGENT-MISSION.md` 记到**第十五批**（写完之后**补第十六批**）。
 
 ### 这一轮刚修完的（都有提交、有测试）
