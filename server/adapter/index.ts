@@ -1,0 +1,73 @@
+/**
+ * The local adapter and the shallow fusion (B9.1 / B9.2).
+ *
+ * The app does not import this module at boot, and the module does not import
+ * a training framework: it is the data preparation, the plan (with the list of
+ * packages the user has to approve), the manifest and the pure shallow-fusion
+ * math. The training itself is a separate command (`pnpm adapter`), because
+ * it needs a stack that is deliberately not a dependency of the app.
+ */
+export * from "./types";
+export {
+  buildAdapterDataset,
+  buildAdapterDatasetFromInput,
+  assistantTextLines,
+  normalizeLine,
+  lineIsHeldOut,
+} from "./dataset";
+export {
+  ADAPTER_TRAINING_DEPENDENCIES,
+  ADAPTER_APPROVAL_ENV,
+  ADAPTER_APPROVAL_VALUE,
+  dependenciesForEngine,
+  detectTrainingEnvironment,
+  engineReady,
+  isTrainingApproved,
+} from "./dependencies";
+export {
+  MIN_SFT_EXAMPLES,
+  MIN_TA_TEXT_LINES,
+  PLAN_BATCH_SIZE,
+  PLAN_EPOCHS,
+  PLAN_MAX_STEPS,
+  describeAdapterPlan,
+  estimateTokens,
+  planAdapterTraining,
+} from "./plan";
+export {
+  ADAPTER_MANIFEST_VERSION,
+  adapterDirectory,
+  adapterManifestPath,
+  adapterStatus,
+  describeArtifacts,
+  fileSha256,
+  readAdapterManifest,
+  sha256,
+  writeAdapterManifest,
+} from "./manifest";
+export { datasetToJsonl, preferencesToJsonl, planToFile } from "./export";
+export {
+  BACKENDS_WITH_LOGITS,
+  DEFAULT_FUSION_CONFIG,
+  MAX_FUSION_BIAS,
+  MAX_FUSION_WEIGHT,
+  applyFusionBias,
+  backendSupportsFusion,
+  fusionBias,
+  fusionCandidates,
+  fusionSupportNote,
+} from "./fusion";
+export {
+  DEFAULT_TRAINING_TIMEOUT_MS,
+  commandAllowedForEngine,
+  createSpawnTrainingRunner,
+  runAdapterTraining,
+  suggestedTrainingCommand,
+} from "./train";
+export {
+  loadAdapterDataset,
+  loadAdapterSource,
+  heldOutFromCases,
+  preferenceSourcesFromRows,
+  toAdapterRecords,
+} from "./data";

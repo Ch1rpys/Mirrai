@@ -1,14 +1,18 @@
 /**
  * "Are we ready for a local adapter or a shallow fusion?" (B9.1 / B9.2)
  *
- * The two heavy approaches were locked in v5 behind conditions, and the
- * lock is not being lifted here. What this file adds is the answer to
- * "have the conditions been met yet?", as numbers rather than a feeling:
- * four conditions, each with the evidence behind it, and a final verdict.
+ * v5 locked the two heavy approaches behind conditions. On 2026-11-28 the
+ * user decided to build them, but the training still needs packages outside
+ * the dependency whitelist and a real GPU-class machine, so the conditions
+ * remain the advisory gate before a training run. This file answers "have the
+ * conditions been met yet?", as numbers rather than a feeling: four
+ * conditions, each with the evidence behind it, and a final verdict.
  *
- * It reads. It does not train anything, and it does not call a model —
- * even when the verdict is `true`, the answer is written into the progress
- * file for the user to decide.
+ * It reads. It does not train anything, and it does not call a model — the
+ * verdict feeds `pnpm adapter plan`, which is where the dependency approval
+ * and the actual run live. The adapter's pure parts (dataset, plan, manifest,
+ * shallow-fusion math) are in `server/adapter/`; the training runtime is not
+ * installed and is not a dependency.
  */
 import type { BlindSession, Persona } from "../../drizzle/schema";
 import { copy, type CopyKey, type Locale } from "@shared/copy";

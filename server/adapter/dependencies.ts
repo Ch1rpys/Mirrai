@@ -1,0 +1,232 @@
+/**
+ * The training dependencies the user has to approve (B9.1).
+ *
+ * The v5 plan said the local adapter would be QLoRA: on Apple Silicon with
+ * MLX, everywhere else with the llama.cpp family. None of those packages are
+ * on the handbook's dependency whitelist, so this module does not install or
+ * import any of them. It only:
+ *
+ *   - lists exactly what the training would need, with the purpose, the
+ *     licence and a rough size, so the approval can be given with the facts;
+ *   - probes what this machine already has (read-only: `python3 -c import`
+ *     and a PATH look-up, no installs, no downloads);
+ *   - reports the gap.
+ *
+ * The training path refuses to start unless the dependencies are present and
+ * the explicit approval variable is set. Nothing here is imported by the app
+ * at boot: the adapter is a command-line step, like `pnpm eval`.
+ */
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import type { AdapterDependency, AdapterEnvironmentReport } from "./types";
+
+/**
+ * The environment variable that records the user's approval.
+ *
+ * It is deliberately awkward: the user has to read the dependency list in
+ * `docs/local-adapter.md`, install them, and then set this to the exact word.
+ * The approval is for these packages, not for "some training stack".
+ */
+export const ADAPTER_APPROVAL_ENV = "MIRRAI_ADAPTER_TRAINING_APPROVED";
+export const ADAPTER_APPROVAL_VALUE = "yes";
+
+/** The packages and tools a training machine needs. */
+export const ADAPTER_TRAINING_DEPENDENCIES: AdapterDependency[] = [
+  {
+    name: "mlx-lm",
+    kind: "python-module",
+    purpose: {
+      zh: "Apple Silicon 上做 QLoRA 微调与本地推理（本机路线）",
+      en: "QLoRA fine-tuning and local inference on Apple Silicon (this machine's route)",
+    },
+    license: {
+      zh: "MIT（Apple 的 mlx-examples 仓库）",
+      en: "MIT (Apple's mlx-examples repository)",
+    },
+    approxDownloadMb: 80,
+    note: {
+      zh: "只支持 Apple Silicon；训练与推理都要它。许可证与体积按官方仓库说明，未在本机安装核对。",
+      en: "Apple Silicon only; needed for both training and inference. The licence and size follow the official repository and were not checked by installing it here.",
+    },
+  },
+  {
+    name: "mlx",
+    kind: "python-module",
+    purpose: {
+      zh: "mlx-lm 的底层数组与 Metal 运行时",
+      en: "The array and Metal runtime under mlx-lm",
+    },
+    license: { zh: "MIT", en: "MIT" },
+    approxDownloadMb: 40,
+    note: { zh: "随 mlx-lm 一起安装。", en: "Installed together with mlx-lm." },
+  },
+  {
+    name: "transformers",
+    kind: "python-module",
+    purpose: {
+      zh: "读取本地 instruct 模型的 tokenizer 与权重配置（两条路线都会用到）",
+      en: "Reads the tokenizer and weight configuration of the local instruct model (used by both routes)",
+    },
+    license: { zh: "Apache-2.0", en: "Apache-2.0" },
+    approxDownloadMb: 500,
+    note: { zh: "体积是估计值，以下载时为准。", en: "The size is an estimate; the download decides." },
+  },
+  {
+    name: "peft",
+    kind: "python-module",
+    purpose: {
+      zh: "非 MLX 路线的 LoRA/QLoRA 适配层",
+      en: "The LoRA/QLoRA adapter layer for the non-MLX route",
+    },
+    license: { zh: "Apache-2.0", en: "Apache-2.0" },
+    approxDownloadMb: 40,
+  },
+  {
+    name: "datasets",
+    kind: "python-module",
+    purpose: {
+      zh: "读本模块导出的 JSONL 训练集（可选；mlx-lm 与 llama.cpp 也能直接读 JSONL）",
+      en: "Reads the exported JSONL dataset (optional; mlx-lm and llama.cpp can read JSONL directly)",
+    },
+    license: { zh: "Apache-2.0", en: "Apache-2.0" },
+    approxDownloadMb: 60,
+    note: { zh: "可选依赖：不装时用导出的 JSONL 直接跑训练命令。", en: "Optional: without it, the training command reads the exported JSONL directly." },
+  },
+  {
+    name: "torch",
+    kind: "python-module",
+    purpose: {
+      zh: "非 Apple 平台用 PyTorch 训练时的后端（Apple Silicon 路线不需要）",
+      en: "The backend for training with PyTorch on non-Apple platforms (not needed on the Apple Silicon route)",
+    },
+    license: { zh: "BSD-3-Clause", en: "BSD-3-Clause" },
+    approxDownloadMb: 2_500,
+    note: { zh: "体积与 CUDA 版本相关；本机不装。", en: "The size depends on the CUDA build; not installed here." },
+  },
+  {
+    name: "llama.cpp",
+    kind: "binary",
+    purpose: {
+      zh: "非 Apple 平台的 QLoRA 训练与本地推理；浅融合（B9.2）还要求它能导出 logits",
+      en: "QLoRA training and local inference on non-Apple platforms; the shallow fusion (B9.2) also needs it to expose logits",
+    },
+    license: { zh: "MIT", en: "MIT" },
+    note: {
+      zh: "需要自行编译或使用官方 release（llama-finetune / llama-server）；本机没有安装。",
+      en: "Must be built or taken from an official release (llama-finetune / llama-server); not installed here.",
+    },
+  },
+];
+
+/** The dependencies for one engine, in the order they are needed. */
+export function dependenciesForEngine(engine: "mlx" | "llama.cpp"): AdapterDependency[] {
+  const wanted = engine === "mlx"
+    ? new Set(["mlx-lm", "mlx", "transformers"])
+    : new Set(["transformers", "peft", "torch", "llama.cpp"]);
+  return ADAPTER_TRAINING_DEPENDENCIES.filter((dependency) => wanted.has(dependency.name));
+}
+
+/**
+ * What the probe can answer. Injectable so the tests do not spawn Python.
+ */
+export interface DependencyProbe {
+  pythonVersion?: () => string | null;
+  moduleAvailable?: (name: string) => boolean;
+  binaryAvailable?: (name: string) => boolean;
+}
+
+/** `python3 --version`, or null when there is no Python at all. */
+function defaultPythonVersion(): string | null {
+  try {
+    const result = spawnSync("python3", ["--version"], { encoding: "utf8", timeout: 5_000 });
+    if (result.status !== 0) return null;
+    const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+    return output || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a Python module imports. Read-only; no install. */
+function defaultModuleAvailable(name: string): boolean {
+  // A binary dependency's name is not a module name.
+  if (name.includes("llama.cpp")) return defaultBinaryAvailable("llama-finetune");
+  try {
+    const result = spawnSync("python3", ["-c", `import ${name}`], {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+    });
+    return result.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a binary is on PATH. */
+function defaultBinaryAvailable(name: string): boolean {
+  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  return dirs.some((dir) => existsSync(path.join(dir, name)));
+}
+
+/**
+ * Probes the machine.
+ *
+ * It only reads: `python3 --version`, `import`ing a module, and looking for a
+ * binary on PATH. It does not install anything, download anything, or call a
+ * model.
+ */
+export function detectTrainingEnvironment(probe: DependencyProbe = {}): AdapterEnvironmentReport {
+  const pythonVersion = (probe.pythonVersion ?? defaultPythonVersion)();
+  const modules: Record<string, boolean> = {};
+  const binaries: Record<string, boolean> = {};
+  const missing: string[] = [];
+  for (const dependency of ADAPTER_TRAINING_DEPENDENCIES) {
+    const binaryName = dependency.name.includes("llama.cpp")
+      ? "llama-finetune"
+      : dependency.name;
+    const available = dependency.kind === "binary"
+      ? (probe.binaryAvailable ?? defaultBinaryAvailable)(binaryName)
+      : (probe.moduleAvailable ?? defaultModuleAvailable)(dependency.name);
+    if (dependency.kind === "binary") binaries[binaryName] = available;
+    else modules[dependency.name] = available;
+    if (!available) missing.push(dependency.name);
+  }
+  const report: AdapterEnvironmentReport = {
+    pythonVersion,
+    modules,
+    binaries,
+    missing,
+    ready: false,
+  };
+  // Ready means "at least one of the two engines has its whole stack"; a
+  // machine with MLX is not required to have torch, and the other way round.
+  report.ready = Boolean(pythonVersion)
+    && (engineReady(report, "mlx") || engineReady(report, "llama.cpp"));
+  return report;
+}
+
+/**
+ * Whether one engine's stack is complete on this machine.
+ *
+ * MLX route: python + mlx-lm + mlx + transformers (mlx-lm reads the exported
+ * JSONL directly). llama.cpp route: python + transformers + peft + torch + a
+ * `llama-finetune` binary. `datasets` is optional on both.
+ */
+export function engineReady(
+  environment: Pick<AdapterEnvironmentReport, "pythonVersion" | "modules" | "binaries">,
+  engine: "mlx" | "llama.cpp",
+): boolean {
+  if (!environment.pythonVersion) return false;
+  if (engine === "mlx") {
+    return ["mlx-lm", "mlx", "transformers"].every((name) => environment.modules[name] === true);
+  }
+  return ["transformers", "peft", "torch"].every((name) => environment.modules[name] === true)
+    && environment.binaries["llama-finetune"] === true;
+}
+
+/** Whether the operator has approved the dependencies by setting the env var. */
+export function isTrainingApproved(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env[ADAPTER_APPROVAL_ENV] ?? "").trim().toLowerCase() === ADAPTER_APPROVAL_VALUE;
+}

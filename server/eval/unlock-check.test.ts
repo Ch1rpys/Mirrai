@@ -5,7 +5,7 @@
  * to "are the conditions met yet?" — four conditions, each with its own
  * evidence, and "no data" never counts as a pass.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -241,12 +241,26 @@ describe("tellCategory", () => {
   });
 });
 
-describe("the training machinery is not here", () => {
-  it("has no adapter directory", () => {
-    expect(existsSync(resolve(ROOT, "server/adapter"))).toBe(false);
+describe("the training machinery is prepared but not installed", () => {
+  it("has the adapter preparation and no training runtime in the repo", () => {
+    expect(existsSync(resolve(ROOT, "server/adapter"))).toBe(true);
+    for (const name of [
+      "dataset.ts",
+      "dependencies.ts",
+      "plan.ts",
+      "manifest.ts",
+      "export.ts",
+      "fusion.ts",
+      "train.ts",
+      "data.ts",
+      "cli.ts",
+      "types.ts",
+    ]) {
+      expect(existsSync(resolve(ROOT, "server/adapter", name))).toBe(true);
+    }
   });
 
-  it("has no training dependency", () => {
+  it("has no training dependency in package.json", () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
@@ -256,11 +270,42 @@ describe("the training machinery is not here", () => {
       ...Object.keys(pkg.devDependencies ?? {}),
     ];
     const training = names.filter((name) =>
-      /(^|\/)(torch|transformers|peft|trl|onnx|onnxruntime|tensorflow|accelerate|bitsandbytes)(\/|$)/i.test(
+      /(^|\/)(torch|transformers|peft|trl|onnx|onnxruntime|tensorflow|accelerate|bitsandbytes|mlx|mlx-lm|datasets)(\/|$)/i.test(
         name,
       ),
     );
     expect(training).toEqual([]);
+  });
+
+  it("does not import a training package in the server code", () => {
+    const imports: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = resolve(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === "node_modules") continue;
+          walk(full);
+        } else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) {
+          for (const match of readFileSync(full, "utf8").matchAll(/from\s+["']([^"']+)["']/g)) {
+            imports.push(match[1]!);
+          }
+        }
+      }
+    };
+    walk(resolve(ROOT, "server"));
+    const banned = imports.filter((specifier) =>
+      /^(torch|transformers|peft|datasets|mlx|mlx-lm|accelerate|bitsandbytes)$/.test(specifier),
+    );
+    expect(banned).toEqual([]);
+  });
+
+  it("never installs or downloads anything from the adapter code", () => {
+    for (const name of readdirSync(resolve(ROOT, "server/adapter"))) {
+      if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
+      const source = readFileSync(resolve(ROOT, "server/adapter", name), "utf8");
+      expect(source).not.toMatch(/pip\s+install|npm\s+install|pnpm\s+add|brew\s+install/);
+      expect(source).not.toMatch(/\bfetch\s*\(/);
+    }
   });
 
   it("is wired into the eval command and answers from stored data", () => {
