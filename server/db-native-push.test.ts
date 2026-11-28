@@ -77,6 +77,35 @@ describe.skipIf(!process.env.DATABASE_URL)("the native push devices", () => {
     expect(await listNativePushDevices(second)).toHaveLength(0);
   });
 
+  it("does not carry a preview choice over to another account", async () => {
+    const first = nextUserId();
+    const second = nextUserId();
+    createdUsers.add(first);
+    createdUsers.add(second);
+    const token = `token-transfer-${first}-${"y".repeat(30)}`;
+
+    const row = await upsertNativePushDevice(first, {
+      token,
+      platform: "ios",
+      locale: "zh",
+    });
+    expect(await setNativePushDevicePreview(first, row!.id, true)).toBe(true);
+
+    // The shell registers on every launch without a preview field: the
+    // account that made the choice keeps it.
+    await upsertNativePushDevice(first, { token, platform: "ios", locale: "en" });
+    expect((await listNativePushDevices(first))[0]!.showPreview).toBe(true);
+
+    // The same install signs in with another account: the row moves, and
+    // the new account gets the default (no name, no text), not the old
+    // account's opt-in.
+    await upsertNativePushDevice(second, { token, platform: "ios", locale: "zh" });
+    expect(await listNativePushDevices(first)).toHaveLength(0);
+    const moved = (await listNativePushDevices(second))[0]!;
+    expect(moved.userId).toBe(second);
+    expect(moved.showPreview).toBe(false);
+  });
+
   it("only lets the owner remove or reconfigure a phone", async () => {
     const owner = nextUserId();
     const other = nextUserId();

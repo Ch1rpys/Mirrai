@@ -3644,7 +3644,9 @@ export async function listNativePushDevices(userId: number) {
  * The push token belongs to the install, not to the account, so the same
  * token registers once: signing in with another account moves the row to
  * that account instead of pushing the previous account's notifications to
- * the device. The locale and the preview choice are refreshed too.
+ * the device. The locale is refreshed; the preview choice stays with the
+ * account that made it, so a phone that moves to another account falls
+ * back to the "no name, no text" default (C8.1).
  */
 export async function upsertNativePushDevice(
   userId: number,
@@ -3675,7 +3677,15 @@ export async function upsertNativePushDevice(
         platform: input.platform,
         locale: input.locale ?? "zh",
         userAgent: input.userAgent ?? null,
-        ...(input.showPreview !== undefined ? { showPreview: input.showPreview } : {}),
+        /**
+         * The shell registers on every launch without a preview field,
+         * so "not provided" has to keep the choice for the same account.
+         * It must not carry that choice across an account change: the
+         * new account never opted in.
+         */
+        showPreview: input.showPreview !== undefined
+          ? input.showPreview
+          : sql`CASE WHEN ${nativePushDevices.userId} = ${userId} THEN ${nativePushDevices.showPreview} ELSE false END`,
       },
     })
     .returning();
