@@ -1,5 +1,45 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
+/** The fake SDK's record of what the adapter did with it. */
+const sdk = vi.hoisted(() => ({
+  ws: [] as any[],
+  started: 0,
+  closed: 0,
+  state: "connected" as string,
+}));
+
+/**
+ * The Feishu SDK is an optional dependency loaded with a dynamic import.
+ * The adapter tests need several clients started concurrently, so the
+ * socket is replaced with a fake that records every client.
+ */
+vi.mock("@larksuiteoapi/node-sdk", () => ({
+  AppType: { SelfBuild: 0 },
+  Domain: { Feishu: 0 },
+  Client: class {
+    im = { v1: { message: { create: async () => ({ code: 0 }) } } };
+  },
+  EventDispatcher: class {
+    register() {
+      return this;
+    }
+  },
+  WSClient: class {
+    constructor() {
+      sdk.ws.push(this);
+    }
+    async start() {
+      sdk.started += 1;
+    }
+    close() {
+      sdk.closed += 1;
+    }
+    getConnectionStatus() {
+      return { state: sdk.state };
+    }
+  },
+}));
+
 const getChannelBinding = vi.fn();
 const getPersonaById = vi.fn();
 const handleChannelChat = vi.fn();
@@ -9,11 +49,16 @@ const getActivePersonaId = vi.fn();
 const getChannelDefaultPersona = vi.fn();
 const getUserLocale = vi.fn();
 
+const getChannelState = vi.fn();
+const upsertChannelState = vi.fn();
+
 vi.mock("../db", () => ({
   getChannelBinding: (...a: unknown[]) => getChannelBinding(...a),
   getChannelDefaultPersona: (...a: unknown[]) => getChannelDefaultPersona(...a),
   getUserLocale: (...a: unknown[]) => getUserLocale(...a),
   getPersonaById: (...a: unknown[]) => getPersonaById(...a),
+  getChannelState: (...a: unknown[]) => getChannelState(...a),
+  upsertChannelState: (...a: unknown[]) => upsertChannelState(...a),
 }));
 
 vi.mock("./bridge", () => ({
@@ -23,9 +68,11 @@ vi.mock("./bridge", () => ({
 vi.mock("./commands", () => ({
   handleCommand: (...a: unknown[]) => handleCommand(...a),
   getActivePersonaId: (...a: unknown[]) => getActivePersonaId(...a),
+  clearAllActivePersonas: () => undefined,
 }));
 
-import { extractMessageText, handleFeishuEvent } from "./feishu";
+import { encryptSecret } from "../_core/crypto";
+import { extractMessageText, feishuAdapter, handleFeishuEvent } from "./feishu";
 
 describe("extractMessageText", () => {
   it("reads the text out of the JSON content field", () => {
@@ -361,5 +408,57 @@ describe("handleFeishuEvent", () => {
 
     expect(sent[0]).toBe("在的。");
     expect(sent[0]).not.toContain("/毕业");
+  });
+});
+
+describe("the Feishu adapter", () => {
+  const APP_ID = "cli_0123456789abcdef";
+  let credentialsEnc: string | null;
+  let stateStatus: string | null;
+
+  beforeEach(async () => {
+    sdk.ws.length = 0;
+    sdk.started = 0;
+    sdk.closed = 0;
+    sdk.state = "connected";
+    credentialsEnc = await encryptSecret(JSON.stringify({ appId: APP_ID, appSecret: "secret" }));
+    stateStatus = null;
+    getChannelState.mockImplementation(async () => ({
+      credentialsEnc,
+      status: stateStatus,
+      cursor: null,
+    }));
+    upsertChannelState.mockImplementation(async (_u: number, _c: string, data: {
+      status?: string;
+      lastError?: string | null;
+    }) => {
+      if ("status" in data) stateStatus = data.status ?? null;
+      return 1;
+    });
+  });
+
+  it("connects once when start is called twice", async () => {
+    await Promise.all([feishuAdapter.start(1, "zh"), feishuAdapter.start(1, "zh")]);
+    // The second start must not leave a second long connection behind:
+    // Feishu would deliver events to both, and stop() could only reach one.
+    expect(sdk.ws).toHaveLength(1);
+    expect(sdk.started).toBe(1);
+    await feishuAdapter.stop(1);
+    expect(sdk.closed).toBe(1);
+    expect(stateStatus).toBe("stopped");
+  });
+
+  it("does not connect when stop is pressed while it is starting", async () => {
+    let release: () => void = () => undefined;
+    getChannelState.mockImplementation(() => new Promise((resolve) => {
+      release = () => resolve({ credentialsEnc, status: stateStatus, cursor: null });
+    }));
+
+    const starting = feishuAdapter.start(1, "zh");
+    await feishuAdapter.stop(1);
+    release();
+    await starting.catch(() => undefined);
+    expect(sdk.ws).toHaveLength(0);
+    expect(stateStatus).toBe("stopped");
   });
 });

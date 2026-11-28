@@ -34,6 +34,11 @@ interface FeishuCredentials {
 interface RunningConnection {
   client: any;
   ws: any;
+  /**
+   * True only for the entry a `start` reserves before it has anything to
+   * put in it. See the note in `start`.
+   */
+  starting?: boolean;
 }
 
 const connections = new Map<number, RunningConnection>();
@@ -399,14 +404,45 @@ export class FeishuAdapter implements ChannelAdapter {
   }
 
   async start(userId: number, locale: Locale = "zh"): Promise<void> {
+    /**
+     * The connection slot is reserved synchronously, before the first await.
+     *
+     * Starting takes several awaits (read the credentials, load the SDK,
+     * start the socket) before the connection can be put in the map. Two
+     * starts in that window used to both pass this check and both connect,
+     * with the second entry overwriting the first — leaving a live socket
+     * that `stop()` could not reach; a stop pressed in that window could
+     * be overwritten by the connection that finished afterwards.
+     */
     if (connections.has(userId)) return;
+    const placeholder: RunningConnection = { client: null, ws: null, starting: true };
+    connections.set(userId, placeholder);
+    const isCurrent = () => connections.get(userId) === placeholder;
+    const giveUp = () => {
+      if (isCurrent()) connections.delete(userId);
+    };
 
-    const credentials = await readCredentials(userId);
+    let credentials: FeishuCredentials | null;
+    try {
+      credentials = await readCredentials(userId);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
     if (!credentials) {
+      giveUp();
       throw new Error(copy(locale, "errors.feishuNoCredentials"));
     }
 
-    const lark = await loadSdk(locale);
+    let lark: Awaited<ReturnType<typeof loadSdk>>;
+    try {
+      lark = await loadSdk(locale);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
 
     /**
      * The app id is checked before anything is started.
@@ -541,6 +577,16 @@ export class FeishuAdapter implements ChannelAdapter {
      * written when the socket is really up.
      */
     await ws.start({ eventDispatcher: dispatcher });
+    if (!isCurrent()) {
+      // A stop (or another start) replaced the reservation while the
+      // socket was coming up: the new socket belongs to nothing.
+      try {
+        ws.close?.();
+      } catch {
+        // Already closed.
+      }
+      return;
+    }
     connections.set(userId, { client, ws });
 
     const state = ws.getConnectionStatus?.();
@@ -567,6 +613,8 @@ export class FeishuAdapter implements ChannelAdapter {
       }).catch(() => {});
       throw new Error(message);
     }
+
+    if (connections.get(userId)?.client !== client) return;
 
     await db.upsertChannelState(userId, CHANNEL_ID, {
       status: "connected",
@@ -611,7 +659,7 @@ export class FeishuAdapter implements ChannelAdapter {
 
   async status(userId: number): Promise<ChannelStatus> {
     const state = await db.getChannelState(userId, CHANNEL_ID);
-    const connected = connections.has(userId);
+    const connected = Boolean(connections.get(userId)?.client);
     return {
       channel: CHANNEL_ID,
       connected,
@@ -627,7 +675,7 @@ export class FeishuAdapter implements ChannelAdapter {
     locale: Locale = "zh",
   ): Promise<void> {
     const connection = connections.get(userId);
-    if (!connection) {
+    if (!connection?.client) {
       throw new Error(copy(locale, "errors.feishuNotConnected"));
     }
     /**
