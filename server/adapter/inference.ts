@@ -67,28 +67,36 @@ function isLoopbackHost(hostname: string): boolean {
  * disabled for routing purposes, but it is reported separately so the CLI can
  * tell the user what to fix.
  */
-export function adapterInferenceSwitch(env: NodeJS.ProcessEnv = process.env): AdapterInferenceSwitch {
-  if ((env[ADAPTER_INFERENCE_ENV] ?? "").trim() !== ADAPTER_INFERENCE_ON) {
-    return { enabled: false, serverUrl: null, reason: "off" };
-  }
+/** The local server address, parsed from the environment, or why it is unusable. */
+function adapterServerAddress(env: NodeJS.ProcessEnv): {
+  serverUrl: string | null;
+  reason: "invalid-server-url" | "remote-server-not-allowed" | null;
+} {
   const raw = (env[ADAPTER_SERVER_URL_ENV] ?? "").trim() || DEFAULT_ADAPTER_SERVER_URL;
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    return { enabled: true, serverUrl: null, reason: "invalid-server-url" };
+    return { serverUrl: null, reason: "invalid-server-url" };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { enabled: true, serverUrl: null, reason: "invalid-server-url" };
+    return { serverUrl: null, reason: "invalid-server-url" };
   }
   if (!isLoopbackHost(url.hostname)) {
-    return { enabled: true, serverUrl: null, reason: "remote-server-not-allowed" };
+    return { serverUrl: null, reason: "remote-server-not-allowed" };
   }
-  return {
-    enabled: true,
-    serverUrl: url.toString().replace(/\/+$/, ""),
-    reason: "on",
-  };
+  return { serverUrl: url.toString().replace(/\/+$/, ""), reason: null };
+}
+
+export function adapterInferenceSwitch(env: NodeJS.ProcessEnv = process.env): AdapterInferenceSwitch {
+  if ((env[ADAPTER_INFERENCE_ENV] ?? "").trim() !== ADAPTER_INFERENCE_ON) {
+    return { enabled: false, serverUrl: null, reason: "off" };
+  }
+  const address = adapterServerAddress(env);
+  if (address.serverUrl === null) {
+    return { enabled: true, serverUrl: null, reason: address.reason ?? "invalid-server-url" };
+  }
+  return { enabled: true, serverUrl: address.serverUrl, reason: "on" };
 }
 
 export type AdapterInferenceReason =
@@ -121,6 +129,28 @@ export interface ResolveAdapterInferenceOptions {
   status?: (personaId: number, dataRoot?: string) => AdapterStatus;
 }
 
+/** The manifest and directory, once the address is known. */
+function loadAdapter(
+  personaId: number,
+  serverUrl: string,
+  options: ResolveAdapterInferenceOptions,
+): AdapterInference {
+  const dataRoot = options.dataRoot ?? resolveDataRoot();
+  const status = (options.status ?? adapterStatus)(personaId, dataRoot);
+  if (status.state === "not-trained") return { available: false, reason: "no-adapter" };
+  if (status.state === "invalid") return { available: false, reason: "invalid-adapter" };
+  return {
+    available: true,
+    personaId,
+    engine: status.manifest.engine,
+    baseModel: status.manifest.baseModel,
+    adapterPath: adapterDirectory(personaId, dataRoot),
+    serverUrl,
+    modelName: ADAPTER_SERVER_MODEL_NAME,
+    manifest: status.manifest,
+  };
+}
+
 /** Resolves whether this persona can be served by its local adapter. */
 export function resolveAdapterInference(
   personaId: number,
@@ -137,20 +167,27 @@ export function resolveAdapterInference(
         : "invalid-server-url",
     };
   }
-  const dataRoot = options.dataRoot ?? resolveDataRoot();
-  const status = (options.status ?? adapterStatus)(personaId, dataRoot);
-  if (status.state === "not-trained") return { available: false, reason: "no-adapter" };
-  if (status.state === "invalid") return { available: false, reason: "invalid-adapter" };
-  return {
-    available: true,
-    personaId,
-    engine: status.manifest.engine,
-    baseModel: status.manifest.baseModel,
-    adapterPath: adapterDirectory(personaId, dataRoot),
-    serverUrl: resolved.serverUrl,
-    modelName: ADAPTER_SERVER_MODEL_NAME,
-    manifest: status.manifest,
-  };
+  return loadAdapter(personaId, resolved.serverUrl, options);
+}
+
+/**
+ * The adapter availability for a caller that has its own switch.
+ *
+ * The voice-reference mode (B9.1) asks the local adapter for a style sample
+ * while the configured model writes the reply, so it must not depend on the
+ * replace-mode switch. The server address rules are the same: loopback only,
+ * and a missing/corrupt adapter is "not available" rather than an error.
+ */
+export function resolveAdapterAvailability(
+  personaId: number,
+  options: ResolveAdapterInferenceOptions = {},
+): AdapterInference {
+  const env = options.env ?? process.env;
+  const address = adapterServerAddress(env);
+  if (address.serverUrl === null) {
+    return { available: false, reason: address.reason ?? "invalid-server-url" };
+  }
+  return loadAdapter(personaId, address.serverUrl, options);
 }
 
 /** The port the resolved server URL points at. */

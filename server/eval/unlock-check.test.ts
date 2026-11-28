@@ -252,6 +252,7 @@ describe("the training machinery is prepared but not installed", () => {
       "export.ts",
       "fusion.ts",
       "fusion-provider.ts",
+      "voice-hint.ts",
       "train.ts",
       "training-config.ts",
       "inference.ts",

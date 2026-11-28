@@ -212,6 +212,13 @@ export interface PromptContext {
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   /** Instruction that the opening exchanges are old record lines. */
   seedTurnsNote?: string | null;
+  /**
+   * A fenced sample the local adapter wrote for this turn (B9.1).
+   *
+   * It is a reference for tone only; the configured model still writes the
+   * whole reply.
+   */
+  adapterVoiceSection?: string | null;
   styleReminderLines?: string[] | null;
   reanchorIssues?: ReanchorIssue[] | null;
   /**
@@ -437,6 +444,7 @@ export async function buildPromptBundleForPersona(
     nextMeetLine,
     periodId: context.periodId ?? null,
     seedTurnsNote: context.promptMode === "planner" ? null : context.seedTurnsNote ?? null,
+    adapterVoiceSection: context.promptMode === "planner" ? null : context.adapterVoiceSection ?? null,
     styleReminderLines: context.promptMode === "planner" ? null : context.styleReminderLines ?? null,
     reanchorIssues: context.promptMode === "planner" ? null : context.reanchorIssues ?? null,
   });

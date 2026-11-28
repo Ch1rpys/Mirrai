@@ -116,12 +116,12 @@ export const EGRESS_ITEMS: EgressItem[] = [
       en: "The local inference service you run yourself (MIRRAI_ADAPTER_SERVER_URL; http://127.0.0.1:8080/v1 by default; loopback only)",
     },
     payload: {
-      zh: "对话的系统提示词、历史和当前一句，以及适配器目录路径（请求里的 adapters 字段）。不联网、数据不出这台机器",
-      en: "The system prompt, the history and the current turn, plus the adapter directory path (the request's adapters field). No internet, nothing leaves this machine",
+      zh: "最近几条文字消息（语气参考模式）或整段对话（替换模式），以及适配器目录路径（请求里的 adapters 字段）；图片不会发给本地模型。不联网、数据不出这台机器",
+      en: "The last few text messages (voice-reference mode) or the whole conversation (replace mode), plus the adapter directory path (the request's adapters field); pictures are never sent to the local model. No internet, nothing leaves this machine",
     },
     when: {
-      zh: "用户打开 MIRRAI_ADAPTER_INFERENCE=on、这个分身有已训练的适配器，并且它回复时",
-      en: "With MIRRAI_ADAPTER_INFERENCE=on, when a persona with a trained adapter replies",
+      zh: "用户打开 MIRRAI_ADAPTER_VOICE=on（语气参考，推荐）或 MIRRAI_ADAPTER_INFERENCE=on（替换回复），这个分身有已训练的适配器，并且它回复时",
+      en: "With MIRRAI_ADAPTER_VOICE=on (style reference, recommended) or MIRRAI_ADAPTER_INFERENCE=on (replace the reply), when a persona with a trained adapter replies",
     },
     defaultOn: false,
     offHow: {

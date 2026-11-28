@@ -14,6 +14,7 @@ import type { LLMMessage, LLMProvider } from "../llm/types";
 import { llmService } from "../llm";
 import { resolveProviderForUser, resolveProviderForPurpose } from "../llm/user-provider";
 import { resolveAdapterReplyProvider } from "../adapter/routing";
+import { adapterVoiceSectionForTurn } from "../adapter/voice-hint";
 import { resolveStageProviders } from "../llm/stage-providers";
 import { sanitizeRoles } from "../llm/roles";
 import { inspectExtraBody } from "../llm/extra-body";
@@ -744,6 +745,13 @@ export async function composeMessages(params: {
   stancesSection?: string | null;
   /** The exemplars already chosen for this turn (C8.7). */
   exemplarSection?: string;
+  /**
+   * The fenced style reference the local adapter wrote for this turn (B9.1).
+   *
+   * Production leaves it undefined and lets this function ask the local
+   * adapter; a test passes it to avoid a local call.
+   */
+  adapterVoiceSection?: string | null;
 }): Promise<{
   messages: LLMMessage[];
   recalled: Array<{
@@ -844,6 +852,24 @@ export async function composeMessages(params: {
     now,
   });
 
+  /**
+   * The local adapter's style sample for this turn (B9.1).
+   *
+   * It conditions the prompt only: the configured model still writes the
+   * whole reply. Off by default; any local failure means "no section" and
+   * the prompt is exactly what it was before this feature existed.
+   */
+  const adapterVoiceSection =
+    params.adapterVoiceSection !== undefined
+      ? params.adapterVoiceSection
+      : await adapterVoiceSectionForTurn({
+          persona: params.persona,
+          userId: params.userId,
+          locale,
+          userMessage: params.userMessage,
+          history: history.map((row) => ({ role: row.role, content: row.content })),
+        });
+
   // The prompt is built in one place, so the one the user inspects is
   // the one the model works from. It carries everything the app knows:
   // who the persona is, who it is talking to, what has been happening
@@ -913,6 +939,7 @@ export async function composeMessages(params: {
     peopleSection: params.peopleSection,
     stancesSection: params.stancesSection,
     exemplarSection: params.exemplarSection,
+    adapterVoiceSection,
   });
 
   const recent = await Promise.all(

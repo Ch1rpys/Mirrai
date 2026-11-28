@@ -3704,6 +3704,29 @@ describe("composeMessages", () => {
 
     expect(messages[messages.length - 1].content).toBe("在吗");
   });
+
+  it("puts the local adapter's style reference in the system prompt when given one", async () => {
+    const { messages } = await composeMessages({
+      persona: persona(),
+      userId: 1,
+      userMessage: "今天好累",
+      contextLimit: 20,
+      adapterVoiceSection: "【TA 现在会怎么说话（示例）】\n只参考语气\nSAMPLE_MARKER",
+    });
+    expect(messages[0]!.role).toBe("system");
+    expect(String(messages[0]!.content)).toContain("SAMPLE_MARKER");
+  });
+
+  it("leaves the prompt without an adapter section when there is none", async () => {
+    const { messages } = await composeMessages({
+      persona: persona(),
+      userId: 1,
+      userMessage: "今天好累",
+      contextLimit: 20,
+    });
+    // The voice switch is off in tests, so no local call and no section.
+    expect(String(messages[0]!.content)).not.toContain("MATERIAL>>>");
+  });
 });
 
 /**

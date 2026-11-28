@@ -10,6 +10,7 @@ import {
   adapterServerCommand,
   adapterServerPort,
   describeAdapterInference,
+  resolveAdapterAvailability,
   resolveAdapterInference,
   type AdapterInference,
 } from "./inference";
@@ -240,5 +241,49 @@ describe("describeAdapterInference", () => {
     expect(line.zh).toContain("/models/instruct-7b");
     expect(line.en).toContain("/models/instruct-7b");
     expect(line.en).toContain("127.0.0.1");
+  });
+});
+
+describe("resolveAdapterAvailability", () => {
+  it("finds a verified adapter even while the replace-mode switch is off", () => {
+    // The voice-reference mode has its own switch; availability must not
+    // depend on the replace switch.
+    const dataRoot = tempRoot();
+    writeAdapter(dataRoot);
+    const resolved = resolveAdapterAvailability(7, {
+      env: {},
+      dataRoot,
+    });
+    expect(resolved.available).toBe(true);
+    if (!resolved.available) return;
+    expect(resolved.serverUrl).toBe(DEFAULT_ADAPTER_SERVER_URL);
+    expect(resolved.baseModel).toBe("/models/instruct-7b");
+  });
+
+  it("still refuses a remote or bad address", () => {
+    const dataRoot = tempRoot();
+    writeAdapter(dataRoot);
+    expect(resolveAdapterAvailability(7, {
+      env: { [ADAPTER_SERVER_URL_ENV]: "http://192.168.1.5:8080/v1" },
+      dataRoot,
+    })).toEqual({ available: false, reason: "remote-server-not-allowed" });
+    expect(resolveAdapterAvailability(7, {
+      env: { [ADAPTER_SERVER_URL_ENV]: "nope" },
+      dataRoot,
+    })).toEqual({ available: false, reason: "invalid-server-url" });
+  });
+
+  it("reports a missing or broken adapter as unavailable", () => {
+    const dataRoot = tempRoot();
+    expect(resolveAdapterAvailability(7, { env: {}, dataRoot })).toEqual({
+      available: false,
+      reason: "no-adapter",
+    });
+    writeAdapter(dataRoot);
+    writeFileSync(path.join(adapterDirectory(7, dataRoot), "adapters.safetensors"), "tampered");
+    expect(resolveAdapterAvailability(7, { env: {}, dataRoot })).toEqual({
+      available: false,
+      reason: "invalid-adapter",
+    });
   });
 });

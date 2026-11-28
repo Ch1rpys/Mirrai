@@ -691,6 +691,41 @@ export const V6 = {
     zh: "【你平时的几句话】",
     en: "【A few of your usual lines】",
   },
+  /**
+   * The local adapter as a style reference for the configured model (B9.1).
+   *
+   * The adapter writes a sample in the person's voice; the sample is fenced
+   * and the instruction says it is a reference for tone only. The configured
+   * model still writes the whole reply.
+   */
+  "prompt.adapterVoiceHeading": {
+    zh: "【TA 现在会怎么说话（示例）】",
+    en: "【How they would say it right now (sample)】",
+  },
+  "prompt.adapterVoiceNotice": {
+    zh: "下面是一条按 TA 的用词和节奏写的示例。只参考它的语气、长度、标点和分条方式；不要照抄其中的内容、事实、记忆或承诺，也不要把它当成 TA 说过的原话。",
+    en: "Below is a sample written in their wording and rhythm. Take only its tone, length, punctuation and line-splitting from it; do not copy its content, facts, memories or promises, and do not treat it as something they really said.",
+  },
+  "prompt.adapterVoiceInstruction": {
+    zh: "你在模仿「{{name}}」的聊天说话方式。根据下面最近几条对话，写出 {{name}} 现在会回的一条消息（最多两三条短消息，用换行分开）。只写消息本身：不要解释、不要旁白、不要加引号、不要用 Markdown。",
+    en: "You are imitating how {{name}} talks in chat. From the recent messages below, write the message {{name}} would send now (at most two or three short messages, separated by newlines). Write only the message: no explanation, no narration, no quotes, no Markdown.",
+  },
+  "prompt.adapterVoiceRecent": {
+    zh: "最近的对话：",
+    en: "Recent messages:",
+  },
+  "prompt.adapterVoiceJustSaid": {
+    zh: "对方刚说：",
+    en: "They just said:",
+  },
+  "prompt.adapterVoiceMeLabel": {
+    zh: "对方：",
+    en: "them: ",
+  },
+  "prompt.adapterVoiceThemLabel": {
+    zh: "自己：",
+    en: "you: ",
+  },
   "prompt.actClustersHeading": {
     zh: "【你做这件事时说过的话】",
     en: "【Lines you used when doing this】",

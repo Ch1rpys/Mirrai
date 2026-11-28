@@ -26,6 +26,7 @@ import {
   type AdapterInference,
 } from "./inference";
 import { createShallowFusionProvider } from "./fusion-provider";
+import { adapterVoiceEnabled } from "./voice-hint";
 import type { CharProbabilityModel } from "./types";
 import { resolveDataRoot } from "../bootstrap/bootstrap";
 
@@ -48,6 +49,7 @@ async function loadFusionModel(personaId: number, userId: number): Promise<CharP
 }
 
 export type AdapterRoutingReason =
+  | "voice-mode"
   | "adapter"
   | "off"
   | "invalid-server-url"
@@ -91,6 +93,16 @@ export function resolveAdapterReplyProvider(input: {
 }): AdapterRoutingDecision {
   const deps = input.deps ?? {};
   const env = deps.env ?? process.env;
+  /**
+   * The voice-reference mode is the switched-on shape of the adapter: the
+   * local model only writes a style sample for the prompt, and the
+   * configured provider still answers the turn. So it must win over the
+   * replace-mode routing below — the reply is never handed to the local
+   * model in that mode.
+   */
+  if (adapterVoiceEnabled(env)) {
+    return { provider: input.baseProvider, routed: false, reason: "voice-mode", fusion: false };
+  }
   /**
    * The switch is checked before any injected resolution: the default-off
    * guarantee must not depend on a seam a test replaced.

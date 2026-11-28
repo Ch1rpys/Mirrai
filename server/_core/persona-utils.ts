@@ -374,6 +374,13 @@ export interface SystemPromptOptions {
    */
   styleReminderLines?: string[] | null;
   /**
+   * A sample the local adapter wrote for this turn (B9.1).
+   *
+   * The configured model writes the whole reply; this section only says how
+   * it should sound. The caller has already fenced it.
+   */
+  adapterVoiceSection?: string | null;
+  /**
    * Which drift tells fired. Instruction: it sits outside the fence.
    */
   reanchorIssues?: ReanchorIssue[] | null;
@@ -803,6 +810,10 @@ export function buildSystemPromptParts(
               options.styleReminderLines.join("\n"),
             )
           : "",
+    },
+    {
+      kind: "volatile",
+      text: options.adapterVoiceSection || "",
     },
     {
       kind: "volatile",

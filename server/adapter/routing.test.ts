@@ -8,6 +8,7 @@ import {
   type AdapterInference,
 } from "./inference";
 import { ADAPTER_FUSION_ENV } from "./routing";
+import { ADAPTER_VOICE_ENV } from "./voice-hint";
 import type { LLMMessage, LLMOptions, LLMProvider } from "../llm/types";
 
 /**
@@ -333,5 +334,46 @@ describe("pictures stay on the model that can see them", () => {
     // Fusion would have sampled the local model three times; it ran zero.
     expect(local.calls).toBe(0);
     expect(base.calls).toBe(1);
+  });
+});
+
+describe("the voice-reference mode", () => {
+  it("keeps the configured provider and does not route the reply locally", () => {
+    const base = stubProvider("cloud");
+    const inference = vi.fn(() => available);
+    const localProvider = vi.fn(() => stubProvider("local"));
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: {
+        env: {
+          ...envOn,
+          [ADAPTER_VOICE_ENV]: "on",
+          [ADAPTER_FUSION_ENV]: "on",
+        },
+        inference,
+        localProvider,
+      },
+    });
+    expect(decision.routed).toBe(false);
+    expect(decision.reason).toBe("voice-mode");
+    expect(decision.fusion).toBe(false);
+    expect(decision.provider).toBe(base);
+    // The style sample is produced elsewhere; routing builds no local reply
+    // provider at all in this mode.
+    expect(inference).not.toHaveBeenCalled();
+    expect(localProvider).not.toHaveBeenCalled();
+  });
+
+  it("still turns the adapter off when the switch is not on", () => {
+    const base = stubProvider("cloud");
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: { env: envOn, inference: () => available, localProvider: () => stubProvider("local") },
+    });
+    expect(decision.reason).toBe("adapter");
   });
 });

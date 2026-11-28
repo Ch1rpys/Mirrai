@@ -135,3 +135,38 @@ describe("the fidelity gate under both layouts", () => {
     expect(source).toContain("checkPersonaStructure(completePersona(), layout)");
   });
 });
+
+describe("the local adapter's style reference (B9.1)", () => {
+  it("adds the fenced sample to the prompt when the caller passes one", async () => {
+    const { buildAdapterVoiceSection } = await import("../adapter/voice-hint");
+    const section = buildAdapterVoiceSection("在的呀\n早点睡", "zh");
+    const prompt = buildSystemPrompt(persona, {
+      locale: "zh",
+      adapterVoiceSection: section,
+    });
+    expect(prompt).toContain("在的呀");
+    expect(prompt).toContain("MATERIAL>>>");
+    // The heading says it is a reference for tone, not something they said.
+    expect(prompt).toContain("只参考");
+  });
+
+  it("leaves the prompt byte-for-byte unchanged when there is no sample", () => {
+    const withoutField = buildSystemPrompt(persona, { locale: "zh" });
+    const withNull = buildSystemPrompt(persona, { locale: "zh", adapterVoiceSection: null });
+    expect(withNull).toBe(withoutField);
+    expect(withoutField).not.toContain("MATERIAL");
+  });
+
+  it("does not put the sample into the planner prompt", async () => {
+    const { buildAdapterVoiceSection } = await import("../adapter/voice-hint");
+    const section = buildAdapterVoiceSection("在的呀", "zh");
+    const prompt = buildSystemPrompt(persona, {
+      locale: "zh",
+      promptMode: "planner",
+      adapterVoiceSection: section,
+    });
+    // The planner prompt has no speaking-style sections; the sample must not
+    // leak into it even if a caller passes one.
+    expect(prompt).not.toContain("只参考");
+  });
+});
