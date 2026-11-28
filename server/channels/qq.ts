@@ -934,17 +934,62 @@ class QQAdapter implements ChannelAdapter {
   }
 
   async start(userId: number, locale: Locale = "zh"): Promise<void> {
-    const credentials = await readQQCredentials(userId);
-    if (!credentials) {
-      throw new Error(copy(locale, "errors.channelCredentialsMissing"));
-    }
+    /**
+     * The slot is reserved synchronously, before the first await.
+     *
+     * Starting takes several awaits (read the credentials, make a bind code,
+     * write the state) before the gateway can open. Two starts in that window
+     * used to both see "nothing running", both connect, and the platform
+     * delivered every event twice; a stop pressed in that window could be
+     * overwritten by the connection that finished setting up afterwards.
+     * Reserving first gives the second call something to replace: it aborts
+     * this attempt, so only one gateway can be live and a stop wins.
+     */
     cancelRunning(userId);
     const controller = new AbortController();
-    await ensureBindCode(userId, CHANNEL_ID);
-    await db.upsertChannelState(userId, CHANNEL_ID, {
-      status: "running",
-      lastError: null,
-    });
+    const entry: RunningChannel = {
+      controller,
+      ready: false,
+      done: Promise.resolve(),
+    };
+    running.set(userId, entry);
+    const isCurrent = () => running.get(userId) === entry;
+    const giveUp = () => {
+      if (isCurrent()) running.delete(userId);
+      return;
+    };
+
+    let credentials: Awaited<ReturnType<typeof readQQCredentials>>;
+    try {
+      credentials = await readQQCredentials(userId);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    if (!credentials) {
+      giveUp();
+      throw new Error(copy(locale, "errors.channelCredentialsMissing"));
+    }
+
+    try {
+      await ensureBindCode(userId, CHANNEL_ID);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+
+    try {
+      await db.upsertChannelState(userId, CHANNEL_ID, {
+        status: "running",
+        lastError: null,
+      });
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
 
     const tokenManager = new QQTokenManager(credentials);
     const sendText = async (
@@ -956,12 +1001,6 @@ class QQAdapter implements ChannelAdapter {
       await sendQQMessage(fetch, credentials, accessToken, userOpenId, text, sent);
     };
 
-    const entry: RunningChannel = {
-      controller,
-      ready: false,
-      done: Promise.resolve(),
-    };
-
     /**
      * Only the connection that is still the one running may write state.
      *
@@ -970,8 +1009,6 @@ class QQAdapter implements ChannelAdapter {
      * asynchronous), and its "reconnecting" write would then overwrite the
      * new state — or a "stopped" status the user just asked for.
      */
-    const isCurrent = () => running.get(userId) === entry;
-
     entry.done = runQQGateway({
       userId,
       credentials,
@@ -1017,7 +1054,6 @@ class QQAdapter implements ChannelAdapter {
     }).catch((error) => {
       console.warn("[QQ] The gateway loop stopped:", (error as Error).message);
     });
-    running.set(userId, entry);
   }
 
   async stop(userId: number): Promise<void> {

@@ -942,6 +942,49 @@ describe("the adapter", () => {
     );
   });
 
+  it("connects once even when start is called twice", async () => {
+    await qqAdapter.setCredentials(1, { appId: "102000000", appSecret: "secret" });
+    const { fetchImpl } = fakeFetch();
+    const webSockets: FakeSocket[] = [];
+    class FakeWebSocket extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        webSockets.push(this);
+      }
+    }
+    vi.stubGlobal("fetch", fetchImpl);
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+
+    await Promise.all([qqAdapter.start(1, "zh"), qqAdapter.start(1, "zh")]);
+    await until(() => webSockets.length >= 1, "the running socket");
+    // A second setup that is still in flight must not open a second live
+    // gateway: the platform would deliver every event twice.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(webSockets.filter((socket) => socket.closed === null)).toHaveLength(1);
+    await qqAdapter.stop(1);
+  });
+
+  it("does not connect when stop is pressed while it is starting", async () => {
+    await qqAdapter.setCredentials(1, { appId: "102000000", appSecret: "secret" });
+    const { fetchImpl } = fakeFetch();
+    const webSockets: FakeSocket[] = [];
+    class FakeWebSocket extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        webSockets.push(this);
+      }
+    }
+    vi.stubGlobal("fetch", fetchImpl);
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+
+    const starting = qqAdapter.start(1, "zh");
+    await qqAdapter.stop(1);
+    await starting.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(webSockets.filter((socket) => socket.closed === null)).toHaveLength(0);
+    expect(stateStatus).toBe("stopped");
+  });
+
   it("reports unconfigured, connects on READY, and stops on demand", async () => {
     await qqAdapter.setCredentials(1, {
       appId: "102000000",
