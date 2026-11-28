@@ -324,6 +324,24 @@ export async function runDiscordGateway(params: {
       // The promise lasts as long as the connection: it resolves when the
       // socket closes, which is when the loop reconnects.
       await new Promise<void>((resolve, reject) => {
+        /**
+         * A stop must close the socket, not only abort the controller.
+         *
+         * The loop only notices the abort after the socket closes, so
+         * without this the connection stayed open after the channel was
+         * stopped and its MESSAGE_CREATE events kept reaching the handler.
+         */
+        const onAbort = () => {
+          try {
+            socket.close();
+          } catch {
+            // Already closed.
+          }
+          resolve();
+        };
+        const forgetAbort = () => params.signal.removeEventListener("abort", onAbort);
+        params.signal.addEventListener("abort", onAbort, { once: true });
+        if (params.signal.aborted) onAbort();
         socket.addEventListener("open", () => undefined);
         socket.addEventListener("error", (event: unknown) => {
           reject(event instanceof Error ? event : new Error("The Discord socket failed."));
@@ -382,7 +400,10 @@ export async function runDiscordGateway(params: {
             }
           }
         });
-        socket.addEventListener("close", () => resolve());
+        socket.addEventListener("close", () => {
+          forgetAbort();
+          resolve();
+        });
       });
     } catch (error) {
       params.onError?.(error as Error);
@@ -407,13 +428,53 @@ export const discordAdapter: ChannelAdapter = {
   requiresCredentials: true,
 
   async start(userId: number, locale: Locale = "zh"): Promise<void> {
-    const credentials = await readCredentials(userId);
-    if (!credentials) throw new Error(copy(locale, "errors.channelCredentialsMissing"));
+    /**
+     * The slot is reserved synchronously, before the first await — see the
+     * note in telegram.ts. Two starts in that window used to both connect,
+     * and Discord delivered every event twice; a stop pressed in that
+     * window could be overwritten by the connection that finished setting
+     * up afterwards.
+     */
     cancelRunning(userId);
     const controller = new AbortController();
-    await ensureBindCode(userId, CHANNEL_ID);
-    await db.upsertChannelState(userId, CHANNEL_ID, { status: "running", lastError: null });
-    const done = runDiscordGateway({
+    const run: { controller: AbortController; done: Promise<void> } = {
+      controller,
+      done: Promise.resolve(),
+    };
+    running.set(userId, run);
+    const isCurrent = () => running.get(userId) === run;
+    const giveUp = () => {
+      if (isCurrent()) running.delete(userId);
+    };
+
+    let credentials: Awaited<ReturnType<typeof readCredentials>>;
+    try {
+      credentials = await readCredentials(userId);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    if (!credentials) {
+      giveUp();
+      throw new Error(copy(locale, "errors.channelCredentialsMissing"));
+    }
+
+    try {
+      await ensureBindCode(userId, CHANNEL_ID);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    try {
+      await db.upsertChannelState(userId, CHANNEL_ID, { status: "running", lastError: null });
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    run.done = runDiscordGateway({
       token: credentials.botToken,
       signal: controller.signal,
       onMessage: (message) =>
@@ -433,7 +494,6 @@ export const discordAdapter: ChannelAdapter = {
     }).catch((error) => {
       console.warn("[Discord] The gateway loop stopped:", (error as Error).message);
     });
-    running.set(userId, { controller, done });
   },
 
   async stop(userId: number): Promise<void> {

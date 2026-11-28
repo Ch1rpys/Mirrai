@@ -413,15 +413,63 @@ export const matrixAdapter: ChannelAdapter = {
   requiresCredentials: true,
 
   async start(userId: number, locale: Locale = "zh"): Promise<void> {
-    const credentials = await readCredentials(userId);
-    if (!credentials) throw new Error(copy(locale, "errors.channelCredentialsMissing"));
+    /**
+     * The slot is reserved synchronously, before the first await — see the
+     * note in telegram.ts. Two starts in that window used to both sync, so
+     * Matrix delivered every event twice; a stop pressed in that window
+     * could be overwritten by the sync that finished setting up afterwards.
+     */
     cancelRunning(userId);
     const controller = new AbortController();
-    const ownUserId = await matrixWhoAmI(fetch, credentials);
-    await ensureBindCode(userId, CHANNEL_ID);
+    const run: { controller: AbortController; done: Promise<void> } = {
+      controller,
+      done: Promise.resolve(),
+    };
+    running.set(userId, run);
+    const isCurrent = () => running.get(userId) === run;
+    const giveUp = () => {
+      if (isCurrent()) running.delete(userId);
+    };
+
+    let credentials: Awaited<ReturnType<typeof readCredentials>>;
+    try {
+      credentials = await readCredentials(userId);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    if (!credentials) {
+      giveUp();
+      throw new Error(copy(locale, "errors.channelCredentialsMissing"));
+    }
+
+    let ownUserId: string;
+    try {
+      ownUserId = await matrixWhoAmI(fetch, credentials);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+
+    try {
+      await ensureBindCode(userId, CHANNEL_ID);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
     const cursor = await readChannelCursor(userId, CHANNEL_ID);
-    await db.upsertChannelState(userId, CHANNEL_ID, { status: "running", lastError: null });
-    const done = runMatrixSync({
+    if (!isCurrent()) return;
+    try {
+      await db.upsertChannelState(userId, CHANNEL_ID, { status: "running", lastError: null });
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    run.done = runMatrixSync({
       credentials,
       ownUserId,
       signal: controller.signal,
@@ -442,7 +490,6 @@ export const matrixAdapter: ChannelAdapter = {
     }).catch((error) => {
       console.warn("[Matrix] The sync loop stopped:", (error as Error).message);
     });
-    running.set(userId, { controller, done });
   },
 
   async stop(userId: number): Promise<void> {

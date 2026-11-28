@@ -36,16 +36,22 @@ import {
   handleMatrixInbound,
   handleMatrixMessage,
   interpretMatrixSync,
+  matrixAdapter,
   matrixRoomIsDirect,
   matrixRoomMemberCount,
   normalizeHomeserverUrl,
   runMatrixSync,
   sendMatrixMessage,
+  setMatrixCredentials,
   type MatrixCredentials,
   type MatrixMessage,
 } from "./matrix";
 
 let cursor: string | null;
+/** The stored credentials; the adapter reads this through `getChannelState`. */
+let credentialsEnc: string | null;
+/** The status last written, so the tests can check what the adapter said. */
+let stateStatus: string | null;
 let binding: { id: number; personaId: number; isActive: boolean } | null;
 
 function message(overrides: Partial<MatrixMessage> = {}): MatrixMessage {
@@ -61,10 +67,22 @@ function message(overrides: Partial<MatrixMessage> = {}): MatrixMessage {
 beforeEach(() => {
   vi.clearAllMocks();
   cursor = JSON.stringify({ bindCode: "123456", bindAttempts: 0 });
+  credentialsEnc = null;
+  stateStatus = null;
   binding = null;
-  getChannelState.mockImplementation(async () => ({ cursor, status: "running" }));
-  upsertChannelState.mockImplementation(async (_u: number, _c: string, data: { cursor?: string | null }) => {
+  getChannelState.mockImplementation(async () => ({
+    cursor,
+    status: stateStatus ?? "running",
+    credentialsEnc,
+  }));
+  upsertChannelState.mockImplementation(async (_u: number, _c: string, data: {
+    cursor?: string | null;
+    credentialsEnc?: string | null;
+    status?: string;
+  }) => {
     if ("cursor" in data) cursor = data.cursor ?? null;
+    if ("credentialsEnc" in data) credentialsEnc = data.credentialsEnc ?? null;
+    if ("status" in data) stateStatus = data.status ?? null;
     return 1;
   });
   getChannelBinding.mockImplementation(async () => binding ?? undefined);
@@ -346,4 +364,50 @@ describe("the sync loop", () => {
     expect(calls).toBe(2);
     expect(urls[0]).not.toContain("since=");
   }, 10_000);
+});
+
+describe("the Matrix adapter", () => {
+  const HOMESERVER = "https://matrix.example.org";
+
+  function countingFetch() {
+    const syncCalls: string[] = [];
+    const fetchImpl = vi.fn((input: unknown, init?: { signal?: AbortSignal }) => {
+      const url = String(input);
+      if (url.endsWith("/account/whoami")) {
+        return Promise.resolve(new Response(JSON.stringify({ user_id: "@bot:example.org" }), {
+          status: 200,
+        }));
+      }
+      syncCalls.push(url);
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      });
+    });
+    return { fetchImpl, syncCalls };
+  }
+
+  it("syncs once when start is called twice", async () => {
+    await setMatrixCredentials(1, { homeserverUrl: HOMESERVER, accessToken: "token" });
+    const { fetchImpl, syncCalls } = countingFetch();
+    vi.stubGlobal("fetch", fetchImpl);
+
+    await Promise.all([matrixAdapter.start(1, "zh"), matrixAdapter.start(1, "zh")]);
+    // The second setup must replace the first instead of leaving a second
+    // sync loop running: Matrix would deliver every event twice.
+    expect(syncCalls.filter((url) => url.includes("/sync"))).toHaveLength(1);
+    await matrixAdapter.stop(1);
+    expect(stateStatus).toBe("stopped");
+  });
+
+  it("does not sync when stop is pressed while it is starting", async () => {
+    await setMatrixCredentials(1, { homeserverUrl: HOMESERVER, accessToken: "token" });
+    const { fetchImpl, syncCalls } = countingFetch();
+    vi.stubGlobal("fetch", fetchImpl);
+
+    const starting = matrixAdapter.start(1, "zh");
+    await matrixAdapter.stop(1);
+    await starting.catch(() => undefined);
+    expect(syncCalls).toHaveLength(0);
+    expect(stateStatus).toBe("stopped");
+  });
 });

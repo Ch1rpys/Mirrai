@@ -36,6 +36,7 @@ import {
   handleTelegramUpdate,
   interpretTelegramUpdate,
   runTelegramPoll,
+  setTelegramCredentials,
   telegramAdapter,
   type TelegramUpdate,
 } from "./telegram";
@@ -43,6 +44,10 @@ import { readChannelCursor } from "./binding";
 
 /** The channel's cursor, mutable so a write is visible to the next read. */
 let cursor: string | null;
+/** The stored credentials; the adapter reads this through `getChannelState`. */
+let credentialsEnc: string | null;
+/** The status last written, so the tests can check what the adapter said. */
+let stateStatus: string | null;
 /** The active binding, or null when the conversation is unbound. */
 let binding: { id: number; personaId: number; isActive: boolean } | null;
 
@@ -62,10 +67,22 @@ function update(overrides: Partial<TelegramUpdate> = {}): TelegramUpdate {
 beforeEach(() => {
   vi.clearAllMocks();
   cursor = null;
+  credentialsEnc = null;
+  stateStatus = null;
   binding = null;
-  getChannelState.mockImplementation(async () => (cursor ? { cursor, status: "running" } : { cursor: null, status: "running" }));
-  upsertChannelState.mockImplementation(async (_userId: number, _channel: string, data: { cursor?: string | null }) => {
+  getChannelState.mockImplementation(async () => ({
+    cursor,
+    status: stateStatus ?? "running",
+    credentialsEnc,
+  }));
+  upsertChannelState.mockImplementation(async (_userId: number, _channel: string, data: {
+    cursor?: string | null;
+    credentialsEnc?: string | null;
+    status?: string;
+  }) => {
     if ("cursor" in data) cursor = data.cursor ?? null;
+    if ("credentialsEnc" in data) credentialsEnc = data.credentialsEnc ?? null;
+    if ("status" in data) stateStatus = data.status ?? null;
     return 1;
   });
   getChannelBinding.mockImplementation(async () => binding ?? undefined);
@@ -306,6 +323,35 @@ describe("the adapter", () => {
       "telegram",
       expect.objectContaining({ status: "running" }),
     );
+  });
+
+  it("polls once when start is called twice", async () => {
+    await setTelegramCredentials(1, { botToken: "token", botUsername: "mirrai_bot" });
+    const fetchImpl = vi.fn((_input: unknown, init?: { signal?: AbortSignal }) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      }));
+    vi.stubGlobal("fetch", fetchImpl);
+
+    await Promise.all([telegramAdapter.start(1, "zh"), telegramAdapter.start(1, "zh")]);
+    // The second setup must replace the first instead of leaving a second
+    // getUpdates loop running: Telegram would deliver every update twice.
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    await telegramAdapter.stop(1);
+    expect(stateStatus).toBe("stopped");
+  });
+
+  it("does not poll when stop is pressed while it is starting", async () => {
+    await setTelegramCredentials(1, { botToken: "token" });
+    const fetchImpl = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", fetchImpl);
+
+    const starting = telegramAdapter.start(1, "zh");
+    await telegramAdapter.stop(1);
+    await starting.catch(() => undefined);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(stateStatus).toBe("stopped");
   });
 
   it("shows the binding code in its status while unbound", async () => {

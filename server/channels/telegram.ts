@@ -307,20 +307,61 @@ export const telegramAdapter: ChannelAdapter = {
   requiresCredentials: true,
 
   async start(userId: number, locale: Locale = "zh"): Promise<void> {
-    const credentials = await readCredentials(userId);
-    if (!credentials) {
-      throw new Error(copy(locale, "errors.channelCredentialsMissing"));
-    }
+    /**
+     * The slot is reserved synchronously, before the first await.
+     *
+     * Starting takes several awaits (read the credentials, make a bind
+     * code, write the state) before the poll can begin. Two starts in that
+     * window used to both see "nothing running", both poll getUpdates, and
+     * Telegram delivered every update twice; a stop pressed in that window
+     * could be overwritten by the poll that finished setting up afterwards.
+     * Reserving first gives the second call something to replace: it aborts
+     * this attempt, so only one poll can be live and a stop wins.
+     */
     cancelRunning(userId);
     const controller = new AbortController();
-    const code = await ensureBindCode(userId, CHANNEL_ID);
+    const poll: RunningPoll = { controller, done: Promise.resolve() };
+    running.set(userId, poll);
+    const isCurrent = () => running.get(userId) === poll;
+    const giveUp = () => {
+      if (isCurrent()) running.delete(userId);
+    };
+
+    let credentials: TelegramCredentials | null;
+    try {
+      credentials = await readCredentials(userId);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    if (!credentials) {
+      giveUp();
+      throw new Error(copy(locale, "errors.channelCredentialsMissing"));
+    }
+    poll.botUsername = credentials.botUsername;
+
+    try {
+      await ensureBindCode(userId, CHANNEL_ID);
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
     const cursor = await readChannelCursor(userId, CHANNEL_ID);
     const offset = Number(cursor.cursor ?? 0) || 0;
-    await db.upsertChannelState(userId, CHANNEL_ID, {
-      status: "running",
-      lastError: null,
-    });
-    const done = runTelegramPoll({
+    if (!isCurrent()) return;
+    try {
+      await db.upsertChannelState(userId, CHANNEL_ID, {
+        status: "running",
+        lastError: null,
+      });
+    } catch (error) {
+      giveUp();
+      throw error;
+    }
+    if (!isCurrent()) return;
+    poll.done = runTelegramPoll({
       userId,
       token: credentials.botToken,
       signal: controller.signal,
@@ -341,8 +382,6 @@ export const telegramAdapter: ChannelAdapter = {
     }).catch((error) => {
       console.warn("[Telegram] The poll loop stopped:", (error as Error).message);
     });
-    running.set(userId, { controller, done, botUsername: credentials.botUsername });
-    void code;
   },
 
   async stop(userId: number): Promise<void> {

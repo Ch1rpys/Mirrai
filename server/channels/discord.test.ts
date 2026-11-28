@@ -34,16 +34,22 @@ vi.mock("./commands", () => ({
 
 import {
   DISCORD_INTENTS,
+  discordAdapter,
   discordChannelType,
   discordIdentify,
   handleDiscordInbound,
   handleDiscordMessage,
   interpretDiscordMessage,
   runDiscordGateway,
+  setDiscordCredentials,
   type DiscordSocket,
 } from "./discord";
 
 let cursor: string | null;
+/** The stored credentials; the adapter reads this through `getChannelState`. */
+let credentialsEnc: string | null;
+/** The status last written, so the tests can check what the adapter said. */
+let stateStatus: string | null;
 let binding: { id: number; personaId: number; isActive: boolean } | null;
 
 function dm(overrides: Record<string, unknown> = {}) {
@@ -65,7 +71,10 @@ class FakeSocket implements DiscordSocket {
     this.sent.push(data);
   }
 
+  closed = false;
+
   close(): void {
+    this.closed = true;
     this.emit("close", {});
   }
 
@@ -87,10 +96,22 @@ class FakeSocket implements DiscordSocket {
 beforeEach(() => {
   vi.clearAllMocks();
   cursor = JSON.stringify({ bindCode: "123456", bindAttempts: 0 });
+  credentialsEnc = null;
+  stateStatus = null;
   binding = null;
-  getChannelState.mockImplementation(async () => ({ cursor, status: "running" }));
-  upsertChannelState.mockImplementation(async (_u: number, _c: string, data: { cursor?: string | null }) => {
+  getChannelState.mockImplementation(async () => ({
+    cursor,
+    status: stateStatus ?? "running",
+    credentialsEnc,
+  }));
+  upsertChannelState.mockImplementation(async (_u: number, _c: string, data: {
+    cursor?: string | null;
+    credentialsEnc?: string | null;
+    status?: string;
+  }) => {
     if ("cursor" in data) cursor = data.cursor ?? null;
+    if ("credentialsEnc" in data) credentialsEnc = data.credentialsEnc ?? null;
+    if ("status" in data) stateStatus = data.status ?? null;
     return 1;
   });
   getChannelBinding.mockImplementation(async () => binding ?? undefined);
@@ -335,5 +356,47 @@ describe("the gateway loop", () => {
     controller.abort();
     sockets[1].close();
     await done;
+  });
+});
+
+describe("the Discord adapter", () => {
+  it("connects once when start is called twice", async () => {
+    await setDiscordCredentials(1, { botToken: "bot-token" });
+    const sockets: FakeSocket[] = [];
+    class CountingSocket extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        sockets.push(this);
+      }
+    }
+    vi.stubGlobal("WebSocket", CountingSocket);
+
+    await Promise.all([discordAdapter.start(1, "zh"), discordAdapter.start(1, "zh")]);
+    // The second setup must replace the first instead of leaving a second
+    // gateway open: Discord would deliver every event twice.
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]!.closed).toBe(false);
+
+    await discordAdapter.stop(1);
+    expect(sockets[0]!.closed).toBe(true);
+    expect(stateStatus).toBe("stopped");
+  });
+
+  it("does not connect when stop is pressed while it is starting", async () => {
+    await setDiscordCredentials(1, { botToken: "bot-token" });
+    const sockets: FakeSocket[] = [];
+    class CountingSocket extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        sockets.push(this);
+      }
+    }
+    vi.stubGlobal("WebSocket", CountingSocket);
+
+    const starting = discordAdapter.start(1, "zh");
+    await discordAdapter.stop(1);
+    await starting.catch(() => undefined);
+    expect(sockets).toHaveLength(0);
+    expect(stateStatus).toBe("stopped");
   });
 });
