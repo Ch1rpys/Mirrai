@@ -119,7 +119,7 @@ MIRRAI_ADAPTER_TRAINING_APPROVED=yes \
 
 - **没有训练过任何东西**：依赖已经装好（MLX 路线可探测），但没有下载任何模型、没有权重、没有训练耗时/内存/损失/效果数字；训练与模型下载仍需要你的明确批准。
 - **没有在真实数据上量过「更像」**：训练前用 `pnpm eval -- --persona <id> --user <id> --save` 存一次基线，训练后用同一套题 `--compare` / `--gate`；盲测命中率和判别器 AUC 要看真实的人。
-- **B9.2 没有接进任何推理路径**：本机没有能导出 logits 的本地后端；`server/adapter/fusion.ts` 只有经过测试的纯函数接口，等 `llama.cpp`/MLX 后端就位后再接线。
+- **B9.2 没有接进任何推理路径**：mlx 包已装（mlx-lm 0.32.2 等），但还没有把 logits 接进任何推理路径；`llama.cpp` 没有安装。`server/adapter/fusion.ts` 只有经过测试的纯函数接口，等后端接线后再量。
 - **没有界面**：没有「训练」按钮，也没有适配器状态页；CLI 是这一阶段的入口。
 - **没有删权重的入口**：`adapters/<personaId>/` 由你自己删；以后可以加 `pnpm adapter remove`。
 - **真实数据是资源阻塞的另一半**：开发会话不碰 `mirrai_live`；你需要在你的机器上用一个真实分身跑（数据条件见 `pnpm adapter plan`，v5 要求 TA 的文本行约 ≥ 1000 行）。
