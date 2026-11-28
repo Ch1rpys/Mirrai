@@ -36,7 +36,7 @@
 | WP8 TA 的世界 | 7 | | |
 | WP9 时间与节奏 | 8 | | |
 
-WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的准确率要真实模型才能量）；WP17 现在 3 条全 🟡（B9.3，以及 B9.1/B9.2：后两条的实现与桩验收都过，但真实训练与效果没有量）。按「缺什么」粗分（未验证清单共 136 行，有几行合并写相邻条目；下面的粗分是 117 行时的旧口径，新增的行没有重分摊，具体以未验证清单为准）：
+WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的准确率要真实模型才能量）；WP17 现在 3 条全 🟡（B9.3，以及 B9.1/B9.2：后两条的实现与桩验收都过，但真实训练与效果没有量）。按「缺什么」粗分（未验证清单共 137 行，有几行合并写相邻条目；下面的粗分是 117 行时的旧口径，新增的行没有重分摊，具体以未验证清单为准）：
 
 - **真实模型下的生成效果**（47 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
 - **真实浏览器与真机观感**（27 行）：WP10 的语音、表情、照片、视频、通话和界面版式，WP11 的地图与打印，WP13 的纪念册打印，WP14 的可访问性、繁体、备份还原、应用锁，WP16 的深夜保护与解释页。jsdom 只证明组件接线与属性。
@@ -342,7 +342,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
-| B9.1 | 本地适配器 | 🟡 | `server/adapter/`（dataset/data/dependencies/plan/manifest/export/train/training-config/inference/local-provider/routing）、`server/llm/fallback-provider.ts`、`scripts/adapter.ts` | 提交 baaf8ab（解锁检查，现为建议闸门）、`e92c30a2`、`46e4d686`、`344e3781`、`1b77cc0f`（训练配置/命令）、`2228abba`（推理加载/默认关路由/回退）、`3e4cf636`（CLI/文档）；`server/adapter/*.test.ts` 131 通过（+2 带库）、`fallback-provider.test.ts` 8、`scripts/adapter.test.ts` 4；临时库 `mirrai_v6_b9` 上用桩训练命令跑通 export→train→manifest（权重 sha256、数据集 sha256 一致），桩推理服务端到端验过「开关关→原模型 / 开→本地 3 次请求且带 `adapters` / 无适配器→原模型 / 本地不可达→回退原模型」；2026-11-28 补修 `aa83d370`：带图片的轮次直接走原模型（本地文本适配器 0 次调用，`fallback-provider` 8→11、`routing` 9→13，全套 763 文件 / 6697 用例）；**没有下载模型、没有真正训练、没有权重、真实数据未用**，真实效果未量 |
+| B9.1 | 本地适配器 | 🟡 | `server/adapter/`（dataset/data/dependencies/plan/manifest/export/train/training-config/inference/local-provider/routing）、`server/llm/fallback-provider.ts`、`scripts/adapter.ts` | 提交 baaf8ab（解锁检查，现为建议闸门）、`e92c30a2`、`46e4d686`、`344e3781`、`1b77cc0f`（训练配置/命令）、`2228abba`（推理加载/默认关路由/回退）、`3e4cf636`（CLI/文档）；`server/adapter/*.test.ts` 131 通过（+2 带库）、`fallback-provider.test.ts` 8、`scripts/adapter.test.ts` 4；临时库 `mirrai_v6_b9` 上用桩训练命令跑通 export→train→manifest（权重 sha256、数据集 sha256 一致），桩推理服务端到端验过「开关关→原模型 / 开→本地 3 次请求且带 `adapters` / 无适配器→原模型 / 本地不可达→回退原模型」；2026-11-28 补修 `aa83d370`：带图片的轮次直接走原模型（本地文本适配器 0 次调用，`fallback-provider` 8→11、`routing` 9→13，全套 763 文件 / 6697 用例）；2026-11-28 用户决定运行时模式后加 `7f69f65d`：语气参考模式 `MIRRAI_ADAPTER_VOICE`（默认关、推荐）——本地适配器只写一条语气示例进系统提示词、完整回复仍走强模型，替换模式与浅融合保留为备选（`voice-hint.test.ts` 16 等，全套 764 文件 / 6723 用例）；**没有下载模型、没有真正训练、没有权重、真实数据未用**，真实效果未量 |
 | B9.2 | 浅融合 | 🟡 | `server/adapter/fusion.ts`、`server/adapter/fusion-provider.ts` | 提交 `e92c30a2`、`46e4d686`、`8ad2f6e7`（运行时与重排）、`3e4cf636`；`fusion.test.ts` 13、`fusion-rerank.test.ts` 13、`fusion-provider.test.ts` 10 通过（bias 数学、混合/重排、采 3 条、无模型只采 1 条、失败交给回退）；`MIRRAI_ADAPTER_FUSION` 默认关、只有适配器开关开着才生效；**没有逐 token logits 后端、真实效果未量**（最小版是候选重排） |
 | B9.3 | logit_bias 与形状约束 | 🟡 | `shared/style-fingerprint.ts`、`server/llm/logit-bias.ts`、`server/chat/generate.ts` | 提交 8625738、c228021；`shared/style-fingerprint.test.ts` 通过、`server/llm/logit-bias.test.ts` 13 通过 |
 
