@@ -4448,7 +4448,11 @@ export const appRouter = router({
     setBotCredentials: protectedProcedure
       .input(z.object({
         channel: z.enum(["telegram", "discord", "matrix", "qq"]),
-        credentials: z.record(z.string(), z.string().min(1).max(2048)),
+        /**
+         * The values are strings, and an empty one is meaningful for QQ:
+         * an empty command prefix means the bare `bind <code>`.
+         */
+        credentials: z.record(z.string(), z.string().max(2048)),
       }))
       .mutation(async ({ ctx, input }) => {
         if (input.channel === "telegram") {

@@ -320,6 +320,26 @@ describe("the QQ credentials", () => {
     });
   });
 
+  it("accepts an empty command prefix and keeps the bare bind word", async () => {
+    await qqAdapter.setCredentials(1, {
+      appId: "102000000",
+      appSecret: "secret",
+      commandPrefix: "",
+    });
+    expect((await readQQCredentials(1, {}))?.commandPrefix).toBe("");
+    cursor = JSON.stringify({ bindCode: "123456", bindAttempts: 0 });
+    const sent: string[] = [];
+    await handleQQMessage({
+      userId: 1,
+      message: { messageId: "m", userOpenId: "openid-1", username: null, text: "bind 123456" },
+      sendText: async (_openId, text) => {
+        sent.push(text);
+      },
+      commandPrefix: "",
+    });
+    expect(setChannelBindingPersona).toHaveBeenCalled();
+  });
+
   it("normalise and merge with the documented defaults", () => {
     expect(normalizeQQCredentials({ appId: " 102000000 ", appSecret: " s " })).toMatchObject({
       appId: "102000000",
