@@ -1328,11 +1328,11 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 **证据订正（低危，留给后续修复会话；本验收只改本文件的状态/计数与记录）**
 1. `docs/HANDOFF.md:86`、本文件批次日志的累计提交数 1821 → HEAD 实为 **1822**；偏差 603 的远端引用（`fc1e77f/129`）已过期（`origin/exec/v6 = c51d6657`，落后 53）。
 2. C9.1 行 `binding.test.ts`「17 通过」实为 **15**（基线 14 + 本轮 1）；`docs/roadmap-v6.md:318` 同错。
-3. 阶段 1 批次日志（`:1723`）`RestoreBackupPanel.test.tsx`「4 条未动」实为 **6**。
+3. 阶段 1 批次日志的「本提交」小节里 `RestoreBackupPanel.test.tsx`「4 条未动」实为 **6**。
 4. B3.4 行「夹具 happy 把『知道了。哈哈』投成 `/^知道了哈{2,}$/`」与 HEAD 测试相反（HEAD 断言中间句号保留 `/^知道了。哈{2,}$/`，偏差 610）；同段「37 通过」为旧值。
 5. 多行证据的测试数字是当时快照、HEAD 普遍更多（W1–W5 列了 40+ 处，全部增加、无减少/无红）；点名「HEAD 实测」的几行需要按 HEAD 回填：C5.2 egress 26→30、C5.5 5/23→6/30、C7.2 6/1/2/3→10/5/3/6（且行内缺 2026-11-28 加密分享注）、C3.7 历史行 515+13≠529、P18.5 行草稿字节/行数等。
 6. 偏差表旧条目过期：203（记录第 N 条已跳转）、208（`media.capabilities` 还返回 `faceModels`）、504/512（QQ 已实现）、603（远端引用）；70/71/81/89 已被后续偏差/实现推翻。
-7. 未验证清单 C7.1 行在 `:1194` 与 `:1196` 重复（历史遗留）；「137 行」含 1 行命令说明，实际数据行 136（历史口径）。
+7. 未验证清单里的 C7.1 行重复出现两次（历史遗留）；「137 行」含 1 行命令说明，实际数据行 136（历史口径）。
 8. `docs/plugins.md:76-77` 固定通道清单缺 `qq`；`docs/native-shells.md` 未写 iOS 不支持 Web Share Target（导入向导已写、无测试）；`docs/macos-build-guide.md:41` 仍写旧 AppleScript 启动；未验证清单 C8.8 Windows 行「无 .NET Windows SDK / 本机不能编译」不准确（本机 dotnet 10.0.400，`EnableWindowsTargeting` 可编译，只是没在 Windows 上跑）。
 9. B9.1 证据口径：`afterRecordsChanged` 实际只有 3 个调用点（`server/importers/index.ts:653`、`server/routers-v6/import.ts:316/438`），采集器与分身包导入不在其中（版本比对会在下一轮聊天补刷）；`server/adapter/voice-profile.test.ts:170-177` 的用例名写 0600，断言只是文件非空（实现确实 0600，验收员独立探针验证过）。
 10. 其他低危：B2.2 手册「做法 5」（评测路径命中固定回法）无测试；`server/channels/feishu.test.ts:414-476` 两条 adapter 用例依赖模块级 `connections` 未清空（HEAD 绿但顺序敏感）；`server/bootstrap/setup-status.ts:73` 的 `firstRunAccount` 映射无单测；`MIRRAI_DATA_ROOT` 未设时数据根默认仓库根，`adapters/`、`adapter-voice/` 未进 `.gitignore`（当前无产物）；`server/adapter/voice-hint.ts:14` 注释仍写已删除的 `MIRRAI_ADAPTER_VOICE=on`。
