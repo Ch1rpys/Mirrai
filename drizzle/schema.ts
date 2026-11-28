@@ -2110,6 +2110,41 @@ export type PushSubscription = typeof pushSubscriptions.$inferSelect;
 export type InsertPushSubscription = typeof pushSubscriptions.$inferInsert;
 
 /**
+ * A phone that can receive system notifications (C8.8).
+ *
+ * The row is the bridge between a native shell and the server: the shell
+ * registers its APNs or FCM token here, and the server sends the same
+ * notification event it already sends to a browser subscription through
+ * Apple or Google. The token is unique across accounts — one app install
+ * registers once, and switching accounts moves the row to the new owner.
+ *
+ * `locale` decides the wording of the generic notification (the default
+ * carries no persona name and no message text), and `showPreview` is the
+ * per-device choice to show the name and the first characters.
+ */
+export const nativePushDevices = pgTable("native_push_devices", {
+  id: serial("id").primaryKey(),
+  userId: integer("userId").notNull(),
+  /** "ios" or "android". */
+  platform: varchar("platform", { length: 16 }).notNull(),
+  /** The APNs device token or the FCM registration token. */
+  token: text("token").notNull(),
+  /** The language the generic notification is written in. */
+  locale: varchar("locale", { length: 8 }).default("zh").notNull(),
+  showPreview: boolean("showPreview").default(false).notNull(),
+  userAgent: varchar("userAgent", { length: 255 }),
+  failCount: integer("failCount").default(0).notNull(),
+  lastSuccessAt: timestamp("lastSuccessAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+}, (table) => ({
+  tokenIdx: uniqueIndex("native_push_devices_token_idx").on(table.token),
+  userIdx: index("native_push_devices_user_idx").on(table.userId),
+}));
+
+export type NativePushDevice = typeof nativePushDevices.$inferSelect;
+export type InsertNativePushDevice = typeof nativePushDevices.$inferInsert;
+
+/**
  * A reply that will be written later.
  *
  * The row is the moment they look at their phone, not a pre-written

@@ -12,7 +12,7 @@ import {
   collectionJobs,
   distillationChunks, distillationCards, personaVersions,
   evalCases, evalRuns, outboundLetters, fidelityFeedback, fidelityPairs, blindSessions,
-  recordEmbeddings, pushSubscriptions, apiKeys, ApiKey, InsertApiKey, recordMarks, recordReports,
+  recordEmbeddings, pushSubscriptions, nativePushDevices, apiKeys, ApiKey, InsertApiKey, recordMarks, recordReports,
   InsertRecordMark, RecordMark,
   InsertPersona, InsertPersonaFile, InsertMessage,
   InsertWechatBinding, InsertSkillJob, InsertLlmConfig,
@@ -1788,6 +1788,7 @@ export async function deleteUserAccount(id: number) {
     await tx.delete(personaTemplates).where(eq(personaTemplates.userId, id));
     await tx.delete(personaVersions).where(eq(personaVersions.userId, id));
     await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, id));
+    await tx.delete(nativePushDevices).where(eq(nativePushDevices.userId, id));
     await tx.delete(replyJobs).where(eq(replyJobs.userId, id));
     await tx.delete(stickers).where(eq(stickers.userId, id));
     await tx.delete(media).where(eq(media.userId, id));
@@ -3622,6 +3623,124 @@ export async function markPushFailure(userId: number, endpoint: string): Promise
     .update(pushSubscriptions)
     .set({ failCount: sql`${pushSubscriptions.failCount} + 1` })
     .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
+}
+
+// ─── Native push devices (C8.8) ────────────────────────────────────────────
+
+/** The phones this account has registered for system notifications. */
+export async function listNativePushDevices(userId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(nativePushDevices)
+    .where(eq(nativePushDevices.userId, userId))
+    .orderBy(asc(nativePushDevices.createdAt));
+}
+
+/**
+ * Registers one app install.
+ *
+ * The push token belongs to the install, not to the account, so the same
+ * token registers once: signing in with another account moves the row to
+ * that account instead of pushing the previous account's notifications to
+ * the device. The locale and the preview choice are refreshed too.
+ */
+export async function upsertNativePushDevice(
+  userId: number,
+  input: {
+    token: string;
+    platform: string;
+    locale?: string;
+    userAgent?: string | null;
+    showPreview?: boolean;
+  },
+) {
+  const db = await getDb();
+  if (!db) throw new Error("DB not available");
+  const [row] = await db
+    .insert(nativePushDevices)
+    .values({
+      userId,
+      token: input.token,
+      platform: input.platform,
+      locale: input.locale ?? "zh",
+      userAgent: input.userAgent ?? null,
+      showPreview: input.showPreview ?? false,
+    })
+    .onConflictDoUpdate({
+      target: nativePushDevices.token,
+      set: {
+        userId,
+        platform: input.platform,
+        locale: input.locale ?? "zh",
+        userAgent: input.userAgent ?? null,
+        ...(input.showPreview !== undefined ? { showPreview: input.showPreview } : {}),
+      },
+    })
+    .returning();
+  return row;
+}
+
+/** Removes one device, only when it belongs to the caller. */
+export async function deleteNativePushDevice(userId: number, id: number): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  const rows = await db
+    .delete(nativePushDevices)
+    .where(and(eq(nativePushDevices.userId, userId), eq(nativePushDevices.id, id)))
+    .returning({ id: nativePushDevices.id });
+  return rows.length > 0;
+}
+
+/**
+ * Removes a device by token after APNs or FCM said it is gone.
+ *
+ * The delivery path knows the token, not the row id, and the row may even
+ * belong to another account by now — either way the token is dead, so it
+ * is removed wherever it is.
+ */
+export async function deleteNativePushDeviceByToken(token: string): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  const rows = await db
+    .delete(nativePushDevices)
+    .where(eq(nativePushDevices.token, token))
+    .returning({ id: nativePushDevices.id });
+  return rows.length > 0;
+}
+
+export async function setNativePushDevicePreview(
+  userId: number,
+  id: number,
+  showPreview: boolean,
+): Promise<boolean> {
+  const db = await getDb();
+  if (!db) return false;
+  const rows = await db
+    .update(nativePushDevices)
+    .set({ showPreview })
+    .where(and(eq(nativePushDevices.userId, userId), eq(nativePushDevices.id, id)))
+    .returning({ id: nativePushDevices.id });
+  return rows.length > 0;
+}
+
+export async function markNativePushSuccess(userId: number, id: number): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(nativePushDevices)
+    .set({ lastSuccessAt: new Date(), failCount: 0 })
+    .where(and(eq(nativePushDevices.userId, userId), eq(nativePushDevices.id, id)));
+}
+
+export async function markNativePushFailure(userId: number, id: number): Promise<void> {
+  const db = await getDb();
+  if (!db) return;
+  await db
+    .update(nativePushDevices)
+    .set({ failCount: sql`${nativePushDevices.failCount} + 1` })
+    .where(and(eq(nativePushDevices.userId, userId), eq(nativePushDevices.id, id)));
 }
 
 /**
