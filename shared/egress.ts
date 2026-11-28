@@ -109,6 +109,27 @@ export const EGRESS_ITEMS: EgressItem[] = [
     },
   },
   {
+    id: "adapter-local",
+    side: "server",
+    destination: {
+      zh: "本机自己起的本地推理服务（MIRRAI_ADAPTER_SERVER_URL，默认 http://127.0.0.1:8080/v1；只接受本机地址）",
+      en: "The local inference service you run yourself (MIRRAI_ADAPTER_SERVER_URL; http://127.0.0.1:8080/v1 by default; loopback only)",
+    },
+    payload: {
+      zh: "对话的系统提示词、历史和当前一句，以及适配器目录路径（请求里的 adapters 字段）。不联网、数据不出这台机器",
+      en: "The system prompt, the history and the current turn, plus the adapter directory path (the request's adapters field). No internet, nothing leaves this machine",
+    },
+    when: {
+      zh: "用户打开 MIRRAI_ADAPTER_INFERENCE=on、这个分身有已训练的适配器，并且它回复时",
+      en: "With MIRRAI_ADAPTER_INFERENCE=on, when a persona with a trained adapter replies",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "不设 MIRRAI_ADAPTER_INFERENCE=on（默认关），或不启动本地推理服务",
+      en: "Leave MIRRAI_ADAPTER_INFERENCE unset (off by default), or do not start the local service",
+    },
+  },
+  {
     id: "llm-claude",
     side: "server",
     destination: {

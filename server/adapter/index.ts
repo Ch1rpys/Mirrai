@@ -50,6 +50,23 @@ export {
 } from "./manifest";
 export { datasetToJsonl, preferencesToJsonl, planToFile } from "./export";
 export {
+  ADAPTER_INFERENCE_ENV,
+  ADAPTER_INFERENCE_ON,
+  ADAPTER_SERVER_MODEL_NAME,
+  ADAPTER_SERVER_URL_ENV,
+  DEFAULT_ADAPTER_SERVER_URL,
+  adapterInferenceSwitch,
+  adapterServerCommand,
+  adapterServerPort,
+  describeAdapterInference,
+  resolveAdapterInference,
+} from "./inference";
+export {
+  LocalAdapterProvider,
+  createLocalAdapterProvider,
+} from "./local-provider";
+export { resolveAdapterReplyProvider } from "./routing";
+export {
   LLAMA_CPP_ADAPTER_ARTIFACT,
   MLX_ADAPTER_ARTIFACT,
   MLX_DEFAULT_LEARNING_RATE,

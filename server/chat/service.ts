@@ -13,6 +13,7 @@
 import type { LLMMessage, LLMProvider } from "../llm/types";
 import { llmService } from "../llm";
 import { resolveProviderForUser, resolveProviderForPurpose } from "../llm/user-provider";
+import { resolveAdapterReplyProvider } from "../adapter/routing";
 import { resolveStageProviders } from "../llm/stage-providers";
 import { sanitizeRoles } from "../llm/roles";
 import { inspectExtraBody } from "../llm/extra-body";
@@ -1902,13 +1903,24 @@ async function* runConversationTurn(
         })
       : null;
 
-  const provider =
+  const baseProvider =
     plan.kind === "ritual"
       ? null
       : await resolveProviderForUser({
           userId,
           providerName: options.providerName,
         });
+  /**
+   * The local adapter switch (B9.1).
+   *
+   * Default off. When the user turns it on and this persona has a verified
+   * adapter, the reply is answered by the local model, with the configured
+   * provider behind it as the fallback. Off (the default) this is the same
+   * provider object as before — no file reads, no second provider.
+   */
+  const provider = baseProvider
+    ? resolveAdapterReplyProvider({ baseProvider, personaId: persona.id }).provider
+    : null;
   if (plan.kind !== "ritual" && !provider) {
     throw new Error(
       `No LLM provider available${options.providerName ? ` (requested: ${options.providerName})` : ""}. Configure at least one provider in .env`,
