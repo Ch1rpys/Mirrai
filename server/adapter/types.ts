@@ -113,6 +113,8 @@ export type AdapterEngine = "mlx" | "llama.cpp";
  */
 export interface AdapterDependency {
   name: string;
+  /** The import name when it differs from the package name (mlx-lm → mlx_lm). */
+  moduleName?: string;
   kind: "python-module" | "binary";
   purpose: LocalizedText;
   license: LocalizedText;
@@ -123,6 +125,8 @@ export interface AdapterDependency {
 
 /** What the dependency probe found on this machine. */
 export interface AdapterEnvironmentReport {
+  /** The interpreter the probe used (the venv when one is installed). */
+  pythonPath?: string;
   pythonVersion: string | null;
   modules: Record<string, boolean>;
   binaries: Record<string, boolean>;

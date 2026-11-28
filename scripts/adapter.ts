@@ -37,6 +37,7 @@ import {
   detectTrainingEnvironment,
   engineReady,
   isTrainingApproved,
+  resolvePythonInterpreter,
 } from "../server/adapter/dependencies";
 import { planAdapterTraining, MIN_TA_TEXT_LINES } from "../server/adapter/plan";
 import { datasetToJsonl, preferencesToJsonl, planToFile } from "../server/adapter/export";
@@ -99,6 +100,7 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
   const environment = detectTrainingEnvironment();
   const approved = isTrainingApproved();
   const report = {
+    interpreter: resolvePythonInterpreter(),
     dependencies: {
       pythonVersion: environment.pythonVersion,
       missing: environment.missing,
@@ -127,10 +129,17 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
     console.log(JSON.stringify(report));
     return;
   }
+  const mlxModules = ["mlx-lm", "mlx", "transformers"];
+  const llamaModules = ["transformers", "peft", "torch"];
+  const mlxMissing = mlxModules.filter((name) => environment.modules[name] !== true);
+  const llamaMissing = [
+    ...llamaModules.filter((name) => environment.modules[name] !== true),
+    ...(environment.binaries["llama-finetune"] ? [] : ["llama-finetune"]),
+  ];
   console.log("本机训练环境：");
-  console.log(`  Python：${environment.pythonVersion ?? "没有找到 python3"}`);
-  console.log(`  已安装：${environment.missing.length ? `缺 ${environment.missing.join("、")}` : "清单里的依赖都在"}`);
-  console.log(`  MLX 路线：${report.dependencies.mlxReady ? "可以" : "还不行"}；llama.cpp 路线：${report.dependencies.llamaCppReady ? "可以" : "还不行"}`);
+  console.log(`  Python：${environment.pythonVersion ?? "没有找到解释器"}（${report.interpreter}）`);
+  console.log(`  MLX 路线：${report.dependencies.mlxReady ? "可以" : `还不行（缺 ${mlxMissing.join("、") || "未知"}）`}`);
+  console.log(`  llama.cpp 路线：${report.dependencies.llamaCppReady ? "可以" : `还不行（缺 ${llamaMissing.join("、") || "未知"}）`}`);
   console.log(`  训练依赖批准（${ADAPTER_APPROVAL_ENV}）：${approved ? "已批准" : "未批准"}`);
   console.log("浅融合（B9.2）支持的本地后端：llama.cpp 与 MLX（需要能导出 logits）；Ollama 的接口只回文本，不支持。");
   if (report.persona) {
@@ -156,11 +165,13 @@ async function commandPlan(args: ParsedAdapterArgs): Promise<void> {
       stats: dataset.stats,
       estimate: plan.estimate,
       dependencies: plan.dependencies.map((dependency) => dependency.name),
+      interpreter: resolvePythonInterpreter(),
       suggestedCommand: plan.baseModel ? suggestedTrainingCommand(plan.engine, {
         datasetPath: "<out>/train.jsonl",
         outputDir: "<out>/adapter",
         baseModel: plan.baseModel,
         steps: plan.estimate.steps,
+        python: resolvePythonInterpreter(),
       }) : null,
     }));
     return;
@@ -168,6 +179,7 @@ async function commandPlan(args: ParsedAdapterArgs): Promise<void> {
   for (const line of statsLines(dataset.stats)) console.log(line);
   console.log(`TA 文本行：${source.assistantTextRows} 条（v5 的数据条件是 ≥ ${MIN_TA_TEXT_LINES} 条）`);
   printDependencies(plan.engine);
+  console.log(`解释器：${resolvePythonInterpreter()}`);
   console.log(`估算：${plan.estimate.examples} 组训练对 × ${plan.estimate.epochs} 轮，约 ${plan.estimate.steps} 步，约 ${plan.estimate.approximateTokens} token（按字符估算，不是承诺）。`);
   if (plan.ready) {
     console.log("计划就绪：可以 pnpm adapter export，然后 pnpm adapter train。");
@@ -177,6 +189,7 @@ async function commandPlan(args: ParsedAdapterArgs): Promise<void> {
         outputDir: "<out>/adapter",
         baseModel: plan.baseModel,
         steps: plan.estimate.steps,
+        python: resolvePythonInterpreter(),
       }).join(" ")}`);
     }
   } else {

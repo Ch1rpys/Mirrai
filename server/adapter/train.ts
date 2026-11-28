@@ -180,11 +180,11 @@ export function commandAllowedForEngine(engine: "mlx" | "llama.cpp", command: st
 /** The suggested command, printed by the CLI; never run implicitly. */
 export function suggestedTrainingCommand(
   engine: "mlx" | "llama.cpp",
-  options: { datasetPath: string; outputDir: string; baseModel: string; steps: number },
+  options: { datasetPath: string; outputDir: string; baseModel: string; steps: number; python?: string },
 ): string[] {
   if (engine === "mlx") {
     return [
-      "python3", "-m", "mlx_lm.lora",
+      options.python ?? "python3", "-m", "mlx_lm.lora",
       "--model", options.baseModel,
       "--train",
       "--data", path.dirname(options.datasetPath),

@@ -17,6 +17,7 @@
  * at boot: the adapter is a command-line step, like `pnpm eval`.
  */
 import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { AdapterDependency, AdapterEnvironmentReport } from "./types";
@@ -31,10 +32,42 @@ import type { AdapterDependency, AdapterEnvironmentReport } from "./types";
 export const ADAPTER_APPROVAL_ENV = "MIRRAI_ADAPTER_TRAINING_APPROVED";
 export const ADAPTER_APPROVAL_VALUE = "yes";
 
+/**
+ * Which Python to probe and train with.
+ *
+ * The system Python on this machine is 3.9.6 (shipped with Xcode), and
+ * `mlx-lm` needs 3.11 or newer — so the documented setup is a dedicated
+ * virtual environment at `~/.mirrai-adapter`. A probe that always looked at
+ * `python3` would report the dependencies as missing even after the user
+ * installed them there, so the order is:
+ *
+ *   1. `MIRRAI_ADAPTER_PYTHON` — an explicit interpreter, if set;
+ *   2. `~/.mirrai-adapter/bin/python3` — the documented venv, if it exists;
+ *   3. `python3` — whatever is on PATH.
+ *
+ * Nothing is imported or executed at module load: this only resolves a path.
+ */
+export const ADAPTER_PYTHON_ENV = "MIRRAI_ADAPTER_PYTHON";
+export const ADAPTER_VENV_PYTHON = path.join(os.homedir(), ".mirrai-adapter", "bin", "python3");
+
+export function resolvePythonInterpreter(options: {
+  env?: NodeJS.ProcessEnv;
+  venvPython?: string;
+  exists?: (file: string) => boolean;
+} = {}): string {
+  const env = options.env ?? process.env;
+  const explicit = env[ADAPTER_PYTHON_ENV]?.trim();
+  if (explicit) return explicit;
+  const venvPython = options.venvPython ?? ADAPTER_VENV_PYTHON;
+  const exists = options.exists ?? existsSync;
+  return exists(venvPython) ? venvPython : "python3";
+}
+
 /** The packages and tools a training machine needs. */
 export const ADAPTER_TRAINING_DEPENDENCIES: AdapterDependency[] = [
   {
     name: "mlx-lm",
+    moduleName: "mlx_lm",
     kind: "python-module",
     purpose: {
       zh: "Apple Silicon 上做 QLoRA 微调与本地推理（本机路线）",
@@ -131,15 +164,16 @@ export function dependenciesForEngine(engine: "mlx" | "llama.cpp"): AdapterDepen
  * What the probe can answer. Injectable so the tests do not spawn Python.
  */
 export interface DependencyProbe {
+  pythonPath?: () => string;
   pythonVersion?: () => string | null;
   moduleAvailable?: (name: string) => boolean;
   binaryAvailable?: (name: string) => boolean;
 }
 
-/** `python3 --version`, or null when there is no Python at all. */
-function defaultPythonVersion(): string | null {
+/** `python --version`, or null when there is no interpreter. */
+function defaultPythonVersion(python = resolvePythonInterpreter()): string | null {
   try {
-    const result = spawnSync("python3", ["--version"], { encoding: "utf8", timeout: 5_000 });
+    const result = spawnSync(python, ["--version"], { encoding: "utf8", timeout: 5_000 });
     if (result.status !== 0) return null;
     const output = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
     return output || null;
@@ -149,11 +183,11 @@ function defaultPythonVersion(): string | null {
 }
 
 /** Whether a Python module imports. Read-only; no install. */
-function defaultModuleAvailable(name: string): boolean {
+function defaultModuleAvailable(name: string, python = resolvePythonInterpreter()): boolean {
   // A binary dependency's name is not a module name.
   if (name.includes("llama.cpp")) return defaultBinaryAvailable("llama-finetune");
   try {
-    const result = spawnSync("python3", ["-c", `import ${name}`], {
+    const result = spawnSync(python, ["-c", `import ${name}`], {
       encoding: "utf8",
       timeout: 30_000,
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
@@ -178,7 +212,8 @@ function defaultBinaryAvailable(name: string): boolean {
  * model.
  */
 export function detectTrainingEnvironment(probe: DependencyProbe = {}): AdapterEnvironmentReport {
-  const pythonVersion = (probe.pythonVersion ?? defaultPythonVersion)();
+  const pythonPath = probe.pythonPath?.() ?? resolvePythonInterpreter();
+  const pythonVersion = (probe.pythonVersion ?? (() => defaultPythonVersion(pythonPath)))();
   const modules: Record<string, boolean> = {};
   const binaries: Record<string, boolean> = {};
   const missing: string[] = [];
@@ -188,12 +223,17 @@ export function detectTrainingEnvironment(probe: DependencyProbe = {}): AdapterE
       : dependency.name;
     const available = dependency.kind === "binary"
       ? (probe.binaryAvailable ?? defaultBinaryAvailable)(binaryName)
-      : (probe.moduleAvailable ?? defaultModuleAvailable)(dependency.name);
+      : (probe.moduleAvailable ?? defaultModuleAvailable)(
+          // The import name is not always the package name: `mlx-lm` is
+          // imported as `mlx_lm`, and a hyphen is not a valid module name.
+          dependency.moduleName ?? dependency.name,
+        );
     if (dependency.kind === "binary") binaries[binaryName] = available;
     else modules[dependency.name] = available;
     if (!available) missing.push(dependency.name);
   }
   const report: AdapterEnvironmentReport = {
+    pythonPath,
     pythonVersion,
     modules,
     binaries,

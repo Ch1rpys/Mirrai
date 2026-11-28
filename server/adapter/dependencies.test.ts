@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   ADAPTER_APPROVAL_ENV,
   ADAPTER_APPROVAL_VALUE,
+  ADAPTER_PYTHON_ENV,
   ADAPTER_TRAINING_DEPENDENCIES,
   dependenciesForEngine,
   detectTrainingEnvironment,
   engineReady,
   isTrainingApproved,
+  resolvePythonInterpreter,
 } from "./dependencies";
 
 /**
@@ -29,8 +31,9 @@ const ALL_MODULES: Record<string, boolean> = {
 const ALL_BINARIES = { "llama-finetune": true };
 
 const probe = {
+  pythonPath: () => "/probe/python3",
   pythonVersion: () => "Python 3.12.4",
-  moduleAvailable: (name: string) => ALL_MODULES[name] ?? false,
+  moduleAvailable: (name: string) => ALL_MODULES[name] ?? ALL_MODULES[name.replace("_", "-")] ?? false,
   binaryAvailable: (name: string) => ALL_BINARIES[name as keyof typeof ALL_BINARIES] ?? false,
 };
 
@@ -62,6 +65,7 @@ describe("the dependency list", () => {
 describe("the environment probe", () => {
   it("reports what the injected probe found", () => {
     const report = detectTrainingEnvironment(probe);
+    expect(report.pythonPath).toBe("/probe/python3");
     expect(report.pythonVersion).toBe("Python 3.12.4");
     expect(report.modules["mlx-lm"]).toBe(true);
     expect(report.modules.datasets).toBe(false);
@@ -74,19 +78,24 @@ describe("the environment probe", () => {
     expect(detectTrainingEnvironment({ ...probe, pythonVersion: () => null }).ready).toBe(false);
     const noMlx = detectTrainingEnvironment({
       ...probe,
-      moduleAvailable: (name) => ALL_MODULES[name] === true && name !== "mlx-lm",
+      moduleAvailable: (name) => ALL_MODULES[name.replace("_", "-")] === true && name !== "mlx_lm",
     });
     // llama.cpp route is still complete, so the machine is ready anyway.
     expect(noMlx.ready).toBe(true);
 
-    const nothing = detectTrainingEnvironment({});
+    const nothing = detectTrainingEnvironment({
+      pythonPath: () => "/nonexistent/python",
+      pythonVersion: () => null,
+      moduleAvailable: () => false,
+      binaryAvailable: () => false,
+    });
     expect(nothing.ready).toBe(false);
   });
 
   it("checks readiness per engine, not for the union of both", () => {
     const mlxOnly = detectTrainingEnvironment({
       pythonVersion: () => "Python 3.12.4",
-      moduleAvailable: (name) => name === "mlx-lm" || name === "mlx" || name === "transformers",
+      moduleAvailable: (name) => name === "mlx_lm" || name === "mlx" || name === "transformers",
       binaryAvailable: () => false,
     });
     expect(engineReady(mlxOnly, "mlx")).toBe(true);
@@ -102,5 +111,28 @@ describe("the approval", () => {
     expect(isTrainingApproved({ [ADAPTER_APPROVAL_ENV]: "no" })).toBe(false);
     expect(isTrainingApproved({ [ADAPTER_APPROVAL_ENV]: " YES " })).toBe(true);
     expect(ADAPTER_APPROVAL_VALUE).toBe("yes");
+  });
+});
+
+describe("the interpreter", () => {
+  it("prefers the explicit environment variable", () => {
+    expect(resolvePythonInterpreter({
+      env: { [ADAPTER_PYTHON_ENV]: "/explicit/python" },
+      venvPython: "/venv/python",
+      exists: () => true,
+    })).toBe("/explicit/python");
+  });
+
+  it("falls back to the documented venv when it exists", () => {
+    expect(resolvePythonInterpreter({
+      env: {},
+      venvPython: "/venv/python",
+      exists: (file) => file === "/venv/python",
+    })).toBe("/venv/python");
+  });
+
+  it("falls back to python3 on PATH when there is no venv", () => {
+    expect(resolvePythonInterpreter({ env: {}, venvPython: "/missing/python", exists: () => false }))
+      .toBe("python3");
   });
 });

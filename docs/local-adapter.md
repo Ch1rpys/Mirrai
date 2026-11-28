@@ -1,6 +1,6 @@
 # 本地适配器与浅融合（B9.1 / B9.2）
 
-> **状态：⬜ 资源阻塞。** 2026-11-28 用户决定「本地适配器与浅融合要做」，本轮把**不需要训练栈的部分**做完了：训练集切分、训练计划与依赖清单、适配器清单、浅融合（B9.2）的 logits 接口、CLI、文档与测试。**没有训练任何东西**：训练依赖不在手册的依赖白名单内，需要你批准后安装；`mirrai_live` 里的真实记录不能被开发会话读写，真实效果要用你自己的数据在你的机器上量。这件事因此仍是「待用户决定（资源阻塞）」——批准并安装依赖、选定本机模型之后，`pnpm adapter` 就能一条命令走完。**不要把它当成已经完成**：没有权重、没有训练、没有在真实数据上量过。
+> **状态：⬜ 资源阻塞。** 2026-11-28 用户决定「本地适配器与浅融合要做」，本轮把**不需要训练的部分**做完了：训练集切分、训练计划与依赖清单、适配器清单、浅融合（B9.2）的 logits 接口、CLI、文档与测试。同一天的第二轮决定**只批准安装训练依赖**，所以本机已经用独立 venv 装好了 `mlx-lm` 等（版本见第三节，`pnpm adapter status` 已识别 MLX 路线），但**没有下载任何模型、没有训练任何东西**（用户明确不批准这两步）；`mirrai_live` 里的真实记录不能被开发会话读写，真实效果要用你自己的数据在你的机器上量。这件事因此仍是「待用户决定（资源阻塞）」——下载模型、训练、真实数据评估是剩下的批准与执行步骤。**不要把它当成已经完成**：没有权重、没有训练、没有在真实数据上量过。
 
 ## 一、这是什么
 
@@ -15,7 +15,7 @@
 |---|---|---|
 | 训练集切分 | `server/adapter/dataset.ts` | 上下文 → 整段连发；留出句（`eval_cases` 的 `expected`）按内容与 record id 双重排除；含留出句的整段连发整段丢弃；媒体/空行不算；长句直接丢弃而不截断；确定性排序与上限；偏好对（A/B 二选一、用户写的 rewrite）单独收集 |
 | 数据读取 | `server/adapter/data.ts` | 只读 `collected_messages`、`eval_cases`、`fidelity_pairs`、`fidelity_feedback`；rewrite 的负例是用户标「不像」的原句；record 被清掉时跳过而不是猜 |
-| 依赖清单 | `server/adapter/dependencies.ts` | 逐项列出名称、用途、许可证、估计体积、为什么需要；只读探测本机（`python3 --version`、import、PATH 查找），**不安装、不下载** |
+| 依赖清单 | `server/adapter/dependencies.ts` | 逐项列出名称、用途、许可证、估计体积、为什么需要；只读探测本机（`python3 --version`、import、PATH 查找），**app 本身不安装、不下载**；解释器按 `MIRRAI_ADAPTER_PYTHON` → `~/.mirrai-adapter/bin/python3` → PATH 解析，venv 装好后不用激活也能被认出 |
 | 训练计划 | `server/adapter/plan.ts` | 就绪与否、阻塞项（依赖/批准/基础模型/数据量/切不出对）、步数与 token 估算；步数上限 400 |
 | 适配器清单 | `server/adapter/manifest.ts` | 权重放在数据目录 `adapters/<personaId>/`（不进仓库、不进数据库）；清单记录基础模型、数据集 sha256、权重文件与 sha256；坏清单/权重被改/路径越界一律读成「没有适配器」 |
 | 训练命令的闸门 | `server/adapter/train.ts` | 计划不 ready、没批准、命令不是该引擎的入口、数据集不在 → 不启动；成功后把权重与清单放在一起；失败或不产出权重 → **不写清单** |
@@ -28,36 +28,51 @@
 
 ## 三、依赖清单（需要你批准）
 
-这些包**都不在**手册 §1.3 的依赖白名单内（白名单只有 fflate、exifr、web-push、nodemailer、@modelcontextprotocol/sdk、@simplewebauthn/*、js-tiktoken、opencc-js、leaflet、@vladmandic/face-api、vitepress），所以应用没有装它们，也不会在启动时 import。安装需要你明确同意；清单以 `server/adapter/dependencies.ts` 为准，`pnpm adapter status` 会实时探测。
+这些包**都不在**手册 §1.3 的依赖白名单内（白名单只有 fflate、exifr、web-push、nodemailer、@modelcontextprotocol/sdk、@simplewebauthn/*、js-tiktoken、opencc-js、leaflet、@vladmandic/face-api、vitepress），所以应用没有把它们放进 `package.json`，也不会在启动时 import；它们只在一个**独立的 Python venv**（`~/.mirrai-adapter`）里，供 `pnpm adapter` 在本机使用。安装已经由你 2026-11-28 第二轮批准，版本以实际安装为准；清单以 `server/adapter/dependencies.ts` 为准，`pnpm adapter status` 会实时探测。
 
-| 包/工具 | 类型 | 用途 | 许可证 | 估计体积 |
+| 包/工具 | 类型 | 用途 | 许可证 | 本机状态 |
 |---|---|---|---|---|
-| `mlx-lm` | Python 模块 | Apple Silicon 上的 QLoRA 微调与本地推理（推荐路线） | MIT | ~80 MB |
-| `mlx` | Python 模块 | mlx-lm 的底层数组/Metal 运行时 | MIT | ~40 MB |
-| `transformers` | Python 模块 | 读本机 instruct 模型的 tokenizer 与权重配置 | Apache-2.0 | ~500 MB |
-| `peft` | Python 模块 | 非 MLX 路线的 LoRA/QLoRA 适配层 | Apache-2.0 | ~40 MB |
-| `datasets` | Python 模块 | 读 JSONL（可选；mlx-lm/llama.cpp 也能直接读） | Apache-2.0 | ~60 MB |
-| `torch` | Python 模块 | 非 Apple 平台的训练后端（Apple Silicon 路线不需要） | BSD-3-Clause | ~2.5 GB（随 CUDA 变化） |
-| `llama.cpp`（`llama-finetune` / `llama-server`） | 二进制 | 非 Apple 平台的 QLoRA 训练与本地推理；B9.2 需要它能导出 logits | MIT | 自行编译或官方 release |
+| `mlx-lm` 0.32.2 | Python 模块 | Apple Silicon 上的 QLoRA 微调与本地推理（推荐路线） | MIT（安装的 METADATA 与官方 PyPI JSON 都是 MIT） | **已安装**（venv，Python 3.12.14；import 通过） |
+| `mlx` 0.32.5 | Python 模块 | mlx-lm 的底层数组/Metal 运行时 | MIT | **已安装**（venv；`mlx-metal 0.32.5` 随它安装） |
+| `transformers` 5.24.1 | Python 模块 | 读本机 instruct 模型的 tokenizer 与权重配置 | Apache-2.0 | **已安装**（venv；import 时提示没有 PyTorch，属预期，Apple Silicon 路线不需要） |
+| `datasets` 5.2.0 | Python 模块 | 读 JSONL（可选；mlx-lm 也能直接读） | Apache-2.0 | **已安装**（`mlx-lm[train]` 的 extra） |
+| `peft` | Python 模块 | 非 MLX 路线的 LoRA/QLoRA 适配层 | Apache-2.0 | 未安装（Apple Silicon 路线不需要） |
+| `torch` | Python 模块 | 非 Apple 平台的训练后端 | BSD-3-Clause | 未安装（Apple Silicon 路线不需要；体积大） |
+| `llama.cpp`（`llama-finetune` / `llama-server`） | 二进制 | 非 Apple 平台的 QLoRA 训练与本地推理；B9.2 需要它能导出 logits | MIT | 未安装（Apple Silicon 路线不需要） |
 
-**体积是估计值**，以安装时实际下载为准；本机没有安装其中任何一个，也没有下载过。许可证按各自仓库声明（未逐字复核）。
+实际 venv 体积 **602 MB**（含 `mlx` 255 MB / `transformers` 59 MB / `mlx_lm` 2.9 MB / `datasets` 5.1 MB 等）；体积数字来自本机 `du -sh`，不是估计。`mlx-metal` 是 `mlx` 的自带后端，不需要单独批准。
 
-**批准与安装（你来做）**：
+**安装源（诚实记录）**：本机到官方 PyPI 的下载被限速到约 10 KB/s（`pypi.org/simple/mlx/` 60 秒只传了 373 KB，官方 `files.pythonhosted.org` 同样约 8 KB/s），装完这套依赖会需要数小时；因此这次经你批准安装时使用了清华 TUNA 的 PyPI 镜像（`https://pypi.tuna.tsinghua.edu.cn/simple`，UV 安装，2026-11-28）。镜像只用来取与 PyPI 同名的包；`mlx-lm 0.32.2` 的 MIT 许可证与版本用**官方 pypi.org 的 JSON** 交叉核对过，安装后用 `import` 与实际版本号验证。没有从任何来源不明的站点下载，也没有让包执行构建脚本以外的动作。
 
-1. 用一个独立的 Python 环境（建议 ≥ 3.10；本机系统 Python 是 3.9.6，来自 Xcode，不建议直接往里装）：
-   ```bash
-   python3 -m venv ~/.mirrai-adapter
-   source ~/.mirrai-adapter/bin/activate
-   pip install mlx-lm        # Apple Silicon；它会带上 mlx
-   # 或者非 Apple 平台：pip install torch transformers peft datasets
-   ```
-2. 确认监听：`pnpm adapter status`（应显示 MLX 路线「可以」）。
-3. 明确批准这些依赖后，在运行训练的环境里设置：
-   ```bash
-   export MIRRAI_ADAPTER_TRAINING_APPROVED=yes
-   ```
-   这个变量是**批准记录**：没有它，`pnpm adapter train` 一律拒绝启动。
-4. 在你的机器、你的数据上跑（见下一节）。
+许可证来自安装包的 METADATA 与官方 PyPI JSON（`License-Expression: MIT` / `License: Apache-2.0`）；未逐字复核每个依赖的 LICENSE 文件。
+
+**安装（已完成，2026-11-28 第二轮批准）**：本机用独立 venv，没有改动系统 Python，也没有把包写进 `package.json`：
+
+```bash
+/opt/homebrew/bin/python3.12 -m venv ~/.mirrai-adapter
+uv pip install --python ~/.mirrai-adapter/bin/python \
+  --index-url https://pypi.tuna.tsinghua.edu.cn/simple "mlx-lm[train]"
+```
+
+装完的验证（实际跑过）：
+
+```bash
+~/.mirrai-adapter/bin/python -c "import mlx, mlx_lm, transformers, datasets; ..."
+# mlx 0.32.5 / mlx_lm 0.32.2 / transformers 5.24.1 / datasets 5.2.0
+node node_modules/tsx/dist/cli.mjs scripts/adapter.ts status
+# Python 3.12.14（/Users/ch1rpy/.mirrai-adapter/bin/python3）
+# MLX 路线：可以
+# llama.cpp 路线：还不行（缺 peft、torch、llama-finetune）
+# 训练依赖批准：未批准
+```
+
+**训练还没有被批准**：用户第二轮只批准安装依赖，没有批准下载模型或训练。`MIRRAI_ADAPTER_TRAINING_APPROVED` 仍未设置，`pnpm adapter train` 会继续拒绝启动。等你想继续训练时，需要先明确批准「下载一个本机 instruct 模型 + 用夹具或你的真实数据跑一次训练」，再设置：
+
+```bash
+export MIRRAI_ADAPTER_TRAINING_APPROVED=yes
+```
+
+安装源与版本见上一节；`mlx-lm` 需要 Python ≥ 3.11，本机系统 Python 3.9.6 不能用，这也是为什么用 `~/.mirrai-adapter` 的独立 3.12 venv。
 
 **硬件**：QLoRA 训练一个 7B 级别的 instruct 模型，建议 ≥ 32 GB 统一内存（Apple Silicon）或 ≥ 16 GB 显存的 NVIDIA GPU。这台开发机是 Apple M5 Max / 128 GB / 磁盘剩 3.1 TB，硬件够；**它缺的是已批准的依赖和真实数据**——所以状态是资源阻塞，不是硬件不够。
 
@@ -97,12 +112,12 @@ MIRRAI_ADAPTER_TRAINING_APPROVED=yes \
 
 - 只读你**自己导入**的记录（`collected_messages`）；留出句（`eval_cases` 里将来要考的句子）不进训练；A/B 选择与 rewrite 是你自己在这个应用里做过的选择。
 - 训练集写到 `--out` 指定的本机目录；`plan.json` 只含数字与依赖名，不含记录原文。
-- 训练命令在这台机器上跑；**没有新增出站请求**，没有把记录发给任何服务、模型下载之外的网络访问由你自己安装的依赖决定（下载模型权重是 `transformers`/`mlx-lm` 的行为，由你批准）。
+- 训练命令在这台机器上跑；**没有新增出站请求**，没有把记录发给任何服务。本轮安装依赖时只访问了 PyPI 镜像（见第三节），**没有下载模型权重**；将来下载模型是 `mlx-lm` 的行为，需要你单独批准。
 - 适配器权重放在数据目录 `adapters/<personaId>/`，不进仓库、不进数据库；删账号时权重目录不在数据库清理范围内（个人数据目录由你自己管理），这一点写在文档而不是承诺自动清理。
 
 ## 六、还没有验的（要你或后续会话来验）
 
-- **没有训练过任何东西**：依赖没装、没有权重、没有真实数据上的训练耗时/显存/效果数字。
+- **没有训练过任何东西**：依赖已经装好（MLX 路线可探测），但没有下载任何模型、没有权重、没有训练耗时/内存/损失/效果数字；训练与模型下载仍需要你的明确批准。
 - **没有在真实数据上量过「更像」**：训练前用 `pnpm eval -- --persona <id> --user <id> --save` 存一次基线，训练后用同一套题 `--compare` / `--gate`；盲测命中率和判别器 AUC 要看真实的人。
 - **B9.2 没有接进任何推理路径**：本机没有能导出 logits 的本地后端；`server/adapter/fusion.ts` 只有经过测试的纯函数接口，等 `llama.cpp`/MLX 后端就位后再接线。
 - **没有界面**：没有「训练」按钮，也没有适配器状态页；CLI 是这一阶段的入口。
