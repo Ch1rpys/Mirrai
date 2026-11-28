@@ -1,0 +1,49 @@
+# XcodeGen spec for the iOS shell.
+#
+# The Xcode project is generated from this file (it is not committed):
+#
+#   cd mobile/ios
+#   xcodegen generate
+#
+# Before running on a device, replace the placeholder bundle id with one you
+# own and select your Apple Developer team in Xcode > Signing & Capabilities.
+# Push notifications need a paid Apple Developer account and a provisioning
+# profile with the Push Notifications capability.
+#
+# No CocoaPods, no Swift Package Manager: the shell only imports UIKit, WebKit
+# and UserNotifications, which ship with iOS.
+
+name: MirraiShell
+
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    # iPhone only: the web client is the phone layout.
+    TARGETED_DEVICE_FAMILY: "1"
+
+targets:
+  MirraiShell:
+    type: application
+    platform: iOS
+    # The directory holds Info.plist, the entitlements file and the Swift sources.
+    sources:
+      - path: MirraiShell
+    info:
+      path: MirraiShell/Info.plist
+    settings:
+      base:
+        # Placeholder only. Change it to a bundle id registered to your team.
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.mirraishell
+        PRODUCT_NAME: MirraiShell
+        INFOPLIST_FILE: MirraiShell/Info.plist
+        CODE_SIGN_ENTITLEMENTS: MirraiShell/MirraiShell.entitlements
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: "NO"

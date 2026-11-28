@@ -1,0 +1,17 @@
+# Local Firebase configuration, downloaded from the developer's own Firebase
+# console (Project settings > Your apps > Android). The Google Services Gradle
+# plugin needs it at app/google-services.json, and it is deliberately NOT in
+# the repository: it identifies the Firebase project and belongs to the
+# developer, not to this project. Never commit it.
+google-services.json
+
+# Release signing material: supplied locally, never committed.
+*.jks
+*.keystore
+local.properties
+
+# Build output and IDE state.
+.gradle/
+build/
+*.iml
+.idea/

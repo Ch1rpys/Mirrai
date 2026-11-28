@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The WebView is the entire UI, so the theme only has to be a valid
+        AppCompat theme without an action bar. Colors and typography belong to
+        the web page, not to the shell.
+    -->
+    <style name="Theme.MirraiShell" parent="Theme.AppCompat.DayNight.NoActionBar" />
+</resources>

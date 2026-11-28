@@ -1,0 +1,6 @@
+# XcodeGen generates MirraiShell.xcodeproj from project.yml; the generated
+# project is a build artifact, not source.
+*.xcodeproj
+xcuserdata/
+DerivedData/
+.DS_Store

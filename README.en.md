@@ -108,7 +108,7 @@ Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md
 **Daily use and safety**
 
 - ✅ A global inbox, complete backup and restore (a backup is required before encryption can be enabled; restore goes into an empty instance only; local folder / WebDAV / S3), app lock (PIN, passkey, idle lock) and encryption at rest for database text; recycle bin with undo, marks / pins / quoted records, one-click diagnostics (19 checks), accessibility settings, Traditional Chinese UI and English emotion trigger words (C8.2–C8.5, C8.10–C8.12, C8.14).
-- 🟡 Web push (notifications while the app is closed), native shells (macOS menu bar, Windows tray, PWA share target), a cost panel (tokens and spend, with prices you enter), the scene panel (talk inside a stretch of records or one day) (C8.1, C8.8, C8.9, C8.13; effect not yet measured on real records).
+- 🟡 Web push (notifications while the app is closed), native shells (macOS menu bar, Windows tray, PWA share target, plus thin iPhone and Android clients with APNs/FCM system notifications; the phone shell source is in `mobile/`, and a real build, signing and delivery are not verified yet — see [docs/native-shells.md](docs/native-shells.md)), a cost panel (tokens and spend, with prices you enter), the scene panel (talk inside a stretch of records or one day) (C8.1, C8.8, C8.9, C8.13; effect not yet measured on real records).
 - ✅ Safety and ethics: harm-line detection and filtering, a consent tool (a "no" purges that persona's records and keeps no content), late-night protection (the chat dims and animations stop), the inference view, provenance underlines; the persona's own words never become facts about the real person, and the crisis numbers were checked one by one (A8, A9, C10.1, C10.3, C10.5–C10.7).
 - 🟡 Semantic crisis recognition: indirect wording plus local embedding similarity, alongside the keyword table (C10.2; effect not yet measured on real records).
 
@@ -230,6 +230,8 @@ The full list, with longer comments, is in `.env.example`. These are the variabl
 | `PROMPT_LAYOUT` | System-prompt order: `classic` (current) or `cache` (stable prefix first, for provider prompt caching) | `classic` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web-push key pair; generated into `vapid.json` in the data directory on first use | generated |
 | `VAPID_SUBJECT` | Contact address required by the push service | `mailto:mirrai@localhost` |
+| `APNS_KEY_ID` / `APNS_TEAM_ID` / `APNS_TOPIC` / `APNS_PRIVATE_KEY` / `APNS_KEY_PATH` / `APNS_ENVIRONMENT` | APNs credentials for the iPhone shell; empty = native push off | empty / `production` |
+| `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` / `FCM_PRIVATE_KEY` | Firebase service account for the Android shell; empty = native push off. The phone shell source is in `mobile/`; setup is in `docs/native-shells.md` | empty |
 | `STT_ENGINE` | Voice transcription: `provider` / `whisper-cpp` / `http` / `off` | `provider` |
 | `WHISPER_CPP_BIN` / `WHISPER_CPP_MODEL` | whisper.cpp binary and model (local paths) | empty |
 | `STT_HTTP_URL` | Local transcription service (OpenAI-compatible) | empty |

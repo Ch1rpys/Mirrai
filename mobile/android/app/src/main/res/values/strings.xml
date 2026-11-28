@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Replace this placeholder with the HTTPS address of your own Mirrai server. The shell refuses anything that is not https; see
+        mobile/android/README.md. Do not commit a real address here.
+    -->
+    <string name="server_url" translatable="false">https://mirrai.example.com</string>
+
+    <string name="app_name" translatable="false">Mirrai</string>
+
+    <!-- Only used if a message carries no body (the server normally sends one). -->
+    <string name="notification_fallback_body">New message</string>
+</resources>

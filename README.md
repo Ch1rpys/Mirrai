@@ -398,7 +398,7 @@ jsonb 还在不在、Layer 0 那条底线还在不在。几秒钟跑完，不花
 
 - ✅ 全局信箱、完整备份与还原（先备份才能开加密；还原只到空实例，支持本地文件夹 / WebDAV / S3）、应用锁（PIN、通行密钥、空闲上锁）、数据库文字静态加密（C8.2–C8.5）。
 - ✅ 回收站与撤销删除、收藏 / 置顶 / 引用记录、一键诊断（19 项检查）、可访问性设置、繁体中文界面与英文情感触发词（C8.10–C8.12、C8.14）。
-- 🟡 网页推送（应用关着也能提醒）、原生外壳（macOS 菜单栏 / Windows 托盘 / PWA 分享入口）、成本面板（token 与花费，单价由你填）、场景面板（按某一段记录或某一天的语境聊）（C8.1、C8.8、C8.9、C8.13；效果还没在真实记录上量过）。
+- 🟡 网页推送（应用关着也能提醒）、原生外壳（macOS 菜单栏 / Windows 托盘 / PWA 分享入口 / iPhone 与 Android 薄客户端 + APNs/FCM 系统通知；手机外壳源码在 `mobile/`，真实构建、签名与收到推送还没验，见 [docs/native-shells.md](docs/native-shells.md)）、成本面板（token 与花费，单价由你填）、场景面板（按某一段记录或某一天的语境聊）（C8.1、C8.8、C8.9、C8.13；效果还没在真实记录上量过）。
 - ✅ 安全与伦理：伤人话识别与过滤、同意工具（对方不同意就彻底删除，不留内容）、深夜保护（聊天页变暗、动画停下）、全局推断视图、原话下划线；分身自己说的话不会被当成 TA 的事实，危机帮助里的号码逐条核对过（A8、A9、C10.1、C10.3、C10.5–C10.7）。
 - 🟡 语义危机识别：间接说法加本机嵌入相似度，与关键词表并行（C10.2；效果还没在真实记录上量过）。
 
@@ -778,6 +778,8 @@ letters             -- 信 (写给分身 / 等 TA 回来再说), 回信是延迟
 | `OLLAMA_EMBED_MODEL` | 本机嵌入模型名（示范检索、语义危机识别用） | `bge-m3` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | 网页推送的密钥对；留空时第一次需要会写进数据目录的 `vapid.json` | 自动生成 |
 | `VAPID_SUBJECT` | 推送服务要求的联系方式 | `mailto:mirrai@localhost` |
+| `APNS_KEY_ID` / `APNS_TEAM_ID` / `APNS_TOPIC` / `APNS_PRIVATE_KEY` / `APNS_KEY_PATH` / `APNS_ENVIRONMENT` | 手机 iPhone 外壳的 APNs 凭据；留空 = 不启用系统推送 | 空 / `production` |
+| `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` / `FCM_PRIVATE_KEY` | 手机 Android 外壳的 Firebase 服务账号；留空 = 不启用系统推送。手机外壳源码在 `mobile/`，配置步骤见 `docs/native-shells.md` | 空 |
 | `STT_ENGINE` | 语音转写引擎：`provider` / `whisper-cpp` / `http` / `off` | `provider` |
 | `WHISPER_CPP_BIN` / `WHISPER_CPP_MODEL` | whisper.cpp 的可执行文件和模型（本机路径） | 空 |
 | `STT_HTTP_URL` | 本机转写服务的地址（OpenAI 兼容） | 空 |

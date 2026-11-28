@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+		APNs environment.
+
+		`development` is correct for builds installed from Xcode with a
+		development provisioning profile. TestFlight/App Store builds must use
+		`production` (Xcode usually rewrites this at archive time when the
+		provisioning profile says so; if in doubt, verify the archived
+		entitlements before uploading).
+
+		This key is why signing matters: without a matching provisioning
+		profile, iOS will not return a device token to the shell.
+	-->
+	<key>aps-environment</key>
+	<string>development</string>
+</dict>
+</plist>
