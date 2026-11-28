@@ -321,6 +321,17 @@ export const ENV = {
   openaiCompatEnabled: (process.env.OPENAI_COMPAT_ENABLED ?? "true").toLowerCase() !== "false",
 
   /**
+   * The QQ official bot channel's fallback credentials (C9.1).
+   *
+   * The settings page is the normal place; these exist for a headless
+   * install. They only apply when the settings page has no credentials
+   * for the channel, so a value saved in the interface always wins.
+   */
+  qqBotAppId: process.env.QQ_BOT_APP_ID ?? "",
+  qqBotAppSecret: process.env.QQ_BOT_APP_SECRET ?? "",
+  qqBotToken: process.env.QQ_BOT_TOKEN ?? "",
+
+  /**
    * Whether the read-aloud button may be used.
    *
    * The default voice is Microsoft's *online* Edge read-aloud service,

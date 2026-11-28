@@ -669,6 +669,7 @@ vi.mock("@/lib/trpc", () => ({
       },
       getChannelDefault: { useQuery: () => ({ data: { personaId: 1 }, refetch: vi.fn() }) },
       setBotCredentials: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      clearBotCredentials: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       start: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       stop: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       setChannelDefault: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },

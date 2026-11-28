@@ -286,6 +286,7 @@ import { feishuAdapter } from "./channels/feishu";
 import { setTelegramCredentials } from "./channels/telegram";
 import { setDiscordCredentials } from "./channels/discord";
 import { setMatrixCredentials } from "./channels/matrix";
+import { qqAdapter } from "./channels/qq";
 import { getBuiltinTemplates } from "./templates";
 import { normalizeTemplate, validateTemplate, type PersonaTemplate } from "./templates/schema";
 import { buildPersonaFromAnswers } from "./templates/questionnaire";
@@ -4414,7 +4415,7 @@ export const appRouter = router({
     /** Stores the credentials a channel needs, encrypted at rest. */
     setCredentials: protectedProcedure
       .input(z.object({
-        channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix"]),
+        channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix", "qq"]),
         /**
          * Either half may be left out.
          *
@@ -4446,7 +4447,7 @@ export const appRouter = router({
      */
     setBotCredentials: protectedProcedure
       .input(z.object({
-        channel: z.enum(["telegram", "discord", "matrix"]),
+        channel: z.enum(["telegram", "discord", "matrix", "qq"]),
         credentials: z.record(z.string(), z.string().min(1).max(2048)),
       }))
       .mutation(async ({ ctx, input }) => {
@@ -4457,24 +4458,54 @@ export const appRouter = router({
           });
         } else if (input.channel === "discord") {
           await setDiscordCredentials(ctx.user.id, { botToken: input.credentials.botToken });
-        } else {
+        } else if (input.channel === "matrix") {
           await setMatrixCredentials(ctx.user.id, {
             homeserverUrl: input.credentials.homeserverUrl,
             accessToken: input.credentials.accessToken,
           });
+        } else {
+          await qqAdapter.setCredentials(
+            ctx.user.id,
+            {
+              appId: input.credentials.appId,
+              appSecret: input.credentials.appSecret,
+              token: input.credentials.token,
+              environment: input.credentials.environment === "sandbox" ? "sandbox" : undefined,
+              intents: input.credentials.intents
+                ? Number(input.credentials.intents)
+                : undefined,
+              commandPrefix: input.credentials.commandPrefix,
+            },
+            ctx.locale,
+          );
         }
         return { success: true };
       }),
 
+    /**
+     * Forgets a bot channel's credentials (C9.1).
+     *
+     * The channel stops and its status goes back to "unconfigured". The
+     * cursor and bindings are left alone: the conversation ids are the
+     * platform's, and a person who reconnects the same bot should not have
+     * to bind every conversation again.
+     */
+    clearBotCredentials: protectedProcedure
+      .input(z.object({ channel: z.enum(["qq"]) }))
+      .mutation(async ({ ctx, input }) => {
+        if (input.channel === "qq") await qqAdapter.clearCredentials(ctx.user.id);
+        return { success: true };
+      }),
+
     listBindings: protectedProcedure
-      .input(z.object({ channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix"]).optional() }))
+      .input(z.object({ channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix", "qq"]).optional() }))
       .query(async ({ ctx, input }) =>
         getChannelBindingsByUserId(ctx.user.id, input.channel)
       ),
 
     setDefaultPersona: protectedProcedure
       .input(z.object({
-        channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix"]),
+        channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix", "qq"]),
         targetId: z.string().min(1).max(255),
         personaId: z.number(),
         targetName: z.string().max(255).optional(),
@@ -4517,7 +4548,7 @@ export const appRouter = router({
      */
     setChannelDefault: protectedProcedure
       .input(z.object({
-        channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix"]),
+        channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix", "qq"]),
         personaId: z.number(),
       }))
       .mutation(async ({ ctx, input }) => {
@@ -4533,7 +4564,7 @@ export const appRouter = router({
 
     /** The persona a channel talks to, if one has been chosen. */
     getChannelDefault: protectedProcedure
-      .input(z.object({ channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix"]) }))
+      .input(z.object({ channel: z.enum(["wechat", "feishu", "telegram", "discord", "matrix", "qq"]) }))
       .query(async ({ ctx, input }) => {
         const row = await getChannelDefaultPersona(ctx.user.id, input.channel);
         return { personaId: row?.personaId ?? null };
