@@ -1280,6 +1280,8 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 **没有做**：没有下载模型、没有训练、没有权重、没有真实效果数字；`docs/local-adapter.md` 的第六节未验清单已同步说明「依赖装好但训练仍被批准闸门挡住」。**没有动 DB/迁移**：没有新增迁移、没有改 schema；DB 测试数不变（31 文件/156 用例）。**静态**：没有新增 npm 依赖、没有改 `package.json` 依赖、没有碰 `mirrai_live`、没有 push/merge。
 
+**另**：`1a2c960f` 修正了「mlx 已装但还没接 logits」的措辞（未验证清单与 B9.2 行原文还把 MLX 写成没装），不改状态与计数。
+
 **收尾实测**：`corepack pnpm gate`（无 `--fast`、无 `DATABASE_URL`）退出码 0、`all seven steps passed`；**756 文件 / 6605 用例**（`729 passed | 27 skipped` 文件、`6461 passed | 144 skipped` 用例），doc-links 109 条/40 文件；`server/adapter` 单测 71 passed + 2 skipped（`dependencies.test.ts` 9）。没有动 DB/迁移，带库 31 文件/156 用例与阶段 4 第一次收尾一致。
 
 ### 阶段 4 · 实现会话 · 2026-11-28 · B9.1/B9.2（接口/数据准备/依赖清单；训练未做，资源阻塞；B9.1/B9.2 🔒 → ⬜）
