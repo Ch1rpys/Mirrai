@@ -26,9 +26,9 @@ import { copy, type Locale } from "@shared/copy";
 import type { ChannelId } from "./bridge";
 
 /** The channels that must be bound before they answer. */
-export type BindableChannelId = "telegram" | "discord" | "matrix";
+export type BindableChannelId = "telegram" | "discord" | "matrix" | "qq";
 
-export const BINDABLE_CHANNELS: BindableChannelId[] = ["telegram", "discord", "matrix"];
+export const BINDABLE_CHANNELS: BindableChannelId[] = ["telegram", "discord", "matrix", "qq"];
 
 /** How many wrong codes before the code is used up. */
 export const MAX_BIND_ATTEMPTS = 3;
@@ -116,8 +116,28 @@ export async function clearBindCode(
   });
 }
 
-export function isBindCommand(text: string): boolean {
-  return /^\/bind(\s|$)/i.test(text.trim());
+/**
+ * The slash (or other prefix) the channel's commands use.
+ *
+ * It is a setting rather than a constant because the platform may reserve
+ * `/` for itself, and because a person may want to type something their
+ * phone's keyboard does not fight. The default is what every channel uses.
+ */
+export const DEFAULT_COMMAND_PREFIX = "/";
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Whether the text is a `/bind` command for the channel's prefix.
+ *
+ * `commandPrefix` is the configured prefix: `/` gives the familiar
+ * `/bind 123456`; an empty prefix means the bare word `bind 123456`.
+ */
+export function isBindCommand(text: string, commandPrefix: string = DEFAULT_COMMAND_PREFIX): boolean {
+  const prefix = escapeRegExp(commandPrefix);
+  return new RegExp(`^${prefix}bind(\\s|$)`, "i").test(text.trim());
 }
 
 export type BindOutcome =
@@ -142,10 +162,16 @@ export async function handleBindAttempt(params: {
   conversationName?: string | null;
   text: string;
   locale: Locale;
+  /** The channel's configured command prefix; `/bind` by default. */
+  commandPrefix?: string;
 }): Promise<BindOutcome> {
   const { userId, channel, conversationKey, locale } = params;
-  if (!isBindCommand(params.text)) return { handled: false };
-  const code = params.text.trim().replace(/^\/bind\s*/i, "").trim();
+  const commandPrefix = params.commandPrefix ?? DEFAULT_COMMAND_PREFIX;
+  if (!isBindCommand(params.text, commandPrefix)) return { handled: false };
+  const code = params.text
+    .trim()
+    .replace(new RegExp(`^${escapeRegExp(commandPrefix)}bind\\s*`, "i"), "")
+    .trim();
   const cursor = await readChannelCursor(userId, channel);
   if (!cursor.bindCode) {
     return { handled: true, bound: false, reason: "no_code", reply: copy(locale, "channels.bindInvalidated") };

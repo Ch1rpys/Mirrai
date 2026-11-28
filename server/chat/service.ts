@@ -378,7 +378,7 @@ export interface ConversationOptions {
    * the persona. It has no typing delay, no split messages and no
    * stickers — a client is waiting for one answer.
    */
-  channel?: "web" | "wechat" | "feishu" | "api" | "telegram" | "discord" | "matrix";
+  channel?: "web" | "wechat" | "feishu" | "api" | "telegram" | "discord" | "matrix" | "qq";
   /**
    * The channel plugin that delivered this turn, when one did (C9.7).
    *
@@ -1158,7 +1158,7 @@ export async function commitPendingChoice(params: {
   locale?: Locale;
   providerName?: string;
   now?: Date;
-  channel?: "web" | "wechat" | "feishu" | "api" | "telegram" | "discord" | "matrix";
+  channel?: "web" | "wechat" | "feishu" | "api" | "telegram" | "discord" | "matrix" | "qq";
   /** The channel plugin behind this turn, if any (C9.7). */
   pluginId?: `plugin:${string}`;
 }): Promise<{ messageId: number; emotionalState: string }> {

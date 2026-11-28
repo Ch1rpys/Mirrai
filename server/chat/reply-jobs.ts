@@ -61,6 +61,7 @@ type StoredChannel =
   | "telegram"
   | "discord"
   | "matrix"
+  | "qq"
   | "api";
 
 /** The channels a stored message can name (the schema's closed set). */
@@ -71,6 +72,7 @@ const MESSAGE_CHANNELS = new Set<string>([
   "telegram",
   "discord",
   "matrix",
+  "qq",
 ]);
 
 /**

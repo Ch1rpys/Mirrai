@@ -34,7 +34,7 @@ async function deliverProactive(params: {
   emotionalState: string | null;
   /** The user's language, if the sweep has already read it. */
   locale?: Locale;
-}): Promise<"web" | "wechat" | "feishu" | "telegram" | "discord" | "matrix"> {
+}): Promise<"web" | "wechat" | "feishu" | "telegram" | "discord" | "matrix" | "qq"> {
   const bindings = await db
     .getChannelBindingsByUserId(params.userId)
     .catch(() => []);
@@ -66,7 +66,7 @@ async function deliverProactive(params: {
 
     try {
       await adapter.send(params.userId, binding.targetId, params.text, locale);
-      return binding.channel as "wechat" | "feishu" | "telegram" | "discord" | "matrix";
+      return binding.channel as "wechat" | "feishu" | "telegram" | "discord" | "matrix" | "qq";
     } catch (e) {
       console.warn(
         `[Proactive] Could not deliver on ${binding.channel}:`,

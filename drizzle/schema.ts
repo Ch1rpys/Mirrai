@@ -39,6 +39,9 @@ export const channelEnum = pgEnum("channel", [
   "telegram",
   "discord",
   "matrix",
+  // The QQ official bot channel (C9.1). It is the same kind of channel:
+  // a bot the user points at their own account, bound before it answers.
+  "qq",
 ]);
 export const characterFamilyEnum = pgEnum("character_family", ["colleague", "relationship", "celebrity"]);
 export const pipelineStageEnum = pgEnum("pipeline_stage", [

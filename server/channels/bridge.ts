@@ -19,11 +19,11 @@ import type { Locale } from "@shared/copy";
 /**
  * Every channel a conversation can arrive on.
  *
- * `telegram`, `discord` and `matrix` are the C9.1 channels: bots the user
- * points at their own account. They are bound before they answer — see
+ * `telegram`, `discord`, `matrix` and `qq` are the C9.1 channels: bots the
+ * user points at their own account. They are bound before they answer — see
  * `server/channels/binding.ts`.
  */
-export type ChannelId = "wechat" | "feishu" | "telegram" | "discord" | "matrix";
+export type ChannelId = "wechat" | "feishu" | "telegram" | "discord" | "matrix" | "qq";
 
 export interface ChannelChatParams {
   userId: number;
