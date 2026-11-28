@@ -6,7 +6,7 @@
 >
 > **盘点时间**：2026-11-27 · 盘点对象 `/Users/ch1rpy/Desktop/Mirrai`（分支 `exec/v6`，没有推送、没有合并）
 >
-> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
+> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
 >
 > **它和前几份的关系**
 >
@@ -36,7 +36,7 @@
 | WP8 TA 的世界 | 7 | | |
 | WP9 时间与节奏 | 8 | | |
 
-WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的准确率要真实模型才能量）。按「缺什么」粗分（未验证清单共 125 行，有几行合并写相邻条目；下面的粗分是 117 行时的旧口径，新增的 8 行没有重分摊，具体以未验证清单为准）：
+WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的准确率要真实模型才能量）。按「缺什么」粗分（未验证清单共 127 行，有几行合并写相邻条目；下面的粗分是 117 行时的旧口径，新增的 10 行没有重分摊，具体以未验证清单为准）：
 
 - **真实模型下的生成效果**（45 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）和 B9.3 的 `logit_bias`/`grammar`。单测证明层按测量值发出、开关与围栏正确，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来。
 - **真实浏览器与真机观感**（27 行）：WP10 的语音、表情、照片、视频、通话和界面版式，WP11 的地图与打印，WP13 的纪念册打印，WP14 的可访问性、繁体、备份还原、应用锁，WP16 的深夜保护与解释页。jsdom 只证明组件接线与属性。
@@ -89,7 +89,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 |---|---|---|---|---|
 | A5 | 拿掉「每日来信 · TA 想对你说」 | ✅ | `client/src/pages/Lobby.tsx`、`client/src/i18n/zh.ts`、`client/src/i18n/en.ts` | 提交 21981ee；`Lobby.test.tsx` 通过、`i18n.test.ts` 通过；闸门 310 passed |
 | A6 | 「想你了」换成中性的数；推荐遵守状态 | ✅ | `client/src/pages/Lobby.tsx`、`client/src/lib/lobby-eligibility.ts`、`shared/timezone.ts` | 提交 8614668、d9f679d；`Lobby.test.tsx` 通过、`lobby-eligibility.test.ts` 5 通过 |
-| A7 | 拿掉连续打卡、成就徽章、对话排行 | ✅ | `client/src/pages/Lobby.tsx`、`client/src/pages/Analytics.tsx`、`client/src/components/v6/Milestones.tsx` | 提交 8ceb9b8、3b5575e；`Lobby.test.tsx` 通过、`Analytics.test.tsx` 通过；闸门 313 passed |
+| A7 | 拿掉连续打卡、成就徽章、对话排行 | ✅ | `client/src/pages/Lobby.tsx`、`client/src/pages/Analytics.tsx`、`client/src/components/v6/Milestones.tsx` | 提交 8ceb9b8、3b5575e；`Lobby.test.tsx` 通过、`Analytics.test.tsx` 通过；闸门 313 passed。2026-11-28 用户决定：`computeIntimacy` 的连续天数保留（维持现状），只作记录、不改代码（见进度文件「用户决定（2026-11-28）」与 `f45ae9b6`） |
 | A8 | 分身自己说的话不能变成 TA 的事实 | ✅ | `client/src/components/v6/MemoryReview.tsx`、`server/chat/memory-extract.ts`、`client/src/pages/Chat.tsx` | 提交 2cfd462、0be929c、d14ba9d；`memory-extract-source.test.ts` 5 通过、`MemoryReview.test.tsx` 2 通过 |
 | A9 | 危机热线核对 | ✅ | `server/safety/resources.ts`、`shared/egress.ts` | 提交 6ebeea3、17b934c；`resources.test.ts` 7 通过、`egress.test.ts` 4 通过 |
 
@@ -298,9 +298,9 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 |---|---|---|---|---|
 | C1.8 | 没有记录的人 | 🟡 | `server/templates/interview.ts`、`server/routers-v6/interview.ts`、`shared/described.ts` | 提交 4c5c630、c78c48b；`server/templates/interview.test.ts` 通过、`server/routers-v6/interview.test.ts` 10 通过 |
 | C8.2 | 全局信箱与未读 | ✅ | `client/src/pages/Letters.tsx`、`client/src/components/v6/MailboxEntry.tsx`、`server/scheduler/scheduled-items.ts` | 提交 7fb2705；`server/db-letter-inbox.test.ts` 3 通过、`server/routers.letter-inbox.test.ts` 9 通过；迁移 `0074_letter_inbox` 四步与升级路径通过 |
-| C8.3 | 完整备份与还原 | ✅ | `server/_core/backup-format.ts`、`server/_core/backup-tables.ts`、`server/routers-v6/backup.ts` | 提交 4efb10e、f69d4b5；`server/_core/backup-format.test.ts` 通过、`server/_core/backup-tables.test.ts` 通过；迁移 `0080_user_backup_settings` 四步与升级路径通过 |
+| C8.3 | 完整备份与还原 | ✅ | `server/_core/backup-format.ts`、`server/_core/backup-tables.ts`、`server/routers-v6/backup.ts`；阶段 1 加 `client/src/pages/Setup.tsx`、`server/bootstrap/setup-route.ts` | 提交 4efb10e、f69d4b5（原实现）；阶段 1 `f491325e`：空实例首次启动先问「新建还是还原」（默认 `MIRRAI_BOOTSTRAP_ADMIN=ask`，保留 `auto`/`manual` 与命令行），`bootstrap.test.ts` 14、`setup-route.test.ts` 9、`Setup.test.tsx` 8 通过；迁移 `0080_user_backup_settings` 四步与升级路径通过（本阶段无新迁移） |
 | C8.4 | 应用锁 | ✅ | `shared/lock.ts`、`server/_core/uploads.ts`、`server/chat/call.ts` | 提交 1f92bf1、0fd9813、723aa68；`shared/lock.test.ts` 6 通过、`server/lock.test.ts` 22 通过；迁移 `0081_app_lock` 四步与升级路径通过 |
-| C8.5 | 静态加密 | ✅ | `server/_core/encrypted-values.ts`、`server/encryption/lock.ts`、`server/routers-v6/encryption.ts` | 提交 d8dd7bf、0eb8b5e、7b65893；`server/_core/encrypted-values.test.ts` 26 通过、`server/encryption/lock.test.ts` 11 通过；迁移 `0082_user_encryption` 四步与升级路径通过 |
+| C8.5 | 静态加密 | ✅ | `server/_core/encrypted-values.ts`、`server/encryption/lock.ts`、`server/routers-v6/encryption.ts`、`server/routers-v6/share.ts` | 提交 d8dd7bf、0eb8b5e、7b65893（原实现）；阶段 1 `e6273cf3`：加密账号禁止新建/接受家庭分享、旧分享只读兼容（偏差 643/644），`lock.test.ts` 13、`share.test.ts` 10、带库 `db-sharing.test.ts` 5 通过；迁移 `0082_user_encryption` 四步与升级路径通过（本阶段无新迁移） |
 | C8.8 | 原生外壳 | 🟡 | `client/src/pages/ShareInbox.tsx`、`client/src/pages/ChatLast.tsx` | 提交 d9caab6、7d72d6e、13c50e7；`client/src/lib/sw-privacy.test.ts` 14 通过、`server/pwa-copy.test.ts` 6 通过 |
 | C8.9 | 成本面板 | 🟡 | `server/llm/usage.ts`、`server/llm/budget.ts`、`server/chat/generate.ts` | 提交 1920587、30561c4、5846be3；`server/db-llm-usage.test.ts` 4 通过、`server/llm/usage.test.ts` 12 通过；迁移 `0075_llm_usage` 四步与升级路径通过 |
 | C8.10 | 对话管理 | ✅ | `server/routers-v6/mark.ts`、`server/chat/quoted-records.ts`、`server/chat/generate.ts` | 提交 774be7a、a073df8；`server/routers-v6/mark.test.ts` 10 通过、`server/chat/quoted-records.test.ts` 7 通过；迁移 `0077_message_marks` 四步与升级路径通过 |
@@ -321,8 +321,8 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 | C9.4 | 工具调用 | 🟡 | `server/llm/tools.ts`、`server/chat/persona-tools.ts`、`server/chat/checkin.ts` | 提交 2936e5a、774e50a、32ca485；`server/llm/providers/tools.test.ts` 13 通过、`server/llm/capabilities.test.ts` 5 通过 |
 | C9.5 | 分身包 | ✅ | `server/_core/bundle.ts`、`server/personas/bundle-route.ts`、`client/src/components/v6/PersonaBundle.tsx` | 提交 4a52323、a096901、fef535e；`server/_core/bundle.test.ts` 8 通过、`server/personas/bundle-route.test.ts` 13 通过 |
 | C9.6 | 命令行 | ✅ | `scripts/mirrai.ts`、`scripts/eval-run.ts`、`scripts/backup.ts` | 提交 9f8d97d；`scripts/mirrai.test.ts` 17 通过、`mirrai.test.ts` 通过 |
-| C9.7 | 插件系统与文档站 | ✅ | `server/routers-v6/plugins.ts`、`server/routers-v6/import.ts`、`client/src/components/v6/Plugins.tsx` | 提交 e5df625、a0e0161、c08a776；`server/plugins/plugins.test.ts` 9 通过、`server/routers-v6/import.test.ts` 通过 |
-| C9.8 | 群聊 | 🟡 | `client/src/pages/Group.tsx`、`client/src/components/v6/GroupRooms.tsx`、`client/src/components/v6/GroupChatSetting.tsx` | 提交 e201f1b、d13fdb0、65a5109；`server/db-groups.test.ts` 6 通过、`style-profile.test.ts` 通过；迁移 `0085_group_chat` 四步与升级路径通过 |
+| C9.7 | 插件系统与文档站 | ✅ | `server/routers-v6/plugins.ts`、`server/routers-v6/import.ts`、`client/src/components/v6/Plugins.tsx`、`server/channels/bridge.ts`、`server/chat/service.ts` | 提交 e5df625、a0e0161、c08a776（原实现）；阶段 1 `bb08a3eb`：插件消息复用通道名、来源写 `messages.metadata.pluginId`（不加枚举、无迁移），`bridge.test.ts` 14、`service.test.ts` 110 通过；`docs/plugins.md` 写明 |
+| C9.8 | 群聊 | 🟡 | `client/src/pages/Group.tsx`、`client/src/components/v6/GroupRooms.tsx`、`client/src/components/v6/GroupChatSetting.tsx` | 提交 e201f1b、d13fdb0、65a5109（原实现）；阶段 1 `9ce3db1c`：用户决定群聊内容保持明文（偏差 645）、群聊不设每日条数上限（偏差 646），写进 `docs/encryption.md` 与发布说明；`server/db-groups.test.ts` 6 通过、`style-profile.test.ts` 通过；迁移 `0085_group_chat` 四步与升级路径通过 |
 
 ## WP16 安全与伦理
 
@@ -365,7 +365,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 - 每行的「验收依据」只写提交号（最多 3 个）、最关键的测试文件与通过数、以及数据库迁移四步这类一句话。完整的证据、闸门数字与批次记录在 [`exec-v6-progress.md`](exec-v6-progress.md) 的进度表；两边冲突时以进度表为准。
 - 「落点」取自每条建议的「做法」和进度表证据里出现的模块，只列 1–3 个最关键的，不是完整改动清单；测试文件放在「验收依据」里，不占落点。
 - 🟡 的 87 条逐条缺什么、该跑哪条命令、谁来跑，在进度文件的「未验证清单」；本机为什么最高只能到 🟡，见上一节。
-- 还没定的 **11 条（下面 9 组 + 偏差 610/615/626/627 + 偏差 642 地址规则）**在进度文件的「待用户决定」：A7 毕业资格里的连续天数、C8.3 首次启动的「新建还是还原」、C8.8 手机原生壳与系统推送、C8.5 加密账号下的家庭共享、C9.1 QQ 与企业微信、C9.7 插件通道的枚举值、C9.8 群聊加密与每天条数上限、B9.1/B9.2 是否另开阶段做本地适配器、偏差 610/615/626/627 四条「记录但未修」的口径/边界问题。
-- 实现与手册不一致的地方在进度文件的「偏差表」（642 条：636 条历史 + 2026-11-28 新增 637–642）；影响大的几条按 P18.5 的摘要再列一次。
+- 还没定的 **5 条（下面 3 组 + 偏差 610/615/626/627 + 偏差 642 地址规则）**在进度文件的「待用户决定」：C8.8 手机原生壳与系统推送、C9.1 QQ 与企业微信、B9.1/B9.2 是否另开阶段做本地适配器、偏差 610/615/626/627 四条「记录但未修」的口径/边界问题、偏差 642 的地址命名建筑取舍。A7、C8.3、C8.5、C9.7、C9.8 两条已在 2026-11-28 由用户拍板，记录在进度文件的「用户决定（2026-11-28）」。
+- 实现与手册不一致的地方在进度文件的「偏差表」（646 条：636 条历史 + 2026-11-28 新增 637–646）；影响大的几条按 P18.5 的摘要再列一次。
 - WP18 的 P18.4（独立抽查）已在 2026-11-27 完成：不带实施上下文，按工作包各抽 3 条（SHA-256 种子）重新跑验收，并必查 A1、A2、A8、B1.1、B2.1、B2.2、B5.1、B5.2、C7.2、C8.3、C8.5、C8.11、C10.1、C10.3；去重后 66 条全部通过，没有条目降级，详细名单与逐条证据在进度文件的批次日志。P18.5 照 [`v1.3.0.md`](releases/v1.3.0.md) 的写法写了发布说明草稿，没改版本号、没打标签。
 - 盲测记录按 [`baseline.md`](eval/baseline.md) 的约定；本阶段还没有真人被试做过盲测，「真人盲测命中率」这一项仍是未验证。
