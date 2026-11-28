@@ -56,6 +56,15 @@ describe("persona settings", () => {
     expect(normalizePersonaSettings({ pendingRedistillRemoved: false }).pendingRedistillRemoved).toBeUndefined();
   });
 
+  it("offers the local adapter tone reference, off by default", () => {
+    expect(normalizePersonaSettings({}).adapterVoice).toBeUndefined();
+    expect(normalizePersonaSettings({ adapterVoice: true }).adapterVoice).toBe(true);
+    expect(normalizePersonaSettings({ adapterVoice: false }).adapterVoice).toBeUndefined();
+    const merged = mergePersonaSettings(undefined, { adapterVoice: true });
+    expect(merged.adapterVoice).toBe(true);
+    expect(mergePersonaSettings(merged, { adapterVoice: false }).adapterVoice).toBeUndefined();
+  });
+
   it("asks about the reunion after graduation unless the user turned it off", () => {
     expect(normalizePersonaSettings({}).revisit).toBe(true);
     expect(normalizePersonaSettings({ revisit: false }).revisit).toBe(false);

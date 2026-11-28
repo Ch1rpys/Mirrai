@@ -170,3 +170,37 @@ describe("the local adapter's style reference (B9.1)", () => {
     expect(prompt).not.toContain("只参考");
   });
 });
+
+describe("the tone summary the local adapter writes from the records (B9.1)", () => {
+  it("adds both references when the caller passes them, summary first", async () => {
+    const { buildAdapterVoiceProfileSection } = await import("../adapter/voice-profile");
+    const { buildAdapterVoiceSection } = await import("../adapter/voice-hint");
+    const prompt = buildSystemPrompt(persona, {
+      locale: "zh",
+      adapterVoiceProfileSection: buildAdapterVoiceProfileSection("短句，常用「呀」", "zh"),
+      adapterVoiceSection: buildAdapterVoiceSection("在的呀", "zh"),
+    });
+    expect(prompt).toContain("短句，常用「呀」");
+    expect(prompt).toContain("在的呀");
+    expect(prompt.indexOf("短句，常用「呀」")).toBeLessThan(prompt.indexOf("在的呀"));
+  });
+
+  it("leaves the prompt unchanged when the profile section is absent", () => {
+    const withoutField = buildSystemPrompt(persona, { locale: "zh" });
+    const withNull = buildSystemPrompt(persona, {
+      locale: "zh",
+      adapterVoiceProfileSection: null,
+    });
+    expect(withNull).toBe(withoutField);
+  });
+
+  it("does not put the summary into the planner prompt", async () => {
+    const { buildAdapterVoiceProfileSection } = await import("../adapter/voice-profile");
+    const prompt = buildSystemPrompt(persona, {
+      locale: "zh",
+      promptMode: "planner",
+      adapterVoiceProfileSection: buildAdapterVoiceProfileSection("短句", "zh"),
+    });
+    expect(prompt).not.toContain("短句");
+  });
+});

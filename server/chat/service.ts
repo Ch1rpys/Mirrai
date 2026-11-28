@@ -15,6 +15,7 @@ import { llmService } from "../llm";
 import { resolveProviderForUser, resolveProviderForPurpose } from "../llm/user-provider";
 import { resolveAdapterReplyProvider } from "../adapter/routing";
 import { adapterVoiceSectionForTurn } from "../adapter/voice-hint";
+import { adapterVoiceProfileSectionForTurn } from "../adapter/voice-profile";
 import { resolveStageProviders } from "../llm/stage-providers";
 import { sanitizeRoles } from "../llm/roles";
 import { inspectExtraBody } from "../llm/extra-body";
@@ -752,6 +753,13 @@ export async function composeMessages(params: {
    * adapter; a test passes it to avoid a local call.
    */
   adapterVoiceSection?: string | null;
+  /**
+   * The fenced summary of how they talk, generated from the records (B9.1).
+   *
+   * Same contract as `adapterVoiceSection`: production computes it, a test
+   * can pass one.
+   */
+  adapterVoiceProfileSection?: string | null;
 }): Promise<{
   messages: LLMMessage[];
   recalled: Array<{
@@ -853,22 +861,40 @@ export async function composeMessages(params: {
   });
 
   /**
-   * The local adapter's style sample for this turn (B9.1).
+   * The local adapter's style references for this turn (B9.1).
    *
-   * It conditions the prompt only: the configured model still writes the
-   * whole reply. Off by default; any local failure means "no section" and
-   * the prompt is exactly what it was before this feature existed.
+   * The switch is the persona setting (`settings.adapterVoice`), not an
+   * environment variable. Two sections: a summary of how they talk,
+   * generated from the records when they arrive and refreshed when records
+   * are added, and one sample for the current turn. Both only condition the
+   * prompt; the configured model still writes the whole reply. Any local
+   * failure means "no section" and the prompt is exactly what it was before
+   * this feature existed.
    */
+  const adapterVoiceOn = normalizePersonaSettings(params.persona.settings).adapterVoice === true;
+  const adapterVoiceProfileSection =
+    params.adapterVoiceProfileSection !== undefined
+      ? params.adapterVoiceProfileSection
+      : adapterVoiceOn
+        ? await adapterVoiceProfileSectionForTurn({
+            persona: params.persona,
+            userId: params.userId,
+            locale,
+          })
+        : null;
   const adapterVoiceSection =
     params.adapterVoiceSection !== undefined
       ? params.adapterVoiceSection
-      : await adapterVoiceSectionForTurn({
-          persona: params.persona,
-          userId: params.userId,
-          locale,
-          userMessage: params.userMessage,
-          history: history.map((row) => ({ role: row.role, content: row.content })),
-        });
+      : adapterVoiceOn
+        ? await adapterVoiceSectionForTurn({
+            enabled: true,
+            persona: params.persona,
+            userId: params.userId,
+            locale,
+            userMessage: params.userMessage,
+            history: history.map((row) => ({ role: row.role, content: row.content })),
+          })
+        : null;
 
   // The prompt is built in one place, so the one the user inspects is
   // the one the model works from. It carries everything the app knows:
@@ -940,6 +966,7 @@ export async function composeMessages(params: {
     stancesSection: params.stancesSection,
     exemplarSection: params.exemplarSection,
     adapterVoiceSection,
+    adapterVoiceProfileSection,
   });
 
   const recent = await Promise.all(
@@ -1946,7 +1973,12 @@ async function* runConversationTurn(
    * provider object as before — no file reads, no second provider.
    */
   const provider = baseProvider
-    ? resolveAdapterReplyProvider({ baseProvider, personaId: persona.id, userId }).provider
+    ? resolveAdapterReplyProvider({
+        baseProvider,
+        personaId: persona.id,
+        userId,
+        adapterVoice: normalizePersonaSettings(persona.settings).adapterVoice === true,
+      }).provider
     : null;
   if (plan.kind !== "ritual" && !provider) {
     throw new Error(

@@ -1640,6 +1640,8 @@ export const en = {
     ritualTableNote: "{{name}} answered these almost the same way every time. On a hit, one of those real lines is used and the model is not called.",
     styleReminder: "Don't drift the longer you talk",
     styleReminderNote: "Each turn carries a few of {{name}}'s usual lines. If the last few stop sounding like them, it is told to go back. It does not cost extra.",
+    adapterVoice: "Let the local adapter contribute tone only",
+    adapterVoiceNote: "When on, the local adapter summarises how they talk from their records and writes one tone sample per turn into the prompt; the configured model still writes the whole reply. Without a trained adapter or a local service it is skipped, and replies are unaffected.",
     lengthCap: "Don't let them write longer than {{name}}",
     lengthCapNote: "The cap is how long {{name}} went in one turn in the record. It stays off until there are enough lines.",
     styleProjection: "End the way {{name}} punctuates",

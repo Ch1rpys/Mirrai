@@ -381,6 +381,13 @@ export interface SystemPromptOptions {
    */
   adapterVoiceSection?: string | null;
   /**
+   * How they talk, summarised from their records by the local adapter.
+   *
+   * Same contract as `adapterVoiceSection`: a tone reference, already fenced,
+   * and the configured model still writes the whole reply.
+   */
+  adapterVoiceProfileSection?: string | null;
+  /**
    * Which drift tells fired. Instruction: it sits outside the fence.
    */
   reanchorIssues?: ReanchorIssue[] | null;
@@ -810,6 +817,10 @@ export function buildSystemPromptParts(
               options.styleReminderLines.join("\n"),
             )
           : "",
+    },
+    {
+      kind: "volatile",
+      text: options.adapterVoiceProfileSection || "",
     },
     {
       kind: "volatile",

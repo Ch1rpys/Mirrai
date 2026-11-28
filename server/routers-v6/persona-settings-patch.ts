@@ -137,6 +137,7 @@ export const personaSettingsPatchSchema = z
     onThisDay: z.boolean().optional(),
     letterEmail: z.boolean().optional(),
     revisit: z.boolean().optional(),
+    adapterVoice: z.boolean().optional(),
     saidItHintShown: z.boolean().optional(),
     consentLink: z
       .object({

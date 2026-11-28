@@ -122,6 +122,9 @@ describe("importing a monologue (C1.8)", () => {
       personaId: 5,
       userId: 1,
       added: 3,
+      // The locale goes with the call so a tone-summary refresh is written
+      // in the reader's language (B9.1).
+      locale: "zh",
     });
   });
 });

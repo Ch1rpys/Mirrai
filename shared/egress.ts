@@ -120,8 +120,8 @@ export const EGRESS_ITEMS: EgressItem[] = [
       en: "The last few text messages (voice-reference mode) or the whole conversation (replace mode), plus the adapter directory path (the request's adapters field); pictures are never sent to the local model. No internet, nothing leaves this machine",
     },
     when: {
-      zh: "用户打开 MIRRAI_ADAPTER_VOICE=on（语气参考，推荐）或 MIRRAI_ADAPTER_INFERENCE=on（替换回复），这个分身有已训练的适配器，并且它回复时",
-      en: "With MIRRAI_ADAPTER_VOICE=on (style reference, recommended) or MIRRAI_ADAPTER_INFERENCE=on (replace the reply), when a persona with a trained adapter replies",
+      zh: "用户在设置里为这个分身打开「让本地适配器只参考语气」（推荐），或打开替换模式 MIRRAI_ADAPTER_INFERENCE=on，并且这个分身有已训练的适配器时",
+      en: "With the persona's 'let the local adapter contribute tone only' switch on (recommended), or with replace mode MIRRAI_ADAPTER_INFERENCE=on, when a persona with a trained adapter replies",
     },
     defaultOn: false,
     offHow: {

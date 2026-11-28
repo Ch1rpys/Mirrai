@@ -8,7 +8,6 @@ import {
   type AdapterInference,
 } from "./inference";
 import { ADAPTER_FUSION_ENV } from "./routing";
-import { ADAPTER_VOICE_ENV } from "./voice-hint";
 import type { LLMMessage, LLMOptions, LLMProvider } from "../llm/types";
 
 /**
@@ -159,7 +158,9 @@ describe("the conversation path calls the router", () => {
   it("resolves the base provider first and then offers it to the adapter switch", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../chat/service.ts"), "utf8");
     const baseAt = source.indexOf("await resolveProviderForUser(");
-    const routerAt = source.indexOf("resolveAdapterReplyProvider({ baseProvider, personaId: persona.id, userId })");
+    const routerAt = source.indexOf("resolveAdapterReplyProvider({");
+    // The call now passes the persona's voice setting too.
+    expect(source.slice(routerAt, routerAt + 400)).toContain("adapterVoice:");
     expect(baseAt).toBeGreaterThanOrEqual(0);
     expect(routerAt).toBeGreaterThan(baseAt);
     // Nothing else in the pipeline builds a reply provider on its own: the
@@ -346,12 +347,9 @@ describe("the voice-reference mode", () => {
       baseProvider: base,
       personaId: 7,
       userId: 1,
+      adapterVoice: true,
       deps: {
-        env: {
-          ...envOn,
-          [ADAPTER_VOICE_ENV]: "on",
-          [ADAPTER_FUSION_ENV]: "on",
-        },
+        env: { ...envOn, [ADAPTER_FUSION_ENV]: "on" },
         inference,
         localProvider,
       },

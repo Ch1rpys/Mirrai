@@ -26,7 +26,6 @@ import {
   type AdapterInference,
 } from "./inference";
 import { createShallowFusionProvider } from "./fusion-provider";
-import { adapterVoiceEnabled } from "./voice-hint";
 import type { CharProbabilityModel } from "./types";
 import { resolveDataRoot } from "../bootstrap/bootstrap";
 
@@ -89,18 +88,20 @@ export function resolveAdapterReplyProvider(input: {
   baseProvider: LLMProvider;
   personaId: number;
   userId: number;
+  /** `persona.settings.adapterVoice`: the settings-page switch. */
+  adapterVoice?: boolean;
   deps?: AdapterRoutingDeps;
 }): AdapterRoutingDecision {
   const deps = input.deps ?? {};
   const env = deps.env ?? process.env;
   /**
-   * The voice-reference mode is the switched-on shape of the adapter: the
-   * local model only writes a style sample for the prompt, and the
-   * configured provider still answers the turn. So it must win over the
-   * replace-mode routing below — the reply is never handed to the local
-   * model in that mode.
+   * The voice-reference mode (a persona setting, passed by the caller) is
+   * the switched-on shape of the adapter: the local model only writes style
+   * references for the prompt, and the configured provider still answers the
+   * turn. So it wins over the replace-mode routing below — the reply is
+   * never handed to the local model in that mode.
    */
-  if (adapterVoiceEnabled(env)) {
+  if (input.adapterVoice === true) {
     return { provider: input.baseProvider, routed: false, reason: "voice-mode", fusion: false };
   }
   /**

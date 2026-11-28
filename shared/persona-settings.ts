@@ -71,6 +71,14 @@ export interface PersonaSettings {
   onThisDay?: boolean;
   letterEmail?: boolean;
   revisit?: boolean;
+  /**
+   * Use the local adapter as a tone reference for this persona (B9.1).
+   *
+   * When on, the local adapter summarises the records' speaking style and
+   * writes one tone sample per turn; both go into the system prompt of the
+   * configured model, which still writes the whole reply. Missing means off.
+   */
+  adapterVoice?: boolean;
   saidItHintShown?: boolean;
   consentLink?: { tokenHash: string; expiresAt: string; answeredAt?: string };
   disabledProfiles?: string[];
@@ -377,6 +385,7 @@ export function normalizePersonaSettings(value: unknown): PersonaSettings {
     letterEmail: asBoolean(source.letterEmail, false),
     revisit: asBoolean(source.revisit, true),
   };
+  if (source.adapterVoice === true) settings.adapterVoice = true;
 
   const sampling = normalizeSampling(source.sampling);
   if (sampling) settings.sampling = sampling;

@@ -654,6 +654,7 @@ export async function startImport(input: StartImportInput): Promise<StartImportR
         personaId: file.personaId,
         userId: input.userId,
         added: written,
+        locale,
       });
     } catch (error) {
       console.warn("[Import] The style profile could not be updated:", error);

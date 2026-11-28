@@ -1647,6 +1647,8 @@ export const zh = {
     ritualTableNote: "记录里 {{name}} 对这些话的回法几乎是固定的。命中时直接从真实的回法里抽一句，不调用模型。",
     styleReminder: "聊久了也别跑偏",
     styleReminderNote: "每一轮带上几句 {{name}} 平时的话；发现最近几句越写越不像时，提醒它回到平时的样子。不多花钱。",
+    adapterVoice: "让本地适配器只参考语气",
+    adapterVoiceNote: "打开后，本地适配器会从 TA 的记录里总结说话方式，并在每轮写一条语气示例放进提示词；完整回复仍由你配置的模型生成。没有训练好适配器或本地服务时会自动跳过，不影响回复。",
     lengthCap: "不让它写得比 {{name}} 长",
     lengthCapNote: "按记录里 {{name}} 一次最多说多少来设上限。记录不够时不生效。",
     styleProjection: "按 {{name}} 的标点习惯收尾",

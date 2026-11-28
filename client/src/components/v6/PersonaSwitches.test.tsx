@@ -102,6 +102,17 @@ describe("the persona switches section", () => {
     expect(screen.getByText("聊到一半我不回了，小满 可以追一句")).toBeInTheDocument();
   });
 
+  it("offers the local adapter tone reference as a persona switch", async () => {
+    const user = userEvent.setup();
+    render(<PersonaSwitches personaId={5} name="小满" />);
+    expect(screen.getByText("让本地适配器只参考语气")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /让本地适配器只参考语气/ }));
+    expect(mutate).toHaveBeenCalledWith({
+      id: 5,
+      patch: { adapterVoice: true },
+    });
+  });
+
   it("turns voice notes on and says the voice leaves the machine on Edge", async () => {
     const user = userEvent.setup();
     render(<PersonaSwitches personaId={5} name="小满" />);

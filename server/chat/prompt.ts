@@ -219,6 +219,8 @@ export interface PromptContext {
    * whole reply.
    */
   adapterVoiceSection?: string | null;
+  /** The fenced summary of how they talk, generated from their records. */
+  adapterVoiceProfileSection?: string | null;
   styleReminderLines?: string[] | null;
   reanchorIssues?: ReanchorIssue[] | null;
   /**
@@ -445,6 +447,8 @@ export async function buildPromptBundleForPersona(
     periodId: context.periodId ?? null,
     seedTurnsNote: context.promptMode === "planner" ? null : context.seedTurnsNote ?? null,
     adapterVoiceSection: context.promptMode === "planner" ? null : context.adapterVoiceSection ?? null,
+    adapterVoiceProfileSection:
+      context.promptMode === "planner" ? null : context.adapterVoiceProfileSection ?? null,
     styleReminderLines: context.promptMode === "planner" ? null : context.styleReminderLines ?? null,
     reanchorIssues: context.promptMode === "planner" ? null : context.reanchorIssues ?? null,
   });

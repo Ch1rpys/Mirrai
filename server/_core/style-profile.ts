@@ -15,7 +15,7 @@ import {
   setPersonaSettings,
   setPersonaStyleProfile,
 } from "../db";
-import { mergePersonaSettings } from "@shared/persona-settings";
+import { mergePersonaSettings, normalizePersonaSettings } from "@shared/persona-settings";
 import { normalizePeriods } from "@shared/periods";
 import { mineAddressForms } from "@shared/address-history";
 import { mergeHarmDecision, normalizeHarmReport } from "@shared/harm";
@@ -28,6 +28,7 @@ import {
   pairExamplesFromRows,
   trainRerankWeights,
 } from "../eval/ab-pairs";
+import { scheduleAdapterVoiceProfileRefresh } from "../adapter/voice-profile";
 import {
   MIN_FINGERPRINT_SAMPLES,
   defaultAddressForms,
@@ -383,11 +384,28 @@ export async function afterRecordsChanged(params: {
   personaId: number;
   userId: number;
   added: number;
+  /** The language the caller is using; the tone summary is written in it. */
+  locale?: "zh" | "en";
 }): Promise<StyleProfile> {
   const profile = await measureStyleProfile(params);
   schedulePersonaEmbeddings(params.personaId, params.userId);
   if (params.added <= 0) return profile;
   const persona = await getPersonaById(params.personaId, params.userId);
+  /**
+   * The local adapter's tone summary follows the records (B9.1).
+   *
+   * Centralised here so every path that appends records — the import
+   * wizard, the CLI, collectors, screenshots, appended imports — refreshes
+   * it, not only one route. It runs in the background and only when the
+   * persona's own switch is on.
+   */
+  if (normalizePersonaSettings(persona?.settings).adapterVoice === true) {
+    void scheduleAdapterVoiceProfileRefresh({
+      personaId: params.personaId,
+      userId: params.userId,
+      locale: params.locale ?? "zh",
+    });
+  }
   if (persona?.analysisStatus !== "ready") return profile;
   const current = await getPersonaSettings(params.personaId, params.userId);
   const next = mergePersonaSettings(current, {

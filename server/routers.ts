@@ -174,6 +174,7 @@ import { isMemorial, sealState } from "@shared/persona-state";
 import { buildWordingMessages, selectWordingSuggestions } from "@shared/wording";
 import { normalizeUserFeatures } from "@shared/user-features";
 import { personaSettingsPatchSchema } from "./routers-v6/persona-settings-patch";
+import { scheduleAdapterVoiceProfileRefresh } from "./adapter/voice-profile";
 import { assertPersonaWritable } from "./_core/persona-access";
 import { styleRouter } from "./routers-v6/style";
 import { importRouter } from "./routers-v6/import";
@@ -1681,6 +1682,18 @@ export const appRouter = router({
           }
           const written = await setPersonaSettings(input.id, ctx.user.id, next);
           if (!written) throw new TRPCError({ code: "NOT_FOUND" });
+          /**
+           * Turning the tone reference on starts the first summary right
+           * away, in the background (B9.1): it reads the whole record, so it
+           * is not part of this response.
+           */
+          if (next.adapterVoice === true && current?.adapterVoice !== true) {
+            void scheduleAdapterVoiceProfileRefresh({
+              personaId: input.id,
+              userId: ctx.user.id,
+              locale: ctx.locale,
+            });
+          }
           return next;
         });
       }),

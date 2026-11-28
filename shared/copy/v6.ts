@@ -698,6 +698,37 @@ export const V6 = {
    * and the instruction says it is a reference for tone only. The configured
    * model still writes the whole reply.
    */
+  /**
+   * The tone summary the local adapter writes from the records (B9.1).
+   *
+   * It is generated once from the whole record and refreshed when records
+   * are added; it is injected as a persistent style reference, while the
+   * configured model still writes the reply.
+   */
+  "prompt.adapterVoiceProfileHeading": {
+    zh: "【TA 的说话方式（根据记录总结）】",
+    en: "【How they talk (summarised from the records)】",
+  },
+  "prompt.adapterVoiceProfileNotice": {
+    zh: "下面是按 TA 的聊天记录总结的说话方式。只把它当作语气参考：不要复述其中提到的内容、人名、地点或事实，也不要把它当成 TA 说过的原话。",
+    en: "Below is how they talk, summarised from their records. Use it as a tone reference only: do not repeat any content, names, places or facts it mentions, and do not treat it as something they really said.",
+  },
+  "prompt.adapterVoiceSummaryInstruction": {
+    zh: [
+      "下面是一个人的聊天文本，从 TA 的全部记录里按时间顺序抽样。",
+      "请总结 TA 说话的语气和习惯，例如：平均一句多长、一次连发几条、常用哪些语气词和标点、怎么称呼对方、发不发表情或笑声、有什么口头禅、哪些说法从不用、亲近和冷淡时分别怎么说。",
+      "最多 200 字，分点写。只描述说话方式：不要复述聊天内容，不要写人名、地点、日期或具体发生过的事。",
+    ].join("\n"),
+    en: [
+      "Below is a person's chat text, sampled in time order from all of their records.",
+      "Summarise how they talk: typical line length, how many messages they send in a row, the particles and punctuation they use, how they address the other person, whether they use emoji or laughs, catchphrases, which expressions they never use, and how they sound when close or distant.",
+      "At most 200 words, as bullet points. Describe the way of speaking only: do not repeat chat content, and do not write names, places, dates or specific events.",
+    ].join("\n"),
+  },
+  "prompt.adapterVoiceSummaryRecords": {
+    zh: "TA 的聊天文本：",
+    en: "Their chat text:",
+  },
   "prompt.adapterVoiceHeading": {
     zh: "【TA 现在会怎么说话（示例）】",
     en: "【How they would say it right now (sample)】",

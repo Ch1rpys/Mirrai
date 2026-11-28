@@ -31,9 +31,7 @@ import {
 } from "./inference";
 import { createLocalAdapterProvider } from "./local-provider";
 
-/** The switch for the voice-reference mode. Anything but `on` is off. */
-export const ADAPTER_VOICE_ENV = "MIRRAI_ADAPTER_VOICE";
-export const ADAPTER_VOICE_ON = "on";
+/** The switch lives on the persona settings (`settings.adapterVoice`). */
 /** How many recent text messages the local model is shown. */
 export const VOICE_HINT_HISTORY_LINES = 6;
 /** One line of a hint longer than this is cut; the whole hint is capped too. */
@@ -46,10 +44,6 @@ export const VOICE_HINT_MAX_CHARS = 240;
 export const VOICE_HINT_TIMEOUT_MS = 2_500;
 export const VOICE_HINT_MAX_TOKENS = 160;
 export const VOICE_HINT_TEMPERATURE = 0.8;
-
-export function adapterVoiceEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (env[ADAPTER_VOICE_ENV] ?? "").trim() === ADAPTER_VOICE_ON;
-}
 
 export interface VoiceHintHistoryRow {
   role: string;
@@ -182,6 +176,8 @@ let warned = false;
  * returned section to its system prompt.
  */
 export async function adapterVoiceSectionForTurn(params: {
+  /** `persona.settings.adapterVoice`: the switch the settings page owns. */
+  enabled: boolean;
   persona: { id: number; name?: string | null };
   userId: number;
   locale: Locale;
@@ -191,7 +187,7 @@ export async function adapterVoiceSectionForTurn(params: {
 }): Promise<string | null> {
   const deps = params.deps ?? {};
   const env = deps.env ?? process.env;
-  if (!adapterVoiceEnabled(env)) return null;
+  if (!params.enabled) return null;
   const inference = (deps.resolveAvailability ?? resolveAdapterAvailability)(params.persona.id, {
     env,
     ...(deps.dataRoot ? { dataRoot: deps.dataRoot } : {}),

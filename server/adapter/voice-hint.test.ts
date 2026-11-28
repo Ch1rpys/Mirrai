@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  ADAPTER_VOICE_ENV,
   VOICE_HINT_MAX_CHARS,
   VOICE_HINT_MAX_TOKENS,
   VOICE_HINT_TEMPERATURE,
   VOICE_HINT_TIMEOUT_MS,
-  adapterVoiceEnabled,
   adapterVoiceSectionForTurn,
   buildAdapterVoiceSection,
   buildVoiceHintMessages,
@@ -77,17 +75,6 @@ const turn = {
     { role: "assistant", content: "在的呀" },
   ],
 };
-
-describe("adapterVoiceEnabled", () => {
-  it("is off unless the value is exactly on", () => {
-    expect(adapterVoiceEnabled({})).toBe(false);
-    for (const value of ["", "off", "true", "1", "ON", "yes"]) {
-      expect(adapterVoiceEnabled({ [ADAPTER_VOICE_ENV]: value }), value).toBe(false);
-    }
-    expect(adapterVoiceEnabled({ [ADAPTER_VOICE_ENV]: "on" })).toBe(true);
-    expect(adapterVoiceEnabled({ [ADAPTER_VOICE_ENV]: " on " })).toBe(true);
-  });
-});
 
 describe("buildVoiceHintMessages", () => {
   it("asks for one sample and shows only the recent text turns", () => {
@@ -172,6 +159,7 @@ describe("adapterVoiceSectionForTurn", () => {
     const resolve = vi.fn(() => available);
     await expect(adapterVoiceSectionForTurn({
       ...turn,
+      enabled: false,
       deps: { env: {}, resolveAvailability: resolve, localProvider: () => local },
     })).resolves.toBeNull();
     expect(resolve).not.toHaveBeenCalled();
@@ -182,8 +170,9 @@ describe("adapterVoiceSectionForTurn", () => {
     const local = stubLocal("在的呀");
     await expect(adapterVoiceSectionForTurn({
       ...turn,
+      enabled: true,
       deps: {
-        env: { [ADAPTER_VOICE_ENV]: "on" },
+        env: {},
         resolveAvailability: () => ({ available: false, reason: "no-adapter" }),
         localProvider: () => local,
       },
@@ -195,8 +184,9 @@ describe("adapterVoiceSectionForTurn", () => {
     const local = stubLocal("在的呀\n早点睡");
     const section = await adapterVoiceSectionForTurn({
       ...turn,
+      enabled: true,
       deps: {
-        env: { [ADAPTER_VOICE_ENV]: "on" },
+        env: {},
         resolveAvailability: () => available,
         localProvider: () => local,
         timeoutMs: 1_000,
@@ -221,8 +211,9 @@ describe("adapterVoiceSectionForTurn", () => {
     } as LLMProvider & { calls: number; lastOptions?: LLMOptions };
     await expect(adapterVoiceSectionForTurn({
       ...turn,
+      enabled: true,
       deps: {
-        env: { [ADAPTER_VOICE_ENV]: "on" },
+        env: {},
         resolveAvailability: () => available,
         localProvider: () => failing,
         logger: log,
@@ -235,8 +226,9 @@ describe("adapterVoiceSectionForTurn", () => {
   it("answers without a section when the sample is empty", async () => {
     await expect(adapterVoiceSectionForTurn({
       ...turn,
+      enabled: true,
       deps: {
-        env: { [ADAPTER_VOICE_ENV]: "on" },
+        env: {},
         resolveAvailability: () => available,
         localProvider: () => stubLocal("   "),
       },

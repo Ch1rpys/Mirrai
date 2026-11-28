@@ -3717,6 +3717,17 @@ describe("composeMessages", () => {
     expect(String(messages[0]!.content)).toContain("SAMPLE_MARKER");
   });
 
+  it("puts the adapter's record summary in the system prompt when given one", async () => {
+    const { messages } = await composeMessages({
+      persona: persona(),
+      userId: 1,
+      userMessage: "今天好累",
+      contextLimit: 20,
+      adapterVoiceProfileSection: "【TA 的说话方式】\n只参考\nTONE_PROFILE_MARKER",
+    });
+    expect(String(messages[0]!.content)).toContain("TONE_PROFILE_MARKER");
+  });
+
   it("leaves the prompt without an adapter section when there is none", async () => {
     const { messages } = await composeMessages({
       persona: persona(),
