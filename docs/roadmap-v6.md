@@ -6,7 +6,7 @@
 >
 > **盘点时间**：2026-11-27 · 盘点对象 `/Users/ch1rpy/Desktop/Mirrai`（分支 `exec/v6`，没有推送、没有合并）
 >
-> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」、阶段 2「C9.1 QQ」与阶段 3「C8.8 手机原生外壳与推送」与阶段 4「B9.1/B9.2 适配器准备」后再同步；2026-11-28 C8.8 三处缺陷补修后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
+> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」、阶段 2「C9.1 QQ」与阶段 3「C8.8 手机原生外壳与推送」与阶段 4「B9.1/B9.2 适配器准备」后再同步；2026-11-28 C8.8 三处缺陷补修、2026-11-28 C9.1 机器人通道 start 竞态补修后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
 >
 > **它和前几份的关系**
 >
@@ -315,7 +315,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
-| C9.1 | 更多通道 | 🟡 | `server/channels/binding.ts`、`server/channels/telegram.ts`、`server/channels/discord.ts`、`server/channels/matrix.ts`、`server/channels/qq.ts` | 提交 73656e9、786348d、22a1578、f2b1b38、8301db7（Telegram/Discord/Matrix）；`affa2265`/`ee6ca53e`/`87d9427f`/`87f6f6f1`/`a369cabe`/`13193daa`（QQ 官方 WebSocket 长连接、凭据配置面、出站、文档、停止状态）；`server/channels/binding.test.ts` 17 通过、`qq.test.ts` 38 通过、`telegram.test.ts` 19 通过；迁移 `0084_more_channels` 与 `0087_qq_channel` 四步、44 次回滚/装回通过。**真实 QQ 账号未验，🟡 不变**；企业微信不做 |
+| C9.1 | 更多通道 | 🟡 | `server/channels/binding.ts`、`server/channels/telegram.ts`、`server/channels/discord.ts`、`server/channels/matrix.ts`、`server/channels/qq.ts` | 提交 73656e9、786348d、22a1578、f2b1b38、8301db7（Telegram/Discord/Matrix）；`affa2265`/`ee6ca53e`/`87d9427f`/`87f6f6f1`/`a369cabe`/`13193daa`（QQ 官方 WebSocket 长连接、凭据配置面、出站、文档、停止状态）；`server/channels/binding.test.ts` 17 通过、`qq.test.ts` 41 通过、`telegram.test.ts` 21 通过；`bb0a6108`/`6fdbde2c`（补修：四家通道 start 先同步占位再连接——同时两次启动只连一份、启动中停止不会再连；Discord 停止会关 WebSocket）；`discord.test.ts` 14、`matrix.test.ts` 14 通过，`server/channels/` 9 文件 163 通过；迁移 `0084_more_channels` 与 `0087_qq_channel` 四步、44 次回滚/装回通过。**真实 QQ 账号未验，🟡 不变**；企业微信不做 |
 | C9.2 | OpenAI 兼容端点 | ✅ | `server/chat/service.ts`、`server/_core/api-keys.ts`、`server/routers-v6/api-keys.ts` | 提交 c5a0d80、73b3dcd；`server/db-api-keys.test.ts` 4 通过、`server/openai-compat.test.ts` 21 通过；迁移 `0083_api_keys` 四步与升级路径通过 |
 | C9.3 | MCP 服务 | ✅ | `scripts/mcp-server.ts`、`server/db.ts` | 提交 e0644d0、8c853fa；`server/mcp/mcp.test.ts` 23 通过、`mcp.test.ts` 通过 |
 | C9.4 | 工具调用 | 🟡 | `server/llm/tools.ts`、`server/chat/persona-tools.ts`、`server/chat/checkin.ts` | 提交 2936e5a、774e50a、32ca485；`server/llm/providers/tools.test.ts` 13 通过、`server/llm/capabilities.test.ts` 5 通过 |
