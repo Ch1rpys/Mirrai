@@ -48,7 +48,7 @@ Mirrai is an open-source, self-hosted AI companion that rebuilds a person's digi
 
 ## What stage six added
 
-Stage six had two goals: **sound more like them**, and **be useful enough to keep using**. Of the 164 proposals, 74 are implemented and tested, 87 pass every machine check but their effect still needs real records to measure, one was decided against (voice cloning), and two had their preconditions unmet — the local adapter and shallow fusion only got a read-only unlock-check command. The feature list below covers only those first two states; the last two lines say what was not built. A 🟡 line means **effect not yet measured on real records**.
+Stage six had two goals: **sound more like them**, and **be useful enough to keep using**. Of the 164 proposals, 74 are implemented and tested, 89 pass every machine check but their effect still needs real records to measure, and one was decided against (voice cloning); nothing is left unbuilt. The local adapter and shallow fusion (B9.1/B9.2) now have their training config and command, inference loading, a default-off model-routing switch (with fallback to the configured model) and a shallow-fusion rerank, checked end to end with a stub model; they are 🟡 because **no model was downloaded, nothing was really trained, and the effect is not measured on real records**. A 🟡 line means **effect not yet measured on real records**.
 
 Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md); the per-work-package status table is [`docs/roadmap-v6.md`](docs/roadmap-v6.md).
 
@@ -122,7 +122,7 @@ Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md
 **Model layer**
 
 - 🟡 Per-purpose provider roles (classification / planning / reply / rewrite), per-persona sampling, `extraBody`, `--tune` grid search; `logit_bias` to ban words they would never use, and a grammar to cap lines (B2.8, B9.3; effect not yet measured on real records).
-- ⬜ The local adapter and shallow fusion (B9.1, B9.2): the user decided on 2026-11-28 to build them. This round delivered the training-data cutter (held-out lines excluded, whole bursts, preference pairs), the training plan and its dependency list, the adapter manifest, the `pnpm adapter` command and the pure shallow-fusion logits interface. The training packages (`mlx-lm` etc.) are now installed with the user's approval in an isolated venv (`~/.mirrai-adapter`; the MLX route is detected), but **no model was downloaded and nothing was trained** (the second approval covered the dependencies only); the real records and effect can only be measured on the user's own machine. Resource-blocked; steps are in [docs/local-adapter.md](docs/local-adapter.md).
+- 🟡 The local adapter and shallow fusion (B9.1, B9.2): the training-data cutter (held-out lines excluded, whole bursts, preference pairs), the training plan and its dependency list, `pnpm adapter` (`status` / `plan` / `export` / `train`), the mlx-lm training config and command generation, the adapter manifest with hashes, inference loading (verified weights, loopback-only service), a default-off model-routing switch (the local adapter answers first when on, and **any failure falls back to the configured model**) and the minimal shallow-fusion rerank (three local candidates, reranked by the persona's own character n-gram; off by default). The training packages (`mlx-lm` etc.) are installed with the user's approval in an isolated venv (`~/.mirrai-adapter`) and the whole pipeline was checked end to end with a stub model and a stub training command — but **no model was downloaded, nothing was really trained and there are no weights**; the real records and effect can only be measured on the user's own machine. Steps, licences, memory and training-time estimates are in [docs/local-adapter.md](docs/local-adapter.md).
 - ⛔ Voice cloning (B7.7), a generated face and an animated avatar were decided against in this stage.
 
 ## Quick start
@@ -337,6 +337,7 @@ an empty database — use `db:push` there.
 - [x] Safety and ethics: harm filter, consent tool, late-night protection, inference view, provenance underlines, semantic crisis recognition (C10.1–C10.7; effect partly not yet measured on real records)
 - [x] Channels and ecosystem: Telegram / Discord / Matrix / QQ, OpenAI-compatible endpoint, MCP, CLI, persona bundles, local plugins (C9.1–C9.7; effect partly not yet measured on real records)
 - [x] Model layer: per-purpose roles, sampling, `extraBody`, `logit_bias`, grammar (B2.8, B9.3; effect not yet measured on real records)
+- [x] Local adapter and shallow fusion (B9.1, B9.2; machine-checked and checked end to end with a stub model, **nothing really trained, effect not yet measured**)
 
 ## The story
 
