@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { translate } from "@/i18n";
 
 const invite = vi.fn();
 let persona: any;
+let encryptionEnabled = false;
 
 vi.mock("@/lib/trpc", () => ({
   trpc: {
     persona: {
       get: { useQuery: () => ({ data: persona, isLoading: false }) },
+    },
+    encryption: {
+      status: { useQuery: () => ({ data: { enabled: encryptionEnabled } }) },
     },
     share: {
       list: { useQuery: () => ({ data: [], refetch: vi.fn() }) },
@@ -39,6 +43,10 @@ vi.mock("@/contexts/LocaleContext", () => ({
 import ShareSettings from "./ShareSettings";
 
 describe("the sharing panel (C7.2)", () => {
+  beforeEach(() => {
+    encryptionEnabled = false;
+  });
+
   it("says what the other person can and cannot see, then creates a link", () => {
     persona = { id: 5, userId: 1, name: "小满", sharedFromPersonaId: null };
     render(<ShareSettings personaId={5} name="小满" />);
@@ -48,6 +56,17 @@ describe("the sharing panel (C7.2)", () => {
     fireEvent.click(screen.getByText(translate("zh", "share.invite")));
     expect(invite).toHaveBeenCalledWith({ personaId: 5 });
     expect(screen.getByText(/\/share\/abc/)).toBeInTheDocument();
+  });
+
+  it("says why an encrypted account cannot start a new share", () => {
+    encryptionEnabled = true;
+    persona = { id: 5, userId: 1, name: "小满", sharedFromPersonaId: null };
+    render(<ShareSettings personaId={5} name="小满" />);
+
+    expect(screen.getByTestId("share-encrypted-note").textContent).toContain(
+      translate("zh", "share.encryptedNote"),
+    );
+    expect(screen.queryByText(translate("zh", "share.invite"))).toBeNull();
   });
 
   it("does not offer the owner's controls to a member", () => {

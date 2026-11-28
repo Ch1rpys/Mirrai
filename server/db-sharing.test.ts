@@ -26,6 +26,7 @@ import {
   listPersonaShares,
   revokePersonaShare,
   setPersonaSettings,
+  setUserEncryption,
   updatePersona,
   upsertMedia,
 } from "./db";
@@ -36,6 +37,9 @@ import { createPersonaFile, createOutboundLetter, getOutboundLetters } from "./d
 import { sharedPersonaFileBelongsToUser } from "./_core/uploads";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
+import { generateDataKey } from "./_core/content-crypto";
+import { forgetDataKey, rememberDataKey } from "./_core/data-keys";
+import { forgetEncryptionState, setEncryptionEnabled } from "./_core/encrypted-values";
 
 const llmInvoke = vi.hoisted(() => vi.fn());
 vi.mock("./llm", async (importOriginal) => {
@@ -449,6 +453,75 @@ describe.skipIf(!DATABASE_URL)("a shared persona's owner deletes it", () => {
       await purgePersona(ownerPersonaId, ownerId).catch(() => undefined);
     }
   });
+});
+
+describe.skipIf(!DATABASE_URL)("an existing share when the owner turns encryption on (C8.5)", () => {
+  it("keeps the member reading the copy taken at accept time, without the owner's key", async () => {
+    /**
+     * The boundary the user decided on (2026-11-28): new shares are
+     * refused for encrypted accounts, but a share that already exists is
+     * left alone and stays readable. The member's row keeps the identity
+     * copy from accept time, and `getPersonaById` falls back to it when
+     * the owner's data key is not in this process. This is the only test
+     * that exercises that fallback.
+     */
+    const stamp = Date.now() + Math.floor(Math.random() * 10_000);
+    const ownerId = await createUser({ username: `share-enc-owner-${stamp}`, passwordHash: "x", name: "主人" });
+    const memberId = await createUser({ username: `share-enc-member-${stamp}`, passwordHash: "x", name: "家人" });
+    const ownerPersonaId = await createPersona({
+      userId: ownerId,
+      name: "小满",
+      personaData: { personality: "安静", speakingStyle: "短句" },
+      analysisStatus: "ready",
+    });
+    let memberPersonaId: number | undefined;
+    try {
+      const token = `token-enc-${stamp}`;
+      await createPersonaShare({
+        ownerUserId: ownerId,
+        personaId: ownerPersonaId,
+        tokenHash: hashToken(token),
+        status: "invited",
+        expiresAt: new Date(Date.now() + 86_400_000),
+      } as never);
+      const accepted = await acceptPersonaShare(hashToken(token), memberId);
+      expect(accepted).toBeTruthy();
+      memberPersonaId = accepted!.personaId;
+
+      // Turn the owner's account into an encrypted one mid-share, and
+      // write the owner's identity as ciphertext the way the migration
+      // would — while the key is still in this process.
+      const ownerKey = generateDataKey();
+      rememberDataKey(ownerId, ownerKey);
+      await setUserEncryption(ownerId, {
+        enabled: true,
+        wrappedKey: "wrapped-key",
+        salt: "salt",
+        kdf: "scrypt",
+      });
+      setEncryptionEnabled(ownerId, true);
+      await updatePersona(ownerPersonaId, ownerId, {
+        personaData: { personality: "安静", speakingStyle: "短句", afterEncryption: "主人之后改的" },
+      });
+
+      // A restart, or simply the owner not being signed in: no key here.
+      forgetDataKey(ownerId);
+
+      const hydrated = await getPersonaById(memberPersonaId, memberId);
+      expect(hydrated).toBeTruthy();
+      expect(hydrated!.sharedFromPersonaId).toBe(ownerPersonaId);
+      expect(hydrated!.personaData).toEqual({ personality: "安静", speakingStyle: "短句" });
+      expect(JSON.stringify(hydrated!.personaData)).not.toContain("主人之后改的");
+      // The door is still open: the share itself was not revoked.
+      expect(await getActiveShareForMemberPersona(memberPersonaId, memberId)).toBeTruthy();
+    } finally {
+      forgetDataKey(ownerId);
+      forgetEncryptionState(ownerId);
+      await setUserEncryption(ownerId, null).catch(() => undefined);
+      if (memberPersonaId) await purgePersona(memberPersonaId, memberId).catch(() => undefined);
+      await purgePersona(ownerPersonaId, ownerId).catch(() => undefined);
+    }
+  }, 30_000);
 });
 
 describe.skipIf(!DATABASE_URL)("a member's own row after the share ends (C7.2)", () => {

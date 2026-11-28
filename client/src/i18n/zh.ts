@@ -2328,6 +2328,7 @@ export const zh = {
     accept: "接受",
     invalid: "这个邀请已经失效了。",
     signInFirst: "先登录，再接受邀请",
+    encryptedNote: "这个账号开了静态加密，不能新建家庭分享。已经接受的共用还在，你也可以停止它们。",
   },
   memorial: {
     title: "已经不在了的人",

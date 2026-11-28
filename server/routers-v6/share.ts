@@ -21,6 +21,7 @@ import {
   router,
 } from "../_core/trpc";
 import { RATE_LIMITS } from "../_core/rate-limit";
+import { isEncryptionEnabled } from "../encryption/lock";
 import {
   acceptPersonaShare,
   createPersonaShare,
@@ -57,6 +58,28 @@ export const shareRouter = router({
        */
       if (persona.sharedFromPersonaId) {
         throw new TRPCError({ code: "FORBIDDEN", message: copy(ctx.locale, "errors.sharedReadOnly") });
+      }
+      /**
+       * An encrypted account cannot start a new share (C8.5 × C7.2).
+       *
+       * The member's row keeps a copy of the identity taken when the
+       * invitation is accepted, and the member's live read needs the
+       * owner's data key in this process. With encryption on, the copy
+       * would silently freeze at accept time whenever the owner is not
+       * signed in — so the app refuses to start one instead of selling a
+       * share that stops moving. Shares that already exist are left
+       * alone; they keep their copy (documented in docs/encryption.md).
+       */
+      if (await isEncryptionEnabled(ctx.user.id)) {
+        /**
+         * `PRECONDITION_FAILED`, not `FORBIDDEN`: the tRPC error
+         * formatter replaces a `FORBIDDEN` error's own message with the
+         * generic "no permission" sentence, and this refusal has to say
+         * why (see `formatErrorForClient`). The condition is
+         * "encrypted account", so a precondition is also the honest
+         * name for it.
+         */
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: copy(ctx.locale, "errors.shareEncryptedInvite") });
       }
       const token = newToken();
       const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
@@ -105,7 +128,25 @@ export const shareRouter = router({
   accept: protectedProcedure
     .input(z.object({ token: z.string().min(8).max(200) }))
     .mutation(async ({ ctx, input }) => {
-      const accepted = await acceptPersonaShare(hashToken(input.token), ctx.user.id);
+      const tokenHash = hashToken(input.token);
+      /**
+       * An invitation from an encrypted owner cannot be accepted either
+       * (C8.5 × C7.2). The invitation may have been made before the owner
+       * turned encryption on; the member would still be taking a copy that
+       * cannot follow the owner. Existing accepted shares are not touched
+       * by this check — they keep the copy they already have.
+       */
+      const invited = await getPersonaShareByTokenHash(tokenHash);
+      if (
+        invited &&
+        invited.status === "invited" &&
+        invited.expiresAt.getTime() >= Date.now() &&
+        invited.ownerUserId !== ctx.user.id &&
+        (await isEncryptionEnabled(invited.ownerUserId))
+      ) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: copy(ctx.locale, "errors.shareEncryptedAccept") });
+      }
+      const accepted = await acceptPersonaShare(tokenHash, ctx.user.id);
       if (!accepted) {
         throw new TRPCError({ code: "BAD_REQUEST", message: copy(ctx.locale, "errors.shareInvalid") });
       }

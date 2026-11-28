@@ -11,6 +11,7 @@ const revokePersonaShare = vi.fn();
 const leavePersonaShare = vi.fn();
 const getActiveShareForMemberPersona = vi.fn();
 const getUserById = vi.fn();
+const isEncryptionEnabled = vi.fn();
 
 vi.mock("../db", () => ({
   getPersonaById: (...a: unknown[]) => getPersonaById(...a),
@@ -25,8 +26,18 @@ vi.mock("../db", () => ({
   getUserById: (...a: unknown[]) => getUserById(...a),
 }));
 
+vi.mock("../encryption/lock", () => ({
+  isEncryptionEnabled: (...a: unknown[]) => isEncryptionEnabled(...a),
+}));
+
 import { rateLimiter } from "../_core/rate-limit";
 import { appRouter } from "../routers";
+import { copy } from "@shared/copy";
+
+/** The sentence the router should raise, in the test caller's language. */
+function copyForTest(key: Parameters<typeof copy>[1]): string {
+  return copy("zh", key);
+}
 
 function ctxFor(userId: number): TrpcContext {
   return {
@@ -61,6 +72,7 @@ describe("family sharing (C7.2)", () => {
     getPersonaById.mockResolvedValue(ownerPersona);
     createPersonaShare.mockResolvedValue(11);
     getUserById.mockResolvedValue({ id: 1, name: "阿树" });
+    isEncryptionEnabled.mockResolvedValue(false);
   });
 
   it("stores only the hash of a seven-day invitation", async () => {
@@ -113,6 +125,66 @@ describe("family sharing (C7.2)", () => {
     await expect(
       appRouter.createCaller(ctxFor(2)).share.preview({ token: "a".repeat(32) }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("refuses to create a new share for an encrypted account (C8.5 × C7.2)", async () => {
+    isEncryptionEnabled.mockResolvedValue(true);
+
+    await expect(
+      appRouter.createCaller(ctxFor(1)).share.invite({ personaId: 5 }),
+    ).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: copyForTest("errors.shareEncryptedInvite"),
+    });
+    expect(createPersonaShare).not.toHaveBeenCalled();
+  });
+
+  it("refuses to accept an invitation whose owner is encrypted (C8.5 × C7.2)", async () => {
+    getPersonaShareByTokenHash.mockResolvedValue({
+      id: 11,
+      personaId: 5,
+      ownerUserId: 1,
+      status: "invited",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    isEncryptionEnabled.mockImplementation(async (userId: number) => userId === 1);
+
+    await expect(
+      appRouter.createCaller(ctxFor(2)).share.accept({ token: "a".repeat(32) }),
+    ).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: copyForTest("errors.shareEncryptedAccept"),
+    });
+    expect(acceptPersonaShare).not.toHaveBeenCalled();
+  });
+
+  it("keeps the shares that already exist readable and stoppable for an encrypted owner", async () => {
+    /**
+     * The refusal is for *new* shares only. An encrypted owner still sees
+     * the rows that were accepted before encryption was turned on, and
+     * can still stop them — the member keeps the copy they already have.
+     */
+    isEncryptionEnabled.mockResolvedValue(true);
+    listPersonaShares.mockResolvedValue([
+      {
+        id: 11,
+        status: "active",
+        memberUserId: 2,
+        memberPersonaId: 9,
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+        acceptedAt: new Date("2026-01-02T00:00:00Z"),
+      },
+    ]);
+    getPersonaShareById.mockResolvedValue({ id: 11, ownerUserId: 1, status: "active" });
+    revokePersonaShare.mockResolvedValue(true);
+
+    const shares = await appRouter.createCaller(ctxFor(1)).share.list({ personaId: 5 });
+    expect(shares).toHaveLength(1);
+    expect(shares[0].status).toBe("active");
+
+    await expect(
+      appRouter.createCaller(ctxFor(1)).share.revoke({ id: 11 }),
+    ).resolves.toEqual({ success: true });
   });
 
   it("throttles token guessing from one address (C7.2 / §3.7)", async () => {

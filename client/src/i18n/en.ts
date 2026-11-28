@@ -2318,6 +2318,7 @@ export const en = {
     accept: "Accept",
     invalid: "This invitation has expired.",
     signInFirst: "Sign in first, then accept",
+    encryptedNote: "This account has database encryption on, so no new family share can be created. Shares that were already accepted still work, and you can stop them.",
   },
   memorial: {
     title: "Someone who has died",

@@ -25,6 +25,13 @@ export default function ShareSettings({
     { personaId },
     { enabled: Boolean(persona.data) && !persona.data?.sharedFromPersonaId },
   );
+  /**
+   * Encrypted accounts cannot start a new share (C8.5 × C7.2). The
+   * server refuses it; the panel says why before the button does.
+   */
+  const encryption = trpc.encryption.status.useQuery(undefined, {
+    enabled: Boolean(persona.data) && !persona.data?.sharedFromPersonaId,
+  });
   const [link, setLink] = useState<string | null>(null);
 
   const invite = trpc.share.invite.useMutation({
@@ -66,14 +73,23 @@ export default function ShareSettings({
       <p className="text-xs text-muted-foreground leading-relaxed">
         {t("share.dialogNote", { name })}
       </p>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={invite.isPending}
-        onClick={() => invite.mutate({ personaId })}
-      >
-        {t("share.invite")}
-      </Button>
+      {encryption.data?.enabled ? (
+        <p
+          className="text-xs text-muted-foreground leading-relaxed"
+          data-testid="share-encrypted-note"
+        >
+          {t("share.encryptedNote")}
+        </p>
+      ) : (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={invite.isPending}
+          onClick={() => invite.mutate({ personaId })}
+        >
+          {t("share.invite")}
+        </Button>
+      )}
 
       {link && (
         <div className="rounded-md border border-border/70 p-3 space-y-1.5">

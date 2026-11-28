@@ -66,6 +66,28 @@ export async function withoutEncryptionLocked<T>(
   return out;
 }
 
+/**
+ * Whether this account's content is encrypted at all (C8.5).
+ *
+ * `isEncryptionLocked` answers the scheduler's question — "encrypted and
+ * this process does not have the key". The family-share rule (C8.5 × C7.2)
+ * needs the other half: encrypted or not, key or no key. A new share is
+ * refused for an encrypted owner even while they are signed in, because the
+ * member's copy would stop moving the moment this process loses the key.
+ *
+ * A failure to read the account is treated as "not encrypted", the same as
+ * `isEncryptionLocked`: a database hiccup must not turn every share into a
+ * refusal, and the share still cannot leak content the reader could not
+ * already read.
+ */
+export async function isEncryptionEnabled(userId: number): Promise<boolean> {
+  try {
+    return Boolean(normalizeUserEncryption(await getUserEncryption(userId)));
+  } catch {
+    return false;
+  }
+}
+
 /** The log line the scheduler writes for a postponed user. */
 export function logPostponed(userId: number, sweep: string): void {
   console.log(

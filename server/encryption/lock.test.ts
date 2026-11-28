@@ -84,7 +84,7 @@ vi.mock("./retrieval", async (importOriginal) => {
 import { answerDueLetters } from "../chat/letters";
 import { sweepReplyJobs } from "../chat/reply-jobs";
 import { sweepScheduledItems } from "../scheduler/scheduled-items";
-import { isEncryptionLocked, withoutEncryptionLocked } from "./lock";
+import { isEncryptionEnabled, isEncryptionLocked, withoutEncryptionLocked } from "./lock";
 
 const encryptedRow = {
   enabled: true,
@@ -120,6 +120,26 @@ describe("the lock check", () => {
     getUserEncryption.mockResolvedValue(null);
     forgetAllDataKeys();
     expect(await isEncryptionLocked(2)).toBe(false);
+  });
+
+  it("tells an encrypted account apart from an unencrypted one, key or no key", async () => {
+    /**
+     * The family-share rule needs "is it encrypted", not "is it locked":
+     * a new share is refused even while the owner is signed in.
+     */
+    rememberDataKey(1, generateDataKey());
+    setEncryptionEnabled(1, true);
+    expect(await isEncryptionEnabled(1)).toBe(true);
+
+    forgetAllDataKeys();
+    expect(await isEncryptionEnabled(1)).toBe(true);
+
+    getUserEncryption.mockResolvedValue(null);
+    expect(await isEncryptionEnabled(1)).toBe(false);
+
+    // A database that cannot answer is treated as not encrypted.
+    getUserEncryption.mockRejectedValue(new Error("connection refused"));
+    expect(await isEncryptionEnabled(1)).toBe(false);
   });
 
   it("filters the locked rows and leaves the others", async () => {

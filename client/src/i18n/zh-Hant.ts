@@ -2298,7 +2298,8 @@ export const zhHant = {
     "acceptTitle": "{{owner}} 邀請你一起用「{{name}}」這個分身。",
     "accept": "接受",
     "invalid": "這個邀請已經失效了。",
-    "signInFirst": "先登錄，再接受邀請"
+    "signInFirst": "先登錄，再接受邀請",
+    "encryptedNote": "這個賬號開了靜態加密，不能新建家庭分享。已經接受的共用還在，你也可以停止它們。"
   },
   "memorial": {
     "title": "已經不在了的人",

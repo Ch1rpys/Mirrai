@@ -1057,6 +1057,23 @@ export const V6 = {
     zh: "这个分身是家人共用的，只能聊天、写信、看档案和原声带。",
     en: "This persona is shared with you. You can chat, write letters, and read the profile and recordings.",
   },
+  /**
+   * The encrypted-account boundary of family sharing (C8.5 × C7.2).
+   *
+   * New shares are refused both when the owner creates the invitation and
+   * when somebody accepts one: the member's identity copy would stop
+   * moving as soon as the owner's data key is not in this process, and
+   * the app does not keep the owner's key for them. Existing shares keep
+   * the copy they already have.
+   */
+  "errors.shareEncryptedInvite": {
+    zh: "这个账号开了静态加密，不能新建家庭分享。已经接受的共用不受影响。",
+    en: "This account has database encryption on, so no new family share can be created. Shares that were already accepted keep working.",
+  },
+  "errors.shareEncryptedAccept": {
+    zh: "邀请人的账号开了静态加密，这个邀请不能接受。已经接受的共用不受影响。",
+    en: "The owner's account has database encryption on, so this invitation cannot be accepted. Shares that were already accepted keep working.",
+  },
   "chat.revoked": {
     zh: "这个分身的主人已经停止共用了。你在这里的对话还在，可以导出或删除。",
     en: "The owner has stopped sharing this persona. Your conversations here are still yours to export or delete.",
