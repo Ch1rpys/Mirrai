@@ -9,6 +9,10 @@ const deletePushSubscription = vi.fn();
 const setPushSubscriptionPreview = vi.fn();
 const getPersonasByUserId = vi.fn();
 const pushToUser = vi.fn();
+const listNativePushDevices = vi.fn();
+const upsertNativePushDevice = vi.fn();
+const deleteNativePushDevice = vi.fn();
+const setNativePushDevicePreview = vi.fn();
 
 vi.mock("./db", () => ({
   listPushSubscriptions: (...args: unknown[]) => listPushSubscriptions(...args),
@@ -16,6 +20,10 @@ vi.mock("./db", () => ({
   deletePushSubscription: (...args: unknown[]) => deletePushSubscription(...args),
   setPushSubscriptionPreview: (...args: unknown[]) => setPushSubscriptionPreview(...args),
   getPersonasByUserId: (...args: unknown[]) => getPersonasByUserId(...args),
+  listNativePushDevices: (...args: unknown[]) => listNativePushDevices(...args),
+  upsertNativePushDevice: (...args: unknown[]) => upsertNativePushDevice(...args),
+  deleteNativePushDevice: (...args: unknown[]) => deleteNativePushDevice(...args),
+  setNativePushDevicePreview: (...args: unknown[]) => setNativePushDevicePreview(...args),
 }));
 
 vi.mock("./_core/push", () => ({
@@ -71,6 +79,10 @@ describe("push subscriptions", () => {
     deletePushSubscription.mockResolvedValue(true);
     getPersonasByUserId.mockResolvedValue([{ id: 9, name: "小满" }]);
     pushToUser.mockResolvedValue(1);
+    listNativePushDevices.mockResolvedValue([]);
+    upsertNativePushDevice.mockResolvedValue({ id: 4 });
+    deleteNativePushDevice.mockResolvedValue(true);
+    setNativePushDevicePreview.mockResolvedValue(true);
   });
 
   it("lists and deletes only the caller's own subscriptions", async () => {
@@ -112,5 +124,87 @@ describe("push subscriptions", () => {
     expect(upsertPushSubscription.mock.calls[1][1]).toEqual(
       expect.objectContaining({ endpoint: ENDPOINT, p256dh: "second-key", auth: "second-auth" }),
     );
+  });
+});
+
+describe("native phone registration (C8.8)", () => {
+  const APNS = "a".repeat(64);
+
+  it("reports whether APNs and FCM are configured, without any secret", async () => {
+    const status = await appRouter.createCaller(ctxFor(1)).push.nativeStatus();
+    expect(status).toEqual({
+      apnsConfigured: false,
+      fcmConfigured: false,
+      apnsEnvironment: "production",
+    });
+    expect(JSON.stringify(status)).not.toMatch(/private|key|token/i);
+  });
+
+  it("lists the caller's phones with a masked token only", async () => {
+    listNativePushDevices.mockImplementation(async (userId: number) => userId === 1
+      ? [{
+          id: 5,
+          userId: 1,
+          platform: "ios",
+          token: APNS,
+          locale: "zh",
+          showPreview: false,
+          userAgent: null,
+          failCount: 0,
+          lastSuccessAt: null,
+          createdAt: new Date("2026-11-28T00:00:00Z"),
+        }]
+      : []);
+    const mine = await appRouter.createCaller(ctxFor(1)).push.listNativeDevices();
+    const theirs = await appRouter.createCaller(ctxFor(2)).push.listNativeDevices();
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({ id: 5, platform: "ios", tokenHint: "aaaa…aaaa" });
+    expect(JSON.stringify(mine)).not.toContain(APNS);
+    expect(theirs).toHaveLength(0);
+    expect(listNativePushDevices).toHaveBeenCalledWith(1);
+    expect(listNativePushDevices).toHaveBeenCalledWith(2);
+  });
+
+  it("registers a token for the caller and passes the locale and user agent", async () => {
+    const caller = appRouter.createCaller(ctxFor(7));
+    await caller.push.registerNativeDevice({
+      platform: "android",
+      token: "fcm-token_1234567890",
+      locale: "zh-Hant",
+      showPreview: true,
+    });
+    expect(upsertNativePushDevice).toHaveBeenCalledWith(7, {
+      token: "fcm-token_1234567890",
+      platform: "android",
+      locale: "zh-Hant",
+      userAgent: "TestBrowser",
+      showPreview: true,
+    });
+  });
+
+  it("refuses a token shape that is not a push token", async () => {
+    const caller = appRouter.createCaller(ctxFor(1));
+    await expect(caller.push.registerNativeDevice({
+      platform: "ios",
+      token: "has spaces and is long enough",
+    })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller.push.registerNativeDevice({
+      platform: "windows",
+      token: APNS,
+    } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(upsertNativePushDevice).not.toHaveBeenCalled();
+  });
+
+  it("unregisters and toggles the preview only through the owner's db call", async () => {
+    const caller = appRouter.createCaller(ctxFor(3));
+    await expect(caller.push.unregisterNativeDevice({ id: 5 })).resolves.toEqual({ deleted: true });
+    expect(deleteNativePushDevice).toHaveBeenCalledWith(3, 5);
+
+    await expect(caller.push.setNativeDevicePreview({ id: 5, showPreview: true }))
+      .resolves.toEqual({ updated: true });
+    expect(setNativePushDevicePreview).toHaveBeenCalledWith(3, 5, true);
+
+    deleteNativePushDevice.mockResolvedValue(false);
+    await expect(caller.push.unregisterNativeDevice({ id: 99 })).resolves.toEqual({ deleted: false });
   });
 });

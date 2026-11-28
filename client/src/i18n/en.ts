@@ -1161,6 +1161,19 @@ export const en = {
       pushFailed: "The notification settings could not be read.",
       pushRetry: "Try again",
       pushSent: "A test notification was sent.",
+      pushNativeTitle: "System notifications on a phone",
+      pushNativeStatusMissing: "The server has no APNs / FCM credentials yet, so the phone shells cannot receive system notifications.",
+      pushNativeStatusApns: "APNs (iPhone) is configured.",
+      pushNativeStatusFcm: "FCM (Android) is configured.",
+      pushNativeStatusBoth: "APNs (iPhone) and FCM (Android) are configured.",
+      pushNativeNote: "The phone shell is a separate app (source in mobile/): build it with your own server address and sign in, and it registers its push token here. A notification says only “Mirrai / there is a new message” unless this phone asks for a preview.",
+      pushNativeNoDevices: "No phone registered yet. After you install the shell and sign in, its push token appears here.",
+      pushNativeIos: "iPhone",
+      pushNativeAndroid: "Android",
+      pushNativePreview: "This phone shows the name and the text",
+      pushNativePreviewNote: "When on, the lock screen shows who it is and the first 40 characters.",
+      pushNativeRemove: "Remove",
+      pushNativeShellDoc: "Build instructions are in docs/native-shells.md: an Apple / Google developer account, signing, and a server reachable over HTTPS are required.",
       /**
        * The complete backup and restore (C8.3), in the data tab.
        */

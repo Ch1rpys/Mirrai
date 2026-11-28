@@ -235,10 +235,11 @@ describe("the dictionaries", () => {
     }
     // A few keys are legitimately Latin: product names (App Secret), file
     // formats, the landing page's technology stack, the names of the
-    // agent hosts a skill package can be installed into, and the platform
-    // field names a user has to recognise when copying a value.
+    // agent hosts a skill package can be installed into, the platform
+    // field names a user has to recognise when copying a value, and the
+    // two phone platforms ("iPhone" / "Android").
     const allowedLatin =
-      /landing\.tech|lockScreen\.lockedTitle|upload\.formats|settings\.channels\.appSecret|skillExport\.hosts|settings\.sources\.credentialLabels/;
+      /landing\.tech|lockScreen\.lockedTitle|upload\.formats|settings\.channels\.appSecret|settings\.data\.pushNative|skillExport\.hosts|settings\.sources\.credentialLabels/;
     expect(suspicious.filter((k) => !allowedLatin.test(k))).toEqual([]);
   });
 

@@ -534,6 +534,11 @@ vi.mock("@/lib/trpc", () => ({
       unsubscribe: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
       setPreview: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
       test: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      nativeStatus: { useQuery: () => ({ data: undefined, isError: false }) },
+      listNativeDevices: { useQuery: () => ({ data: [], isError: false, refetch: vi.fn() }) },
+      registerNativeDevice: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      unregisterNativeDevice: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      setNativeDevicePreview: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
     },
     safety: {
       events: {

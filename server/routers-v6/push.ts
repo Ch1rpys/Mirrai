@@ -9,13 +9,18 @@ import { z } from "zod";
 import { copy } from "@shared/copy";
 import { protectedProcedure, router } from "../_core/trpc";
 import {
+  deleteNativePushDevice,
   deletePushSubscription,
   getPersonasByUserId,
+  listNativePushDevices,
   listPushSubscriptions,
+  setNativePushDevicePreview,
   setPushSubscriptionPreview,
+  upsertNativePushDevice,
   upsertPushSubscription,
 } from "../db";
 import { getVapidKeys, pushToUser } from "../_core/push";
+import { maskNativeToken, nativePushStatus } from "../_core/native-push";
 
 const endpointSchema = z.string().url().max(2000);
 const keySchema = z.string().min(1).max(200);
@@ -91,4 +96,67 @@ export const pushRouter = router({
     });
     return { ok: true };
   }),
+
+  /**
+   * The native phone shells (C8.8).
+   *
+   * A shell registers its APNs/FCM token here once it has it. The token
+   * is a credential for that device, so the list returns only a masked
+   * hint; the full value never goes back to any browser.
+   */
+  nativeStatus: protectedProcedure.query(() => nativePushStatus()),
+
+  listNativeDevices: protectedProcedure.query(async ({ ctx }) => {
+    const rows = await listNativePushDevices(ctx.user.id);
+    return rows.map((row) => ({
+      id: row.id,
+      platform: row.platform,
+      tokenHint: maskNativeToken(row.token),
+      locale: row.locale,
+      showPreview: row.showPreview,
+      createdAt: row.createdAt,
+      lastSuccessAt: row.lastSuccessAt,
+      failCount: row.failCount,
+    }));
+  }),
+
+  registerNativeDevice: protectedProcedure
+    .input(z.object({
+      platform: z.enum(["ios", "android"]),
+      /**
+       * An APNs device token (64 hex characters) or an FCM registration
+       * token (longer, with a few punctuation characters). No whitespace.
+       */
+      token: z.string().min(16).max(4096).regex(/^[A-Za-z0-9_:.\-]+$/),
+      locale: z.enum(["zh", "en", "zh-Hant"]).optional(),
+      showPreview: z.boolean().optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const row = await upsertNativePushDevice(ctx.user.id, {
+        token: input.token,
+        platform: input.platform,
+        locale: input.locale,
+        userAgent: userAgentOf(ctx.req.headers["user-agent"]),
+        showPreview: input.showPreview,
+      });
+      return { id: row?.id ?? null, platform: input.platform };
+    }),
+
+  unregisterNativeDevice: protectedProcedure
+    .input(z.object({ id: z.number().int().positive() }))
+    .mutation(async ({ ctx, input }) => {
+      const deleted = await deleteNativePushDevice(ctx.user.id, input.id);
+      return { deleted };
+    }),
+
+  setNativeDevicePreview: protectedProcedure
+    .input(z.object({ id: z.number().int().positive(), showPreview: z.boolean() }))
+    .mutation(async ({ ctx, input }) => {
+      const updated = await setNativePushDevicePreview(
+        ctx.user.id,
+        input.id,
+        input.showPreview,
+      );
+      return { updated };
+    }),
 });

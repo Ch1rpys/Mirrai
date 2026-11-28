@@ -58,11 +58,36 @@ export default function PushSettings() {
     onSuccess: () => setSent(true),
   });
 
+  /**
+   * The native shells (C8.8). These queries are independent of the
+   * browser's Push API: the settings page shows whether the server has
+   * APNs/FCM credentials and which phones registered, even in a browser
+   * that cannot receive web push itself.
+   */
+  const nativeStatus = trpc.push.nativeStatus.useQuery();
+  const nativeDevices = trpc.push.listNativeDevices.useQuery();
+  const unregisterDevice = trpc.push.unregisterNativeDevice.useMutation({
+    onSuccess: () => nativeDevices.refetch(),
+  });
+  const setDevicePreview = trpc.push.setNativeDevicePreview.useMutation({
+    onSuccess: () => nativeDevices.refetch(),
+  });
+
   const rows = list.data ?? [];
   const on = rows.length > 0;
   const preview = on && rows.every((row) => row.showPreview);
   const failed = supported && (list.isError || publicKey.isError);
   const loading = supported && (list.isLoading || publicKey.isLoading) && !failed;
+
+  const devices = nativeDevices.data ?? [];
+  let nativeStatusText: string = t("settings.data.pushNativeStatusMissing");
+  if (nativeStatus.data?.apnsConfigured && nativeStatus.data?.fcmConfigured) {
+    nativeStatusText = t("settings.data.pushNativeStatusBoth");
+  } else if (nativeStatus.data?.apnsConfigured) {
+    nativeStatusText = t("settings.data.pushNativeStatusApns");
+  } else if (nativeStatus.data?.fcmConfigured) {
+    nativeStatusText = t("settings.data.pushNativeStatusFcm");
+  }
 
   let status: string = t("settings.data.pushOff");
   if (!supported) status = t("settings.data.pushUnsupported");
@@ -180,6 +205,68 @@ export default function PushSettings() {
           {t("settings.data.pushIos")}
         </p>
       ) : null}
+
+      <div className="mt-6 border-t border-border pt-5 space-y-3">
+        <h3 className="text-sm font-medium text-foreground">
+          {t("settings.data.pushNativeTitle")}
+        </h3>
+        <p className="kicker">{nativeStatusText}</p>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          {t("settings.data.pushNativeNote")}
+        </p>
+        {nativeDevices.isError ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => nativeDevices.refetch()}>
+            {t("settings.data.pushRetry")}
+          </Button>
+        ) : devices.length === 0 ? (
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            {t("settings.data.pushNativeNoDevices")}
+          </p>
+        ) : (
+          <ul className="space-y-2.5">
+            {devices.map((device) => {
+              const platformLabel = device.platform === "ios"
+                ? t("settings.data.pushNativeIos")
+                : t("settings.data.pushNativeAndroid");
+              return (
+                <li
+                  key={device.id}
+                  className="flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm text-foreground">
+                      {platformLabel} · {device.tokenHint}
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {t("settings.data.pushNativePreviewNote")}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Switch
+                      checked={device.showPreview}
+                      onCheckedChange={(next) =>
+                        setDevicePreview.mutate({ id: device.id, showPreview: next })}
+                      aria-label={`${t("settings.data.pushNativePreview")}（${platformLabel}）`}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={unregisterDevice.isPending}
+                      onClick={() => unregisterDevice.mutate({ id: device.id })}
+                    >
+                      {t("settings.data.pushNativeRemove")}
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          {t("settings.data.pushNativeShellDoc")}
+        </p>
+      </div>
     </section>
   );
 }

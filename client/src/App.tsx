@@ -13,6 +13,7 @@ import HomePage from "./pages/HomePage";
 import TimezoneSync from "./components/TimezoneSync";
 import CommandPalette from "./components/CommandPalette";
 import NotificationNavigator from "./components/v6/NotificationNavigator";
+import NativePushBridge from "./components/v6/NativePushBridge";
 import AppLock from "./components/v6/AppLock";
 import EncryptionUnlockGate from "./components/v6/EncryptionUnlockGate";
 
@@ -65,6 +66,7 @@ function Router() {
   return (
     <>
       <NotificationNavigator />
+      <NativePushBridge />
       <Suspense fallback={<PageLoader />}>
         <Switch>
           <Route path="/" component={HomePage} />

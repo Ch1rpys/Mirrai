@@ -1158,6 +1158,19 @@ export const zh = {
       pushFailed: "通知设置没有读到。",
       pushRetry: "再试一次",
       pushSent: "发了一条测试通知。",
+      pushNativeTitle: "手机上的系统通知",
+      pushNativeStatusMissing: "服务端还没有配置 APNs / FCM，手机外壳暂时收不到系统通知。",
+      pushNativeStatusApns: "已配置 APNs（iPhone）。",
+      pushNativeStatusFcm: "已配置 FCM（Android）。",
+      pushNativeStatusBoth: "已配置 APNs（iPhone）与 FCM（Android）。",
+      pushNativeNote: "手机外壳是另一个安装包（源码在 mobile/），用你自己的服务器地址构建、登录之后，它会把自己的推送令牌登记到这里。通知默认只写「Mirrai / 有一条新消息」，不写名字和内容。",
+      pushNativeNoDevices: "还没有登记的手机。装好外壳并登录后，它会把推送令牌登记到这里。",
+      pushNativeIos: "iPhone",
+      pushNativeAndroid: "Android",
+      pushNativePreview: "这台手机显示名字和内容",
+      pushNativePreviewNote: "打开后，锁屏上能看到是谁、说了什么的前 40 个字。",
+      pushNativeRemove: "移除",
+      pushNativeShellDoc: "构建方法见 docs/native-shells.md：需要苹果 / 谷歌开发者账号、签名，并且服务器要能通过 HTTPS 访问。",
       /**
        * The complete backup and restore (C8.3), in the data tab.
        *
