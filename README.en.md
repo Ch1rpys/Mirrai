@@ -114,7 +114,7 @@ Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md
 
 **Channels and ecosystem**
 
-- 🟡 Telegram, Discord and Matrix bots (paste a token, bind a private chat with a six-digit code) (C9.1; effect not yet measured on real records — what is missing here is a real bot account).
+- 🟡 Telegram, Discord, Matrix and QQ official bots (paste the credentials, bind a private chat with a six-digit code; QQ uses the official WebSocket long connection with no public callback — only AppID / AppSecret, see [docs/qq-bot.md](docs/qq-bot.md)) (C9.1; effect not yet measured on real records — what is missing here is a real bot account).
 - ✅ An OpenAI-compatible endpoint (other programs use a persona as an OpenAI model), an MCP server (Claude Desktop / Cursor read personas, search records, read the yearly report), a command line (C9.2, C9.3, C9.6).
 - ✅ Persona bundles (records, memories and media in one encrypted file, imported as a new persona on another machine), a local plugin system (off by default), and a VitePress docs site (C9.5, C9.7).
 - 🟡 Group chat: several personas in one room, a mention is always answered, personas never talk to each other on their own, and nothing is written into their one-to-one data (C9.8; effect not yet measured on real records).
@@ -333,7 +333,7 @@ an empty database — use `db:push` there.
 - [x] Time capsules, global inbox, reunion countdown, taper, seal, memory book, memorial mode, family sharing, oral accounts (C5–C7)
 - [x] Complete backup / app lock / encryption at rest / recycle bin / diagnostics / accessibility (C8.3–C8.5, C8.10–C8.12, C8.14)
 - [x] Safety and ethics: harm filter, consent tool, late-night protection, inference view, provenance underlines, semantic crisis recognition (C10.1–C10.7; effect partly not yet measured on real records)
-- [x] Channels and ecosystem: Telegram / Discord / Matrix, OpenAI-compatible endpoint, MCP, CLI, persona bundles, local plugins (C9.1–C9.7; effect partly not yet measured on real records)
+- [x] Channels and ecosystem: Telegram / Discord / Matrix / QQ, OpenAI-compatible endpoint, MCP, CLI, persona bundles, local plugins (C9.1–C9.7; effect partly not yet measured on real records)
 - [x] Model layer: per-purpose roles, sampling, `extraBody`, `logit_bias`, grammar (B2.8, B9.3; effect not yet measured on real records)
 
 ## The story

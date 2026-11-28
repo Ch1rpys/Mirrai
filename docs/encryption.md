@@ -24,6 +24,8 @@ Mirrai 可以把数据库里的文字存成密文：只有登录之后，服务�
 
 `collected_messages.meta` 里的 `register`（`private` / `public` / `written` / `group`）是一个例外：它同时明文复制在 JSON 顶层，因为按场合筛选的 SQL 直接读 `meta->>'register'`。`register` 只有四个固定取值，不含内容；`meta` 的其余部分（转录、路径、标签等）在密文里。
 
+**通道凭据单独加密**：机器人通道的凭据（飞书 App Secret、Telegram / Discord / Matrix 的 token、QQ 的 AppSecret / Token 等）在 `channel_states.credentialsEnc` 里，用同一把由 `JWT_SECRET` 派生的密钥（AES-256-GCM）单独加密，只有服务进程读得出来；接口只返回打了码的 AppID 或「已配置」，不回显密钥。这条加密不依赖账号自己的数据密钥，也不在「数据库静态加密」的开关范围内；换 `JWT_SECRET` 之后所有通道凭据需要重新填写。
+
 **不加密**：
 
 - 上传目录里的照片、录音、视频、导出包——这些文件不在加密范围内。**建议把数据目录放在系统级加密的磁盘上。**（备份文件本身可以另设口令加密，见 `docs/backup.md`。）
