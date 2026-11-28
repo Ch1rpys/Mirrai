@@ -189,7 +189,7 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
   if (report.persona) {
     console.log(`分身 #${report.persona.id}：${report.persona.state === "trained" ? `已有适配器（${report.persona.baseModel}，${report.persona.trainedAt}）` : report.persona.state === "invalid" ? "适配器文件校验失败" : "还没有训练过"}`);
     const inference = resolveAdapterInference(args.personaId!);
-    console.log(`  ${describeAdapterInference(inference)}`);
+    console.log(`  ${describeAdapterInference(inference).zh}`);
     if (inference.available) {
       console.log(`  启动本地服务：${adapterServerCommand(inference, { python: resolvePythonInterpreter() }).join(" ")}`);
     }

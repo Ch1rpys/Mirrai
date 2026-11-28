@@ -203,22 +203,53 @@ export function adapterServerCommand(
   ];
 }
 
-/** A short line for the CLI: the model, the engine and the server. */
-export function describeAdapterInference(inference: AdapterInference): string {
+/**
+ * A short bilingual line for the CLI and a future settings page.
+ *
+ * It is a copy pair, not a rendered string: server code carries both
+ * languages (the guard in `server/i18n.test.ts` reads it that way), and the
+ * caller renders the one the reader uses.
+ */
+export function describeAdapterInference(inference: AdapterInference): { zh: string; en: string } {
   if (!inference.available) {
     switch (inference.reason) {
       case "off":
-        return `本地适配器推理：关着（默认；设 ${ADAPTER_INFERENCE_ENV}=on 打开）`;
+        return {
+          zh: ["本地适配器推理：关着（默认；设 ", ADAPTER_INFERENCE_ENV, "=on 打开）"].join(""),
+          en: `Local adapter inference: off (the default; set ${ADAPTER_INFERENCE_ENV}=on to enable it)`,
+        };
       case "invalid-server-url":
-        return `本地适配器推理：地址不对（${ADAPTER_SERVER_URL_ENV}）`;
+        return {
+          zh: `本地适配器推理：地址不对（${ADAPTER_SERVER_URL_ENV}）`,
+          en: `Local adapter inference: the address is not a URL (${ADAPTER_SERVER_URL_ENV})`,
+        };
       case "remote-server-not-allowed":
-        return `本地适配器推理：只接受本机地址（${ADAPTER_SERVER_URL_ENV}）`;
+        return {
+          zh: `本地适配器推理：只接受本机地址（${ADAPTER_SERVER_URL_ENV}）`,
+          en: `Local adapter inference: only a loopback address is accepted (${ADAPTER_SERVER_URL_ENV})`,
+        };
       case "no-adapter":
-        return "本地适配器推理：这个分身还没有训练过的适配器";
+        return {
+          zh: "本地适配器推理：这个分身还没有训练过的适配器",
+          en: "Local adapter inference: this persona has no trained adapter yet",
+        };
       case "invalid-adapter":
-        return "本地适配器推理：适配器文件校验失败，按没有适配器处理";
+        return {
+          zh: "本地适配器推理：适配器文件校验失败，按没有适配器处理",
+          en: "Local adapter inference: the adapter failed verification and is treated as missing",
+        };
     }
   }
   const server = new URL(inference.serverUrl);
-  return `本地适配器推理：${inference.manifest.baseModel}（${inference.engine}），服务 ${server.host}`;
+  return {
+    zh: [
+      "本地适配器推理：",
+      inference.manifest.baseModel,
+      "（",
+      inference.engine,
+      "），服务 ",
+      server.host,
+    ].join(""),
+    en: `Local adapter inference: ${inference.manifest.baseModel} (${inference.engine}), service ${server.host}`,
+  };
 }

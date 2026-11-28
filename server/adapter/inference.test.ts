@@ -220,20 +220,25 @@ describe("resolveAdapterInference", () => {
 });
 
 describe("describeAdapterInference", () => {
-  it("says why it is off, in one line, for the CLI", () => {
-    expect(describeAdapterInference({ available: false, reason: "off" })).toContain("默认");
-    expect(describeAdapterInference({ available: false, reason: "no-adapter" })).toContain("没有训练过");
-    expect(describeAdapterInference({ available: false, reason: "invalid-adapter" })).toContain("校验失败");
-    expect(describeAdapterInference({ available: false, reason: "remote-server-not-allowed" })).toContain("本机地址");
+  it("says why it is off, in both languages, for the CLI", () => {
+    expect(describeAdapterInference({ available: false, reason: "off" })).toEqual(
+      expect.objectContaining({ zh: expect.stringContaining("默认"), en: expect.stringContaining("default") }),
+    );
+    expect(describeAdapterInference({ available: false, reason: "no-adapter" }).zh).toContain("没有训练过");
+    expect(describeAdapterInference({ available: false, reason: "invalid-adapter" }).zh).toContain("校验失败");
+    expect(describeAdapterInference({ available: false, reason: "remote-server-not-allowed" }).en).toContain("loopback");
   });
 
-  it("names the model and the service when it is on", () => {
+  it("names the model and the service when it is on, in both languages", () => {
     const dataRoot = tempRoot();
     writeAdapter(dataRoot);
     const resolved = resolveAdapterInference(7, {
       env: { [ADAPTER_INFERENCE_ENV]: "on" },
       dataRoot,
     });
-    expect(describeAdapterInference(resolved)).toContain("/models/instruct-7b");
+    const line = describeAdapterInference(resolved);
+    expect(line.zh).toContain("/models/instruct-7b");
+    expect(line.en).toContain("/models/instruct-7b");
+    expect(line.en).toContain("127.0.0.1");
   });
 });
