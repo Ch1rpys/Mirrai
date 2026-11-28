@@ -901,6 +901,18 @@ export const V6 = {
     zh: "这是一条测试通知。",
     en: "This is a test notification.",
   },
+  /**
+   * The body of a native notification without a preview (C8.8).
+   *
+   * A system notification has to say something; the default says no
+   * more than the browser payload's fallback does — there is a new
+   * message, the app knows where. The title is the product name and is
+   * not translated.
+   */
+  "push.nativeBody": {
+    zh: "有一条新消息",
+    en: "There is a new message",
+  },
   "chat.replyFailedNotice": {
     zh: "这条没回成。可以再发一次，或者到设置里看看模型是不是通的。",
     en: "That reply did not go through. Send it again, or check in settings that the model is reachable.",

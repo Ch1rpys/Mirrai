@@ -332,6 +332,35 @@ export const ENV = {
   qqBotToken: process.env.QQ_BOT_TOKEN ?? "",
 
   /**
+   * Apple Push Notification service credentials (C8.8).
+   *
+   * Empty means the native iOS push is off: no token is minted, nothing
+   * is sent, and the settings page says so. `apnsPrivateKey` is the
+   * contents of the `.p8` key (a literal `\\n` is accepted and turned
+   * into a newline); `apnsKeyPath` is the alternative — a path to the
+   * file on this machine. The bundle id goes in `apnsTopic`.
+   */
+  apnsKeyId: process.env.APNS_KEY_ID ?? "",
+  apnsTeamId: process.env.APNS_TEAM_ID ?? "",
+  apnsTopic: process.env.APNS_TOPIC ?? "",
+  apnsPrivateKey: process.env.APNS_PRIVATE_KEY ?? "",
+  apnsKeyPath: process.env.APNS_KEY_PATH ?? "",
+  apnsEnvironment: (process.env.APNS_ENVIRONMENT ?? "production").toLowerCase() === "sandbox"
+    ? "sandbox" as const
+    : "production" as const,
+
+  /**
+   * Firebase Cloud Messaging credentials for the Android shell (C8.8).
+   *
+   * The values come from a Firebase service account JSON file; empty
+   * means native Android push is off. The private key may contain a
+   * literal `\\n`, which is turned into a newline when used.
+   */
+  fcmProjectId: process.env.FCM_PROJECT_ID ?? "",
+  fcmClientEmail: process.env.FCM_CLIENT_EMAIL ?? "",
+  fcmPrivateKey: process.env.FCM_PRIVATE_KEY ?? "",
+
+  /**
    * Whether the read-aloud button may be used.
    *
    * The default voice is Microsoft's *online* Edge read-aloud service,

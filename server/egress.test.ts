@@ -6,7 +6,7 @@ import { EGRESS_ITEMS } from "@shared/egress";
 const ROOT = join(__dirname, "..");
 const SERVER = join(ROOT, "server");
 
-const CALL_PATTERN = /fetch\s*\(|new WebSocket\s*\(|https\.request\s*\(|http\.request\s*\(|nodemailer\.createTransport\s*\(|createTransport\s*\(|net\.connect\s*\(|tls\.connect\s*\(/;
+const CALL_PATTERN = /fetch\s*\(|new WebSocket\s*\(|https\.request\s*\(|http\.request\s*\(|nodemailer\.createTransport\s*\(|createTransport\s*\(|net\.connect\s*\(|tls\.connect\s*\(|http2\.connect\s*\(/;
 
 /**
  * Production files under `server/` that talk to the network.
@@ -26,6 +26,7 @@ const CALL_SITES: Array<{ file: string; purpose: string }> = [
   { file: "server/wechat/ilink/client.ts", purpose: "WeChat iLink HTTP" },
   { file: "server/routers-v6/ldr.ts", purpose: "Open-Meteo geocoding and forecast (C5.2)" },
   { file: "server/_core/mail.ts", purpose: "The user's own SMTP server for letter replies (C5.5)" },
+  { file: "server/_core/native-push.ts", purpose: "Apple APNs and Google FCM for the native phone shells (C8.8)" },
   { file: "server/backup/targets.ts", purpose: "The user's own WebDAV or S3-compatible backup destination (C8.3)" },
   { file: "server/channels/telegram.ts", purpose: "The Telegram Bot API, long polling and sends (C9.1)" },
   { file: "server/channels/discord.ts", purpose: "The Discord Gateway and REST API (C9.1)" },
@@ -175,7 +176,12 @@ describe("the outbound inventory", () => {
       file: "server/invented-tls.ts",
       source: 'tls.connect({ host: "example.com", port: 465 })',
     });
+    files.push({
+      file: "server/invented-http2.ts",
+      source: 'http2.connect("https://example.com")',
+    });
     expect(unlistedCallSites(files, listedFiles())).toEqual([
+      "server/invented-http2.ts",
       "server/invented-socket.ts",
       "server/invented-tls.ts",
     ]);

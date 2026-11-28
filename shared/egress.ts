@@ -508,6 +508,48 @@ export const EGRESS_ITEMS: EgressItem[] = [
     },
   },
   {
+    id: "native-push-apns",
+    side: "server",
+    destination: {
+      zh: "苹果推送通知服务 APNs（生产 api.push.apple.com；用开发签名时是 api.sandbox.push.apple.com）",
+      en: "Apple Push Notification service (api.push.apple.com in production, api.sandbox.push.apple.com for development signing)",
+    },
+    payload: {
+      zh: "一条系统通知：默认只有「Mirrai」和「有一条新消息」、通知种类、分身编号与打开对话的地址；设备打开预览后才有分身名与正文前 40 个字。APNs 提供者令牌在请求头里",
+      en: "One system notification: by default only “Mirrai”, “there is a new message”, the kind, the persona id and the address of the conversation; with a per-device preview the persona name and the first 40 characters. The APNs provider token is in the request header",
+    },
+    when: {
+      zh: "运营方配置了 APNs 凭据，账号登记了 iPhone，并且有一条主动开口、回信或提醒要送到手机时",
+      en: "When the operator configured APNs, the account registered an iPhone, and there is a proactive line, letter reply or reminder to deliver",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "清空 APNS_* 环境变量；或在设置里删掉这台手机",
+      en: "Clear the APNS_* environment variables, or remove the phone in Settings",
+    },
+  },
+  {
+    id: "native-push-fcm",
+    side: "server",
+    destination: {
+      zh: "谷歌 Firebase Cloud Messaging（oauth2.googleapis.com 换访问令牌，fcm.googleapis.com 发送）",
+      en: "Google Firebase Cloud Messaging (oauth2.googleapis.com for the access token, fcm.googleapis.com to send)",
+    },
+    payload: {
+      zh: "服务账号断言换访问令牌；一条系统通知：默认只有「Mirrai」和「有一条新消息」、通知种类、分身编号与打开对话的地址，设备打开预览后才有分身名与正文前 40 个字",
+      en: "The service-account assertion for an access token, and one system notification: by default only “Mirrai”, “there is a new message”, the kind, the persona id and the address of the conversation; with a per-device preview the persona name and the first 40 characters",
+    },
+    when: {
+      zh: "运营方配置了 FCM 凭据，账号登记了 Android 手机，并且有一条主动开口、回信或提醒要送到手机时",
+      en: "When the operator configured FCM, the account registered an Android phone, and there is a proactive line, letter reply or reminder to deliver",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "清空 FCM_* 环境变量；或在设置里删掉这台手机",
+      en: "Clear the FCM_* environment variables, or remove the phone in Settings",
+    },
+  },
+  {
     id: "channel-telegram",
     side: "server",
     destination: {

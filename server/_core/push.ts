@@ -14,47 +14,18 @@ import path from "node:path";
 import { generateVAPIDKeys, sendNotification, setVapidDetails } from "web-push";
 import { resolveDataRoot } from "../bootstrap/bootstrap";
 import * as db from "../db";
+import { buildPushPayload, type PushEvent } from "./push-payload";
+import { sendNativePushToUser } from "./native-push";
 
 const DEFAULT_SUBJECT = "mailto:mirrai@localhost";
-const PREVIEW_CHARS = 40;
 
-export type PushKind = "reply" | "proactive" | "letter" | "reminder" | "capsule" | "followup";
-
-export interface PushEvent {
-  kind: PushKind;
-  personaId: number;
-  personaName: string;
-  text?: string;
-}
+export type { PushEvent } from "./push-payload";
+export { buildPushPayload, previewText } from "./push-payload";
 
 export interface VapidKeys {
   publicKey: string;
   privateKey: string;
   subject: string;
-}
-
-/** The first 40 characters, counting code points rather than UTF-16 units. */
-export function previewText(text: string): string {
-  return Array.from(text).slice(0, PREVIEW_CHARS).join("");
-}
-
-/**
- * What the push service receives, before encryption.
- *
- * The default carries no name and no message text. A subscription that
- * asked for a preview gets the name and the first 40 characters.
- */
-export function buildPushPayload(event: PushEvent, showPreview: boolean): string {
-  const payload: Record<string, string | number> = {
-    kind: event.kind,
-    personaId: event.personaId,
-    url: `/chat/${event.personaId}`,
-  };
-  if (showPreview) {
-    payload.title = event.personaName;
-    if (event.text) payload.body = previewText(event.text);
-  }
-  return JSON.stringify(payload);
 }
 
 function vapidSubject(): string {
@@ -144,6 +115,18 @@ export async function pushToUser(userId: number, event: PushEvent): Promise<numb
           await db.markPushFailure(userId, sub.endpoint);
         }
       }
+    }
+    /**
+     * The phones get the same event (C8.8).
+     *
+     * It is a separate, best-effort call: no native credentials means it
+     * does nothing, and whatever it returns does not change the number of
+     * browser subscriptions this function reports.
+     */
+    try {
+      await sendNativePushToUser(userId, event);
+    } catch (error) {
+      console.warn("[Push] Could not send to the native devices:", (error as Error).message);
     }
     return subs.length;
   } catch (error) {

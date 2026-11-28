@@ -24,6 +24,8 @@
 | collector-wechat-export | 不联网：子进程 feishu_parser.py 只解析本机上的微信导出文件 | 不发送。读的是用户选定的本地文件 | 用户导入一份微信导出时 | 关 | 不要跑这个采集器 | server |
 | map-tiles | 运营方设置的 MAP_TILE_URL 指向的地图瓦片服务器（默认没有） | 正在看的那一片地图的图片请求。不发送记录内容；只有瓦片坐标 | 用户在「去过的地方」里打开「加载地图底图」之后 | 关 | 不打开地图底图；运营方不设 MAP_TILE_URL 时这个开关根本不出现 | client |
 | push-browser | 浏览器厂商的推送服务（地址由浏览器在订阅时给出，例如 fcm.googleapis.com 或 push.services.mozilla.com） | 加密后的通知负载。默认只有种类、分身编号和打开对话的地址，不含名字和内容 | 用户打开了「应用关着的时候也提醒我」，并且有一条主动开口、回信或提醒要送到网页时 | 关 | 设置里关掉「应用关着的时候也提醒我」，或在系统里取消通知权限 | server |
+| native-push-apns | 苹果推送通知服务 APNs（生产 api.push.apple.com；用开发签名时是 api.sandbox.push.apple.com） | 一条系统通知：默认只有「Mirrai」和「有一条新消息」、通知种类、分身编号与打开对话的地址；设备打开预览后才有分身名与正文前 40 个字。APNs 提供者令牌在请求头里 | 运营方配置了 APNs 凭据，账号登记了 iPhone，并且有一条主动开口、回信或提醒要送到手机时 | 关 | 清空 APNS_* 环境变量；或在设置里删掉这台手机 | server |
+| native-push-fcm | 谷歌 Firebase Cloud Messaging（oauth2.googleapis.com 换访问令牌，fcm.googleapis.com 发送） | 服务账号断言换访问令牌；一条系统通知：默认只有「Mirrai」和「有一条新消息」、通知种类、分身编号与打开对话的地址，设备打开预览后才有分身名与正文前 40 个字 | 运营方配置了 FCM 凭据，账号登记了 Android 手机，并且有一条主动开口、回信或提醒要送到手机时 | 关 | 清空 FCM_* 环境变量；或在设置里删掉这台手机 | server |
 | ldr-geocoding | Open-Meteo 的地理编码接口 geocoding-api.open-meteo.com | 用户在「查找城市」里输入的那几个字。不发送分身、记录或用户标识 | 用户点了「查找」按钮时，一次点击一次请求 | 关 | 不点「查找」；或环境变量 WEATHER_ENABLED=false 把整个入口关掉 | server |
 | ldr-weather | Open-Meteo 的天气接口 api.open-meteo.com | 四舍五入到小数点后两位的经纬度。不带城市名、记录内容或用户标识 | 用户打开「显示 TA 那边的天气」之后，最多每 30 分钟一次 | 关 | 关掉「显示 TA 那边的天气」；或环境变量 WEATHER_ENABLED=false | server |
 | letter-email | 用户自己填的 SMTP 邮件服务器 | 分身回信的全文，以及收件地址（用户自己的邮箱）。不带记录、不带图片、不带追踪像素 | 用户为这个分身打开「回信也发到我的邮箱」，并且一封信被回信时 | 关 | 关掉「回信也发到我的邮箱」，或清掉设置里的邮件服务器 | server |
