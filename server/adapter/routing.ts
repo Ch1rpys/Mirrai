@@ -17,9 +17,34 @@
  */
 import type { LLMProvider } from "../llm/types";
 import { withFallbackProvider } from "../llm/fallback-provider";
+import { getRerankModel } from "../chat/rerank-model";
 import { createLocalAdapterProvider } from "./local-provider";
-import { adapterInferenceSwitch, resolveAdapterInference, type AdapterInference } from "./inference";
+import {
+  adapterInferenceSwitch,
+  resolveAdapterInference,
+  type AdapterInference,
+} from "./inference";
+import { createShallowFusionProvider } from "./fusion-provider";
+import type { CharProbabilityModel } from "./types";
 import { resolveDataRoot } from "../bootstrap/bootstrap";
+
+/**
+ * The shallow-fusion switch (B9.2). Off by default, like the adapter switch;
+ * only the literal `on` turns it on. When it is on, the local provider samples
+ * a few lines and the persona's own n-gram model reranks them.
+ */
+export const ADAPTER_FUSION_ENV = "MIRRAI_ADAPTER_FUSION";
+export const ADAPTER_FUSION_ON = "on";
+
+export function adapterFusionEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env[ADAPTER_FUSION_ENV] ?? "").trim() === ADAPTER_FUSION_ON;
+}
+
+/** The character model reranking uses; null when the persona has too little text. */
+async function loadFusionModel(personaId: number, userId: number): Promise<CharProbabilityModel | null> {
+  const model = await getRerankModel(personaId, userId);
+  return model?.ngram ?? null;
+}
 
 export type AdapterRoutingReason =
   | "adapter"
@@ -37,6 +62,8 @@ export interface AdapterRoutingDeps {
   localProvider?: (inference: Extract<AdapterInference, { available: true }>) => LLMProvider;
   /** Where a local failure is reported; production logs it. */
   onFallback?: (error: unknown) => void;
+  /** Where the shallow-fusion n-gram model comes from; production reads records. */
+  fusionModel?: (personaId: number, userId: number) => Promise<CharProbabilityModel | null>;
 }
 
 export interface AdapterRoutingDecision {
@@ -45,6 +72,8 @@ export interface AdapterRoutingDecision {
   routed: boolean;
   reason: AdapterRoutingReason;
   inference?: Extract<AdapterInference, { available: true }>;
+  /** True when the shallow-fusion rerank is in front of the local provider. */
+  fusion: boolean;
 }
 
 /**
@@ -56,6 +85,7 @@ export interface AdapterRoutingDecision {
 export function resolveAdapterReplyProvider(input: {
   baseProvider: LLMProvider;
   personaId: number;
+  userId: number;
   deps?: AdapterRoutingDeps;
 }): AdapterRoutingDecision {
   const deps = input.deps ?? {};
@@ -66,7 +96,7 @@ export function resolveAdapterReplyProvider(input: {
    */
   const settings = adapterInferenceSwitch(env);
   if (!settings.enabled) {
-    return { provider: input.baseProvider, routed: false, reason: "off" };
+    return { provider: input.baseProvider, routed: false, reason: "off", fusion: false };
   }
   if (settings.serverUrl === null) {
     return {
@@ -75,6 +105,7 @@ export function resolveAdapterReplyProvider(input: {
       reason: settings.reason === "remote-server-not-allowed"
         ? "remote-server-not-allowed"
         : "invalid-server-url",
+      fusion: false,
     };
   }
   const dataRoot = deps.dataRoot ?? resolveDataRoot();
@@ -84,9 +115,15 @@ export function resolveAdapterReplyProvider(input: {
       provider: input.baseProvider,
       routed: false,
       reason: inference.reason,
+      fusion: false,
     };
   }
-  const local = (deps.localProvider ?? createLocalAdapterProvider)(inference);
+  let local = (deps.localProvider ?? createLocalAdapterProvider)(inference);
+  const fusion = adapterFusionEnabled(env);
+  if (fusion) {
+    const load = deps.fusionModel ?? loadFusionModel;
+    local = createShallowFusionProvider(local, () => load(input.personaId, input.userId));
+  }
   const provider = withFallbackProvider(local, input.baseProvider, {
     onFallback: deps.onFallback ?? ((error) => {
       // The text of the turn is not in the message; only the failure is.
@@ -94,5 +131,5 @@ export function resolveAdapterReplyProvider(input: {
       console.warn(`[Adapter] The local adapter failed, answering with the configured model: ${reason}`);
     }),
   });
-  return { provider, routed: true, reason: "adapter", inference };
+  return { provider, routed: true, reason: "adapter", inference, fusion };
 }

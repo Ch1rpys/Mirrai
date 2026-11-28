@@ -87,14 +87,23 @@ export {
 export {
   BACKENDS_WITH_LOGITS,
   DEFAULT_FUSION_CONFIG,
+  FUSION_RERANK_SAMPLES,
   MAX_FUSION_BIAS,
   MAX_FUSION_WEIGHT,
   applyFusionBias,
   backendSupportsFusion,
   fusionBias,
   fusionCandidates,
+  fusionLineScore,
   fusionSupportNote,
+  mixFusionScores,
+  rerankFusionCandidates,
+  standardiseScores,
 } from "./fusion";
+export {
+  ShallowFusionProvider,
+  createShallowFusionProvider,
+} from "./fusion-provider";
 export {
   DEFAULT_TRAINING_TIMEOUT_MS,
   commandAllowedForEngine,

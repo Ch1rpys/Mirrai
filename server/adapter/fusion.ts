@@ -154,3 +154,149 @@ export function fusionSupportNote(backend: string): string {
   if (backend.toLowerCase() === "ollama") return "ollama-returns-text-not-logits";
   return "backend-does-not-expose-logits";
 }
+
+/* ────────────────────────────────────────────────────────────────────────
+ * The minimal runtime form of B9.2: sample a few lines and rerank them.
+ *
+ * A true logits processor needs the backend to hand back per-token logits.
+ * The local service this stage talks to (mlx-lm's OpenAI-compatible server)
+ * answers text only, so the same character n-gram model is applied one step
+ * later instead: the local model writes a few candidate lines and the n-gram
+ * model says which one sounds most like them. The maths here is the "mix"
+ * half — each candidate gets the persona's own normalised line score, mixed
+ * with the candidate's own base score when the backend reports one — and the
+ * reranker picks the highest.
+ *
+ * This is documented as the minimal version: the effect it is meant to have is
+ * the same (the model's wording pulled toward theirs), the cost is sampling
+ * the local model `FUSION_RERANK_SAMPLES` times instead of once, and the
+ * per-token form stays the interface it is (`fusionBias` + `applyFusionBias`).
+ * ──────────────────────────────────────────────────────────────────────── */
+
+/** How many candidate lines the shallow-fusion runtime samples. */
+export const FUSION_RERANK_SAMPLES = 3;
+
+/** One line the local model wrote, with the score its backend reported. */
+export interface FusionRerankCandidate {
+  text: string;
+  /** The backend's own score for this line, when it reports one. */
+  baseScore?: number;
+}
+
+export interface FusionRerankScore {
+  index: number;
+  text: string;
+  /** Length-normalised log-probability under the persona's n-gram model. */
+  charScore: number;
+  /** `charScore` standardised across the candidates; 0 when it cannot vary. */
+  charZ: number;
+  /** The backend score standardised across the candidates, when available. */
+  baseZ?: number;
+  /** The mixed score the winner is picked by. */
+  fused: number;
+}
+
+export interface FusionRerankResult {
+  index: number;
+  text: string;
+  scores: FusionRerankScore[];
+}
+
+/**
+ * The character n-gram score of a whole line, per character.
+ *
+ * Dividing by the length is what makes lines of different lengths comparable:
+ * a long line is not "less like them" just because it has more characters. It
+ * matches `lengthNormalisedLogProb` in `server/chat/rerank-model.ts`; the
+ * formula is repeated here so the adapter module does not depend on the chat
+ * layer.
+ */
+export function fusionLineScore(model: CharProbabilityModel, text: string): number {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean.length) return Number.NEGATIVE_INFINITY;
+  const logProb = model.logProb(clean);
+  if (!Number.isFinite(logProb)) return Number.NEGATIVE_INFINITY;
+  return logProb / Array.from(clean).length;
+}
+
+/** Replaces a non-finite score with a value below every finite one. */
+function usableScores(scores: number[]): number[] {
+  const finite = scores.filter((score) => Number.isFinite(score));
+  if (finite.length === 0) return scores.map(() => 0);
+  const floor = Math.min(...finite) - 1;
+  return scores.map((score) => (Number.isFinite(score) ? score : floor));
+}
+
+/** Mean 0, standard deviation 1; all zeros when the list cannot vary. */
+export function standardiseScores(scores: number[]): number[] {
+  if (scores.length === 0) return [];
+  const mean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
+  const variance = scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / scores.length;
+  const deviation = Math.sqrt(variance);
+  if (!Number.isFinite(deviation) || deviation < 1e-9) return scores.map(() => 0);
+  return scores.map((score) => (score - mean) / deviation);
+}
+
+/**
+ * The mixed score for each candidate.
+ *
+ * `weight` is the character model's share (0..1): 0 keeps the backend's order,
+ * 1 ranks by the persona's n-gram alone, 0.5 is an equal say. When the backend
+ * reports no base score the character model ranks alone — there is nothing to
+ * mix with, and inventing a signal would be worse than using the one we have.
+ */
+export function mixFusionScores(
+  charScores: number[],
+  baseScores: Array<number | undefined> | undefined,
+  weight: number,
+): Array<{ charZ: number; baseZ?: number; fused: number }> {
+  const share = Math.max(0, Math.min(1, Number.isFinite(weight) ? weight : 0));
+  const charZ = standardiseScores(usableScores(charScores));
+  const allBaseReported = Array.isArray(baseScores)
+    && baseScores.length === charScores.length
+    && baseScores.every((score) => typeof score === "number" && Number.isFinite(score));
+  if (allBaseReported) {
+    const baseZ = standardiseScores(baseScores as number[]);
+    return charScores.map((_, index) => ({
+      charZ: charZ[index]!,
+      baseZ: baseZ[index]!,
+      fused: (1 - share) * baseZ[index]! + share * charZ[index]!,
+    }));
+  }
+  return charScores.map((_, index) => ({ charZ: charZ[index]!, fused: charZ[index]! }));
+}
+
+/**
+ * Picks the line that sounds most like them.
+ *
+ * Returns `null` for an empty list. Fusion off (the default) keeps the first
+ * candidate, so a caller can pass its output through unconditionally; the
+ * runtime checks the switch before it spends the extra samples.
+ */
+export function rerankFusionCandidates(
+  candidates: FusionRerankCandidate[],
+  model: CharProbabilityModel,
+  config: Partial<FusionConfig> = {},
+): FusionRerankResult | null {
+  if (candidates.length === 0) return null;
+  const settings = { ...DEFAULT_FUSION_CONFIG, ...config };
+  const charScores = candidates.map((candidate) => fusionLineScore(model, candidate.text));
+  const mixed = mixFusionScores(
+    charScores,
+    candidates.map((candidate) => candidate.baseScore),
+    settings.weight,
+  );
+  const scores: FusionRerankScore[] = candidates.map((candidate, index) => ({
+    index,
+    text: candidate.text,
+    charScore: charScores[index]!,
+    charZ: mixed[index]!.charZ,
+    ...(mixed[index]!.baseZ === undefined ? {} : { baseZ: mixed[index]!.baseZ }),
+    fused: settings.enabled ? mixed[index]!.fused : index === 0 ? 1 : 0,
+  }));
+  let winner = 0;
+  for (let index = 1; index < scores.length; index += 1) {
+    if (scores[index]!.fused > scores[winner]!.fused) winner = index;
+  }
+  return { index: winner, text: candidates[winner]!.text, scores };
+}

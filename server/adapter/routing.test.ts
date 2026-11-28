@@ -7,6 +7,7 @@ import {
   ADAPTER_SERVER_URL_ENV,
   type AdapterInference,
 } from "./inference";
+import { ADAPTER_FUSION_ENV } from "./routing";
 import type { LLMMessage, LLMOptions, LLMProvider } from "../llm/types";
 
 /**
@@ -68,6 +69,7 @@ describe("resolveAdapterReplyProvider", () => {
     const decision = resolveAdapterReplyProvider({
       baseProvider: base,
       personaId: 7,
+      userId: 1,
       deps: { env: {}, inference, localProvider },
     });
     expect(decision.routed).toBe(false);
@@ -84,6 +86,7 @@ describe("resolveAdapterReplyProvider", () => {
     const decision = resolveAdapterReplyProvider({
       baseProvider: base,
       personaId: 7,
+      userId: 1,
       deps: {
         env: { [ADAPTER_INFERENCE_ENV]: "on", [ADAPTER_SERVER_URL_ENV]: "http://192.168.1.9:8080/v1" },
         inference: () => available,
@@ -100,11 +103,13 @@ describe("resolveAdapterReplyProvider", () => {
     const decision = resolveAdapterReplyProvider({
       baseProvider: base,
       personaId: 7,
+      userId: 1,
       deps: { env: envOn, inference: () => available, localProvider: () => local },
     });
     expect(decision.routed).toBe(true);
     expect(decision.reason).toBe("adapter");
     expect(decision.inference).toEqual(available);
+    expect(decision.fusion).toBe(false);
     await expect(decision.provider.invoke([{ role: "user", content: "hi" }])).resolves.toBe("local answer");
     expect(local.calls).toBe(1);
     expect(base.calls).toBe(0);
@@ -119,6 +124,7 @@ describe("resolveAdapterReplyProvider", () => {
     const decision = resolveAdapterReplyProvider({
       baseProvider: base,
       personaId: 7,
+      userId: 1,
       deps: {
         env: envOn,
         inference: () => available,
@@ -138,6 +144,7 @@ describe("resolveAdapterReplyProvider", () => {
       const decision = resolveAdapterReplyProvider({
         baseProvider: base,
         personaId: 7,
+        userId: 1,
         deps: { env: envOn, inference: () => ({ available: false, reason }) },
       });
       expect(decision.routed).toBe(false);
@@ -151,7 +158,7 @@ describe("the conversation path calls the router", () => {
   it("resolves the base provider first and then offers it to the adapter switch", () => {
     const source = readFileSync(resolve(import.meta.dirname, "../chat/service.ts"), "utf8");
     const baseAt = source.indexOf("await resolveProviderForUser(");
-    const routerAt = source.indexOf("resolveAdapterReplyProvider({ baseProvider, personaId: persona.id })");
+    const routerAt = source.indexOf("resolveAdapterReplyProvider({ baseProvider, personaId: persona.id, userId })");
     expect(baseAt).toBeGreaterThanOrEqual(0);
     expect(routerAt).toBeGreaterThan(baseAt);
     // Nothing else in the pipeline builds a reply provider on its own: the
@@ -159,5 +166,95 @@ describe("the conversation path calls the router", () => {
     const after = source.slice(routerAt);
     expect(after).toContain("const stageProviders");
     expect(after).toContain("provider");
+  });
+});
+
+describe("the shallow-fusion switch", () => {
+  it("is another default-off switch, on top of the adapter switch", () => {
+    const base = stubProvider("cloud");
+    const withFusionEnv = {
+      ...envOn,
+      [ADAPTER_FUSION_ENV]: "on",
+    } as NodeJS.ProcessEnv;
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: { env: withFusionEnv, inference: () => available, localProvider: () => stubProvider("local") },
+    });
+    expect(decision.routed).toBe(true);
+    expect(decision.fusion).toBe(true);
+    expect(decision.provider.name).toContain("shallow-fusion");
+
+    const off = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: { env: envOn, inference: () => available, localProvider: () => stubProvider("local") },
+    });
+    expect(off.fusion).toBe(false);
+    expect(off.provider.name).toBe("local");
+
+    // The fusion switch alone must not route anything: the adapter switch is
+    // the gate, and without it the original model keeps the turn.
+    const onlyFusion = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: { env: { [ADAPTER_FUSION_ENV]: "on" }, inference: () => available },
+    });
+    expect(onlyFusion.routed).toBe(false);
+    expect(onlyFusion.fusion).toBe(false);
+    expect(onlyFusion.provider).toBe(base);
+  });
+
+  it("reranks the local samples with the persona's own n-gram model", async () => {
+    const base = stubProvider("cloud");
+    const answers = ["今天天气不错", "嗯嗯", "在的呀"];
+    let call = 0;
+    const local = {
+      ...stubProvider("local"),
+      invoke: async () => answers[call++]!,
+    } as LLMProvider & { calls: number };
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: {
+        env: { ...envOn, [ADAPTER_FUSION_ENV]: "on" },
+        inference: () => available,
+        localProvider: () => local,
+        fusionModel: async () => ({
+          logProb: (text: string) => (text.includes("在的呀") ? 0 : text.includes("嗯嗯") ? -2 : -6),
+        }),
+      },
+    });
+    await expect(decision.provider.invoke([{ role: "user", content: "在吗" }])).resolves.toBe("在的呀");
+    expect(call).toBe(3);
+  });
+
+  it("does not spend the extra samples when the persona has no n-gram model", async () => {
+    const base = stubProvider("cloud");
+    let calls = 0;
+    const local = {
+      ...stubProvider("local"),
+      invoke: async () => {
+        calls += 1;
+        return "一句";
+      },
+    } as LLMProvider & { calls: number };
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: {
+        env: { ...envOn, [ADAPTER_FUSION_ENV]: "on" },
+        inference: () => available,
+        localProvider: () => local,
+        fusionModel: async () => null,
+      },
+    });
+    await expect(decision.provider.invoke([{ role: "user", content: "hi" }])).resolves.toBe("一句");
+    expect(calls).toBe(1);
   });
 });

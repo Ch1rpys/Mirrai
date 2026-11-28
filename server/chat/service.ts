@@ -1919,7 +1919,7 @@ async function* runConversationTurn(
    * provider object as before — no file reads, no second provider.
    */
   const provider = baseProvider
-    ? resolveAdapterReplyProvider({ baseProvider, personaId: persona.id }).provider
+    ? resolveAdapterReplyProvider({ baseProvider, personaId: persona.id, userId }).provider
     : null;
   if (plan.kind !== "ritual" && !provider) {
     throw new Error(
