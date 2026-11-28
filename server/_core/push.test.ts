@@ -6,11 +6,16 @@ const listPushSubscriptions = vi.fn();
 const deletePushSubscription = vi.fn();
 const markPushSuccess = vi.fn();
 const markPushFailure = vi.fn();
+const sendNativePushToUser = vi.fn();
 
 vi.mock("web-push", () => ({
   generateVAPIDKeys: () => ({ publicKey: "generated-public", privateKey: "generated-private" }),
   setVapidDetails: (...args: unknown[]) => setVapidDetails(...args),
   sendNotification: (...args: unknown[]) => sendNotification(...args),
+}));
+
+vi.mock("./native-push", () => ({
+  sendNativePushToUser: (...args: unknown[]) => sendNativePushToUser(...args),
 }));
 
 vi.mock("../db", () => ({
@@ -51,6 +56,7 @@ describe("browser push payloads", () => {
     deletePushSubscription.mockResolvedValue(true);
     markPushSuccess.mockResolvedValue(undefined);
     markPushFailure.mockResolvedValue(undefined);
+    sendNativePushToUser.mockResolvedValue({ sent: 0, failed: 0, removed: 0, skipped: 0 });
   });
 
   it("leaves the name and the message text out of the default payload", async () => {
@@ -99,5 +105,31 @@ describe("browser push payloads", () => {
     ).resolves.toBe(1);
     expect(markPushFailure).toHaveBeenCalledWith(4, "https://push.example/device");
     expect(deletePushSubscription).not.toHaveBeenCalled();
+  });
+
+  it("sends to the phones even when the account has no browser subscription", async () => {
+    listPushSubscriptions.mockResolvedValue([]);
+    const event = { kind: "reply" as const, personaId: 7, personaName: NAME, text: TEXT };
+    await expect(pushToUser(4, event)).resolves.toBe(0);
+    expect(sendNotification).not.toHaveBeenCalled();
+    // A phone shell is a browserless client: the native delivery is the
+    // only path it has, so it must not be skipped with the browser list.
+    expect(sendNativePushToUser).toHaveBeenCalledWith(4, event);
+  });
+
+  it("still reaches the phones when the browser list cannot be read", async () => {
+    listPushSubscriptions.mockRejectedValue(new Error("database down"));
+    await expect(
+      pushToUser(4, { kind: "reply", personaId: 7, personaName: NAME, text: TEXT }),
+    ).resolves.toBe(0);
+    expect(sendNativePushToUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the browser count when the native delivery rejects", async () => {
+    sendNativePushToUser.mockRejectedValue(new Error("push service down"));
+    await expect(
+      pushToUser(4, { kind: "reply", personaId: 7, personaName: NAME, text: TEXT }),
+    ).resolves.toBe(1);
+    expect(sendNotification).toHaveBeenCalledTimes(1);
   });
 });

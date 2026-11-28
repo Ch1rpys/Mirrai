@@ -1,11 +1,16 @@
 /**
- * Browser push.
+ * Push delivery: browser subscriptions and native phone shells.
  *
- * The payload is encrypted by `web-push` and posted to the endpoint the
- * browser handed us. That endpoint belongs to the browser vendor
- * (RFC 8030). A 404 or 410 means the subscription is gone
+ * Browser push: the payload is encrypted by `web-push` and posted to the
+ * endpoint the browser handed us. That endpoint belongs to the browser
+ * vendor (RFC 8030). A 404 or 410 means the subscription is gone
  * (https://developer.mozilla.org/en-US/docs/Web/API/Push_API).
  * Library: https://github.com/web-push-libs/web-push#usage
+ *
+ * Phones (C8.8): every event is also handed to `native-push.ts`, which
+ * sends it through APNs/FCM to the phone shells. That happens even when
+ * the account has no browser subscription, because a phone shell is a
+ * browserless client.
  *
  * Failure here must not stop the message itself from being stored.
  */
@@ -89,48 +94,54 @@ function statusCodeOf(error: unknown): number | null {
 }
 
 /**
- * Sends `event` to every subscription this user has.
+ * Sends `event` to every browser subscription this user has, then to
+ * every phone they registered (C8.8).
  *
  * Never throws. A push that fails does not undo the message.
  */
 export async function pushToUser(userId: number, event: PushEvent): Promise<number> {
+  let subscriptions = 0;
   try {
     const subs = await db.listPushSubscriptions(userId);
-    if (subs.length === 0) return 0;
-    const keys = getVapidKeys();
-    setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
-    for (const sub of subs) {
-      const payload = buildPushPayload(event, sub.showPreview);
-      try {
-        await sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-          payload,
-        );
-        await db.markPushSuccess(userId, sub.endpoint);
-      } catch (error) {
-        const status = statusCodeOf(error);
-        if (status === 404 || status === 410) {
-          await db.deletePushSubscription(userId, sub.endpoint);
-        } else {
-          await db.markPushFailure(userId, sub.endpoint);
+    subscriptions = subs.length;
+    if (subs.length > 0) {
+      const keys = getVapidKeys();
+      setVapidDetails(keys.subject, keys.publicKey, keys.privateKey);
+      for (const sub of subs) {
+        const payload = buildPushPayload(event, sub.showPreview);
+        try {
+          await sendNotification(
+            { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+            payload,
+          );
+          await db.markPushSuccess(userId, sub.endpoint);
+        } catch (error) {
+          const status = statusCodeOf(error);
+          if (status === 404 || status === 410) {
+            await db.deletePushSubscription(userId, sub.endpoint);
+          } else {
+            await db.markPushFailure(userId, sub.endpoint);
+          }
         }
       }
     }
-    /**
-     * The phones get the same event (C8.8).
-     *
-     * It is a separate, best-effort call: no native credentials means it
-     * does nothing, and whatever it returns does not change the number of
-     * browser subscriptions this function reports.
-     */
-    try {
-      await sendNativePushToUser(userId, event);
-    } catch (error) {
-      console.warn("[Push] Could not send to the native devices:", (error as Error).message);
-    }
-    return subs.length;
   } catch (error) {
     console.warn("[Push] Could not send:", (error as Error).message);
-    return 0;
   }
+
+  /**
+   * The phones get the same event (C8.8).
+   *
+   * This call does not depend on the browser list: a phone shell is a
+   * browserless client, so a user with no browser subscription may still
+   * be reachable only through APNs/FCM. It is best-effort — no native
+   * credentials means it does nothing, and a failure here must not undo
+   * the message or hide the browser count.
+   */
+  try {
+    await sendNativePushToUser(userId, event);
+  } catch (error) {
+    console.warn("[Push] Could not send to the native devices:", (error as Error).message);
+  }
+  return subscriptions;
 }
