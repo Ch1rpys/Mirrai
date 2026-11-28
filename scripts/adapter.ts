@@ -9,9 +9,11 @@
  *   plan    cut the dataset from the records (read-only) and print what a
  *           training run would take: examples, steps, tokens, blockers and the
  *           exact dependency list the user has to approve
- *   export  write the JSONL the training command reads, plus the plan file
- *   train   run the user-supplied training command — only when the plan is
- *           ready, the dependencies are present and the approval is set
+ *   export  write the JSONL the training command reads, plus the plan file,
+ *           the mlx-lm config and the command file
+ *   train   run the training command — the one export wrote, or one given
+ *           with --command — only when the plan is ready, the dependencies
+ *           are present and the approval is set
  *
  * It never installs anything, never downloads a model, and never sends a
  * record anywhere. The output is Chinese because it is read by the person who
@@ -24,7 +26,7 @@
  *   pnpm adapter export --persona <id> --user <id> --out <dir>
  *                       [--engine mlx|llama.cpp] [--base-model <name>]
  *   pnpm adapter train --persona <id> --user <id> --out <dir>
- *                      --command <command.json> [--json]
+ *                      [--command <command.json>] [--json]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -41,6 +43,16 @@ import {
 } from "../server/adapter/dependencies";
 import { planAdapterTraining, MIN_TA_TEXT_LINES } from "../server/adapter/plan";
 import { datasetToJsonl, preferencesToJsonl, planToFile } from "../server/adapter/export";
+import {
+  MLX_TRAINING_CONFIG_FILE,
+  TRAINING_COMMAND_FILE,
+  buildMlxLoraConfig,
+  buildTrainingCommand,
+  commandPath,
+  describeTrainingConfig,
+  mlxLoraConfigYaml,
+  yamlPath,
+} from "../server/adapter/training-config";
 import { adapterStatus, fileSha256, sha256 } from "../server/adapter/manifest";
 import { fusionSupportNote } from "../server/adapter/fusion";
 import { runAdapterTraining, suggestedTrainingCommand, type TrainingCommand } from "../server/adapter/train";
@@ -50,12 +62,13 @@ const USAGE = `用法：
   pnpm adapter status [--persona <id>] [--json]
   pnpm adapter plan --persona <id> --user <id> [--engine mlx|llama.cpp] [--base-model <名字>] [--json]
   pnpm adapter export --persona <id> --user <id> --out <目录> [--engine mlx|llama.cpp] [--base-model <名字>]
-  pnpm adapter train --persona <id> --user <id> --out <目录> --command <命令.json> [--json]
+  pnpm adapter train --persona <id> --user <id> --out <目录> [--command <命令.json>] [--json]
 
 说明：
   status  看这台机器有哪些训练依赖、是否已批准、某个分身是否已有适配器；
   plan    只读地切一份训练集并给出示例数、步数、token 估算与依赖清单；
-  export  把训练集写成 JSONL（train.jsonl / preferences.jsonl / plan.json）；
+  export  把训练集写成 JSONL（train.jsonl / preferences.jsonl / plan.json），并写出
+          mlx-lm 的配置文件与训练命令文件（给了 --base-model 时）；
   train   只在依赖齐全、已批准、训练集够大时运行你给的本机训练命令。
 
 它不会安装任何东西，不会下载模型，也不会把记录发到任何地方。
@@ -221,6 +234,32 @@ async function commandExport(args: ParsedAdapterArgs): Promise<void> {
   console.log(`  train.jsonl        ${dataset.examples.length} 组训练对，sha256 ${sha256(trainJsonl)}`);
   console.log(`  preferences.jsonl  ${dataset.preferences.length} 组偏好对`);
   console.log(`  plan.json          ${plan.ready ? "计划就绪" : `未就绪：${plan.blockers.join("、")}`}`);
+  if (plan.baseModel) {
+    const trainingCommand = buildTrainingCommand({
+      engine: args.engine,
+      baseModel: plan.baseModel,
+      datasetDir: outDir,
+      adapterDir: path.join(outDir, "adapter"),
+      steps: plan.estimate.steps,
+      python: resolvePythonInterpreter(),
+    });
+    writeFileSync(commandPath(outDir), `${JSON.stringify(trainingCommand, null, 2)}\n`, { mode: 0o600 });
+    console.log(`  ${TRAINING_COMMAND_FILE}  ${trainingCommand.command} ${trainingCommand.args.join(" ")}`);
+    if (args.engine === "mlx") {
+      const config = buildMlxLoraConfig({
+        engine: args.engine,
+        baseModel: plan.baseModel,
+        datasetDir: outDir,
+        adapterDir: path.join(outDir, "adapter"),
+        estimate: plan.estimate,
+        python: resolvePythonInterpreter(),
+      });
+      writeFileSync(yamlPath(outDir), mlxLoraConfigYaml(config), { mode: 0o600 });
+      console.log(`  ${MLX_TRAINING_CONFIG_FILE}  ${describeTrainingConfig(args.engine, config)}`);
+    }
+  } else {
+    console.log("没有给 --base-model，所以没有写训练配置与命令文件；加 --base-model <本机模型路径> 再导出一次。");
+  }
   console.log("数据只写到这个目录；训练命令也在本机跑，不会上传。");
 }
 
@@ -244,8 +283,11 @@ function readTrainingCommand(file: string): TrainingCommand {
 
 async function commandTrain(args: ParsedAdapterArgs): Promise<void> {
   if (!process.env.DATABASE_URL) fail("train 需要 DATABASE_URL（重新核对训练集）。");
-  if (!args.commandFile) fail("train 需要 --command <命令.json>。");
   const outDir = path.resolve(args.outDir ?? path.join(process.cwd(), "adapter-out"));
+  const commandFile = args.commandFile ?? commandPath(outDir);
+  if (!existsSync(commandFile)) {
+    fail(`找不到训练命令 ${commandFile}；先运行 pnpm adapter export --base-model <本机模型路径>（会写出 ${TRAINING_COMMAND_FILE}），或用 --command 指定。`);
+  }
   const trainPath = path.join(outDir, "train.jsonl");
   if (!existsSync(trainPath)) fail(`找不到训练集 ${trainPath}；先运行 pnpm adapter export。`);
   // Recompute the dataset from the records: the exported file is only
@@ -264,7 +306,7 @@ async function commandTrain(args: ParsedAdapterArgs): Promise<void> {
     baseModel: args.baseModel,
     approved: isTrainingApproved(),
   });
-  const command = readTrainingCommand(args.commandFile);
+  const command = readTrainingCommand(commandFile);
   const outcome = await runAdapterTraining({
     plan,
     personaId: args.personaId!,

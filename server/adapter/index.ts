@@ -50,6 +50,24 @@ export {
 } from "./manifest";
 export { datasetToJsonl, preferencesToJsonl, planToFile } from "./export";
 export {
+  LLAMA_CPP_ADAPTER_ARTIFACT,
+  MLX_ADAPTER_ARTIFACT,
+  MLX_DEFAULT_LEARNING_RATE,
+  MLX_DEFAULT_MAX_SEQ_LENGTH,
+  MLX_DEFAULT_NUM_LAYERS,
+  MLX_DEFAULT_SEED,
+  MLX_LORA_PARAMETERS,
+  MLX_TRAINING_CONFIG_FILE,
+  TRAINING_COMMAND_FILE,
+  buildMlxLoraConfig,
+  buildTrainingCommand,
+  clampTrainingSteps,
+  commandPath,
+  describeTrainingConfig,
+  mlxLoraConfigYaml,
+  yamlPath,
+} from "./training-config";
+export {
   BACKENDS_WITH_LOGITS,
   DEFAULT_FUSION_CONFIG,
   MAX_FUSION_BIAS,
