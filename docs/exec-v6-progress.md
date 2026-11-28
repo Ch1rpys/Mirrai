@@ -1300,7 +1300,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 - **闸门**：`corepack pnpm gate`（无 `--fast`、无 `DATABASE_URL`）退出码 0、`all seven steps passed`；**763** 文件（`736 passed | 27 skipped`）、**6697** 用例（`6552 passed | 145 skipped`），doc-links 110 条/40 文件全解析。相对阶段 4 第三轮收尾（763 文件 / 6690 用例）：文件不变，用例 +7，跳过数不变；没有删测试、没有放宽断言、没有新增非 DB skip。
 - **DB 与迁移**：本补修没有动 DB/schema/迁移（最新仍 `0088_native_push_devices`），带库 31 文件/157 用例与四步 + 45 次整段回滚/装回沿用阶段 4 第三轮实测。
-- **静态项**：分支 `exec/v6`；`main` 仍 `f71e77b`；无 push、无 merge、无切分支、无 reset/stash/clean/checkout、无 Co-Authored-By；三份禁改文档零改动；`package.json`/`pnpm-lock.yaml` 零改动；工作区在本提交后干净。提交数 **1814 → 1815**（本轮 2 个提交：实现与测试 + 本记录）。
+- **静态项**：分支 `exec/v6`；`main` 仍 `f71e77b`；无 push、无 merge、无切分支、无 reset/stash/clean/checkout、无 Co-Authored-By；三份禁改文档零改动；`package.json`/`pnpm-lock.yaml` 零改动；工作区在本提交后干净。提交数 **1814 → 1816**（本轮 2 个提交：`aa83d370` 实现与测试 + `aea33348` 本记录；之后还有一次只改这两个数字的提交，最终累计 **1817**）。
 
 **状态改动**
 
