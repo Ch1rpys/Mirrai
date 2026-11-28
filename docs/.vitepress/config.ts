@@ -117,6 +117,7 @@ export default defineConfig({
           { text: "命令行", link: "/cli" },
           { text: "MCP 服务", link: "/mcp" },
           { text: "QQ 官方机器人通道", link: "/qq-bot" },
+          { text: "本地适配器与浅融合（B9）", link: "/local-adapter" },
           { text: "本机插件", link: "/plugins" },
         ],
       },

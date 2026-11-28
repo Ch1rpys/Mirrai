@@ -122,7 +122,7 @@ Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md
 **Model layer**
 
 - 🟡 Per-purpose provider roles (classification / planning / reply / rewrite), per-persona sampling, `extraBody`, `--tune` grid search; `logit_bias` to ban words they would never use, and a grammar to cap lines (B2.8, B9.3; effect not yet measured on real records).
-- 🔒 The local adapter and shallow fusion were not built; they only got a read-only unlock check (`pnpm eval -- --unlock-check --persona <id> --user <id>`), which answers whether the conditions are met, not whether to build it (B9.1, B9.2).
+- ⬜ The local adapter and shallow fusion (B9.1, B9.2): the user decided on 2026-11-28 to build them. This round delivered the training-data cutter (held-out lines excluded, whole bursts, preference pairs), the training plan and its dependency list, the adapter manifest, the `pnpm adapter` command and the pure shallow-fusion logits interface. **Nothing was trained**: the training packages are not on the dependency whitelist and need the user's approval, and the real records and effect can only be measured on the user's own machine. Resource-blocked; steps are in [docs/local-adapter.md](docs/local-adapter.md).
 - ⛔ Voice cloning (B7.7), a generated face and an animated avatar were decided against in this stage.
 
 ## Quick start
