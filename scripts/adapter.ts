@@ -55,7 +55,14 @@ import {
 } from "../server/adapter/training-config";
 import { adapterStatus, fileSha256, sha256 } from "../server/adapter/manifest";
 import { fusionSupportNote } from "../server/adapter/fusion";
-import { runAdapterTraining, suggestedTrainingCommand, type TrainingCommand } from "../server/adapter/train";
+import {
+  adapterInferenceSwitch,
+  adapterServerCommand,
+  describeAdapterInference,
+  resolveAdapterInference,
+} from "../server/adapter/inference";
+import { adapterFusionEnabled } from "../server/adapter/routing";
+import { runAdapterTraining, type TrainingCommand } from "../server/adapter/train";
 import type { AdapterDatasetStats, AdapterTrainingPlan } from "../server/adapter/types";
 
 const USAGE = `用法：
@@ -112,6 +119,8 @@ function statsLines(stats: AdapterDatasetStats): string[] {
 async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
   const environment = detectTrainingEnvironment();
   const approved = isTrainingApproved();
+  const inferenceSwitch = adapterInferenceSwitch();
+  const fusion = adapterFusionEnabled();
   const report = {
     interpreter: resolvePythonInterpreter(),
     dependencies: {
@@ -125,6 +134,17 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
       "llama.cpp": fusionSupportNote("llama.cpp"),
       ollama: fusionSupportNote("ollama"),
     },
+    inference: {
+      switch: inferenceSwitch,
+      fusion,
+      persona: null as null | {
+        available: boolean;
+        reason?: string;
+        serverUrl?: string;
+        adapterPath?: string;
+        serverCommand?: string[];
+      },
+    },
     persona: null as null | { id: number; state: string; baseModel?: string; trainedAt?: string },
   };
   if (args.personaId !== null) {
@@ -137,6 +157,15 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
           trainedAt: status.manifest.trainedAt,
         }
       : { id: args.personaId, state: status.state };
+    const inference = resolveAdapterInference(args.personaId);
+    report.inference.persona = inference.available
+      ? {
+          available: true,
+          serverUrl: inference.serverUrl,
+          adapterPath: inference.adapterPath,
+          serverCommand: adapterServerCommand(inference, { python: resolvePythonInterpreter() }),
+        }
+      : { available: false, reason: inference.reason };
   }
   if (args.json) {
     console.log(JSON.stringify(report));
@@ -154,9 +183,16 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
   console.log(`  MLX 路线：${report.dependencies.mlxReady ? "可以" : `还不行（缺 ${mlxMissing.join("、") || "未知"}）`}`);
   console.log(`  llama.cpp 路线：${report.dependencies.llamaCppReady ? "可以" : `还不行（缺 ${llamaMissing.join("、") || "未知"}）`}`);
   console.log(`  训练依赖批准（${ADAPTER_APPROVAL_ENV}）：${approved ? "已批准" : "未批准"}`);
+  console.log(`推理开关（${"MIRRAI_ADAPTER_INFERENCE"}）：${inferenceSwitch.enabled ? `已打开${inferenceSwitch.serverUrl ? `，服务 ${inferenceSwitch.serverUrl}` : "，但地址不可用"}` : "关着（默认）"}`);
+  console.log(`浅融合开关（MIRRAI_ADAPTER_FUSION）：${fusion ? "已打开" : "关着（默认）"}`);
   console.log("浅融合（B9.2）支持的本地后端：llama.cpp 与 MLX（需要能导出 logits）；Ollama 的接口只回文本，不支持。");
   if (report.persona) {
     console.log(`分身 #${report.persona.id}：${report.persona.state === "trained" ? `已有适配器（${report.persona.baseModel}，${report.persona.trainedAt}）` : report.persona.state === "invalid" ? "适配器文件校验失败" : "还没有训练过"}`);
+    const inference = resolveAdapterInference(args.personaId!);
+    console.log(`  ${describeAdapterInference(inference)}`);
+    if (inference.available) {
+      console.log(`  启动本地服务：${adapterServerCommand(inference, { python: resolvePythonInterpreter() }).join(" ")}`);
+    }
   }
 }
 
@@ -179,10 +215,11 @@ async function commandPlan(args: ParsedAdapterArgs): Promise<void> {
       estimate: plan.estimate,
       dependencies: plan.dependencies.map((dependency) => dependency.name),
       interpreter: resolvePythonInterpreter(),
-      suggestedCommand: plan.baseModel ? suggestedTrainingCommand(plan.engine, {
-        datasetPath: "<out>/train.jsonl",
-        outputDir: "<out>/adapter",
+      suggestedCommand: plan.baseModel ? buildTrainingCommand({
+        engine: plan.engine,
         baseModel: plan.baseModel,
+        datasetDir: "<out>",
+        adapterDir: "<out>/adapter",
         steps: plan.estimate.steps,
         python: resolvePythonInterpreter(),
       }) : null,
@@ -197,13 +234,21 @@ async function commandPlan(args: ParsedAdapterArgs): Promise<void> {
   if (plan.ready) {
     console.log("计划就绪：可以 pnpm adapter export，然后 pnpm adapter train。");
     if (plan.baseModel) {
-      console.log(`建议命令（确认后再执行）：${suggestedTrainingCommand(plan.engine, {
-        datasetPath: "<out>/train.jsonl",
-        outputDir: "<out>/adapter",
+      console.log(`建议命令（export 会把配置文件与命令文件写出来）：${buildTrainingCommand({
+        engine: plan.engine,
         baseModel: plan.baseModel,
+        datasetDir: "<out>",
+        adapterDir: "<out>/adapter",
         steps: plan.estimate.steps,
         python: resolvePythonInterpreter(),
-      }).join(" ")}`);
+      }).command} ${buildTrainingCommand({
+        engine: plan.engine,
+        baseModel: plan.baseModel,
+        datasetDir: "<out>",
+        adapterDir: "<out>/adapter",
+        steps: plan.estimate.steps,
+        python: resolvePythonInterpreter(),
+      }).args.join(" ")}`);
     }
   } else {
     console.log("还没就绪，原因：");

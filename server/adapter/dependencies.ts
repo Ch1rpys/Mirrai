@@ -79,8 +79,8 @@ export const ADAPTER_TRAINING_DEPENDENCIES: AdapterDependency[] = [
     },
     approxDownloadMb: 80,
     note: {
-      zh: "只支持 Apple Silicon；训练与推理都要它。许可证与体积按官方仓库说明，未在本机安装核对。",
-      en: "Apple Silicon only; needed for both training and inference. The licence and size follow the official repository and were not checked by installing it here.",
+      zh: "只支持 Apple Silicon；训练与推理都要它。本机已按用户批准装在独立 venv（~/.mirrai-adapter，mlx-lm 0.32.2）；实际版本、许可证与体积见 docs/local-adapter.md。",
+      en: "Apple Silicon only; needed for both training and inference. Installed on this machine with the user's approval in an isolated venv (~/.mirrai-adapter, mlx-lm 0.32.2); the actual versions, licences and sizes are in docs/local-adapter.md.",
     },
   },
   {

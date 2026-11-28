@@ -1,127 +1,184 @@
 # 本地适配器与浅融合（B9.1 / B9.2）
 
-> **状态：⬜ 资源阻塞。** 2026-11-28 用户决定「本地适配器与浅融合要做」，本轮把**不需要训练的部分**做完了：训练集切分、训练计划与依赖清单、适配器清单、浅融合（B9.2）的 logits 接口、CLI、文档与测试。同一天的第二轮决定**只批准安装训练依赖**，所以本机已经用独立 venv 装好了 `mlx-lm` 等（版本见第三节，`pnpm adapter status` 已识别 MLX 路线），但**没有下载任何模型、没有训练任何东西**（用户明确不批准这两步）；`mirrai_live` 里的真实记录不能被开发会话读写，真实效果要用你自己的数据在你的机器上量。这件事因此仍是「待用户决定（资源阻塞）」——下载模型、训练、真实数据评估是剩下的批准与执行步骤。**不要把它当成已经完成**：没有权重、没有训练、没有在真实数据上量过。
+> **状态：🟡 机器验收通过、真实效果未量。** 2026-11-28 用户决定「本地适配器与浅融合要做」。这一版把 B9.1/B9.2 的**全部代码路径**做完了，并用桩模型/桩训练命令把整条链路机器验收了一遍：
+>
+> - **训练侧**：训练集切分、训练计划、依赖清单、适配器清单、**mlx-lm 训练配置与命令文件生成**、`pnpm adapter`（`status` / `plan` / `export` / `train`）；`export` 写出 `mlx_lora_config.yaml` 与 `train-command.json`，`train` 跑它们。
+> - **推理侧**：**加载**（校验清单与权重、解析本机服务地址、给出启动本地服务的命令）、**与现有模型路由的开关**（`MIRRAI_ADAPTER_INFERENCE`，默认关；开了以后分身的回复先走本地适配器，**任何失败回退原模型**）、**浅融合**（`MIRRAI_ADAPTER_FUSION`，默认关；最小版本＝本地模型写 3 条候选、用 TA 自己的字 n-gram 模型重排）。
+> - **没有做的**：没有下载任何模型、**没有真正训练过**、没有权重、没有在真实数据上量过效果。这些都是资源/数据阻塞，不是代码缺漏：真实训练需要你批准下载模型并运行，真实效果需要你自己的记录和认识 TA 的人。
+>
+> 机器验收的边界写在第六节：桩训练命令写出来的 20 字节「权重」不是模型，桩推理服务返回的固定句子不是效果。**不要把这一版的 🟡 读成「已经能用」**——它是「代码完整、测试与桩验收都过，真实数字未量」。
 
 ## 一、这是什么
 
-来自 `ideas-v6.md` 的两条建议（v5 起一直 🔒）：
+来自 `ideas-v6.md` 的两条建议（v5 起一直 🔒，2026-11-28 用户决定要做）：
 
-- **B9.1 本地适配器。** 形状是 QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`），其他平台用 llama.cpp 系。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。
-- **B9.2 浅融合。** 本地推理拿得到每个 token 的 logits 时，把 TA 自己的字 n-gram 模型接成 logits processor，在每个 token 上加权。它只对能导出 logits 的本地后端成立（`llama.cpp`、`mlx`）；Ollama 的 API 只回文本，不支持；云端 provider 的 logits 拿不到，也不应该拿。
+- **B9.1 本地适配器。** QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`），其他平台用 llama.cpp 系。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。
+- **B9.2 浅融合。** 完整形态是逐 token 的 logits processor：把 TA 自己的字 n-gram 模型接成处理器，在每个 token 上加权。**这需要本地后端交出每个 token 的 logits**。这一版能接的本地服务是 mlx-lm 的 OpenAI 兼容服务器，它只回文本（`mlx_lm/server.py` 的 `/v1/chat/completions` 不回 logits）——所以按用户批准的「混合/重排最小版本」落地：本地模型写几条候选，n-gram 模型重排。逐 token 的纯函数接口（`fusionBias` + `applyFusionBias`）保留并有测试，等一个能导出 logits 的后端时接上即可。
 
-## 二、这一轮交付了什么（可机器验收的部分）
+## 二、这一版交付了什么（逐文件）
 
 | 部分 | 文件 | 说明 |
 |---|---|---|
 | 训练集切分 | `server/adapter/dataset.ts` | 上下文 → 整段连发；留出句（`eval_cases` 的 `expected`）按内容与 record id 双重排除；含留出句的整段连发整段丢弃；媒体/空行不算；长句直接丢弃而不截断；确定性排序与上限；偏好对（A/B 二选一、用户写的 rewrite）单独收集 |
 | 数据读取 | `server/adapter/data.ts` | 只读 `collected_messages`、`eval_cases`、`fidelity_pairs`、`fidelity_feedback`；rewrite 的负例是用户标「不像」的原句；record 被清掉时跳过而不是猜 |
-| 依赖清单 | `server/adapter/dependencies.ts` | 逐项列出名称、用途、许可证、估计体积、为什么需要；只读探测本机（`python3 --version`、import、PATH 查找），**app 本身不安装、不下载**；解释器按 `MIRRAI_ADAPTER_PYTHON` → `~/.mirrai-adapter/bin/python3` → PATH 解析，venv 装好后不用激活也能被认出 |
+| 依赖清单 | `server/adapter/dependencies.ts` | 逐项列出名称、用途、许可证、估计体积、为什么需要；只读探测本机（`python3 --version`、import、PATH 查找），**app 本身不安装、不下载**；解释器按 `MIRRAI_ADAPTER_PYTHON` → `~/.mirrai-adapter/bin/python3` → PATH 解析 |
 | 训练计划 | `server/adapter/plan.ts` | 就绪与否、阻塞项（依赖/批准/基础模型/数据量/切不出对）、步数与 token 估算；步数上限 400 |
-| 适配器清单 | `server/adapter/manifest.ts` | 权重放在数据目录 `adapters/<personaId>/`（不进仓库、不进数据库）；清单记录基础模型、数据集 sha256、权重文件与 sha256；坏清单/权重被改/路径越界一律读成「没有适配器」 |
-| 训练命令的闸门 | `server/adapter/train.ts` | 计划不 ready、没批准、命令不是该引擎的入口、数据集不在 → 不启动；成功后把权重与清单放在一起；失败或不产出权重 → **不写清单** |
-| 浅融合接口 | `server/adapter/fusion.ts` | 候选字集、按 TA n-gram 模型算每个候选的 bias（softmax 后减去均匀分布、按权重缩放、双向 clamp）、把 bias 加到 logits；默认关；后端能力表（`llama.cpp`/`mlx` 支持，Ollama 不支持） |
-| 导出 | `server/adapter/export.ts` | 训练命令读的 JSONL（chat 格式）、偏好对 JSONL、`plan.json`（只含数字与依赖，不含记录原文） |
-| CLI | `scripts/adapter.ts`，`package.json` 的 `adapter` | `status` / `plan` / `export` / `train` 四个子命令，见下 |
-| 测试 | `server/adapter/*.test.ts`、`scripts/adapter.test.ts` | 数据集规则、留出句排除、依赖探测（注入 probe，不装任何东西）、计划 blocker、清单与篡改检测、训练闸门与失败不留半份清单、浅融合数学、CLI 参数；DB 读取有一个带库用例 |
+| **训练配置与命令** | `server/adapter/training-config.ts` | 生成 `mlx_lm.lora --config` 读的 YAML（键按已安装的 mlx-lm 0.32.2 的 `CONFIG_DEFAULTS` 与 `mlx_lm/tuner/datasets.py` 核对过：`model` / `train` / `data` / `adapter_path` / `iters` / `batch_size` / `num_layers` / `learning_rate` / `seed` / `max_seq_length` / `grad_checkpoint` / `save_every` / `steps_per_report` / `steps_per_eval` / `val_batches` / `lora_parameters`）与 `train-command.json`；只含路径、数字与开关，确定性、可 diff；字符串按 JSON 引号输出，路径里的 `:`/`#`/空格不会变成 YAML 语法 |
+| 适配器清单 | `server/adapter/manifest.ts` | 权重放数据目录 `adapters/<personaId>/`（不进仓库、不进数据库）；清单记基础模型、数据集 sha256、权重文件与 sha256；坏清单/权重被改/路径越界一律读成「没有适配器」 |
+| 训练命令的闸门 | `server/adapter/train.ts` | 计划不 ready、没批准、命令不是该引擎的入口、数据集不在 → 不启动；成功后把权重与清单放在一起；失败或不产出权重 → **不写清单**；生产 runner 是 `spawnSync`、无 shell |
+| **推理加载** | `server/adapter/inference.ts` | `MIRRAI_ADAPTER_INFERENCE`（默认 off，只有字面 `on` 打开）、`MIRRAI_ADAPTER_SERVER_URL`（默认 `http://127.0.0.1:8080/v1`，**只接受本机地址**：127.0.0.1 / ::1 / localhost）；读清单并重新校验权重哈希；给出 `mlx_lm.server --model … --adapter-path …`（或 `llama-server --lora …`）的启动命令 |
+| **本地推理提供者** | `server/adapter/local-provider.ts` | 对本地服务发 OpenAI 兼容请求；`model` 用服务的 `default_model` 别名（mlx-lm 的 `_model_map` 把它指到启动时的模型，不会重新加载），`adapters` 字段指向校验过的适配器目录；不声明 tools/vision 能力 |
+| **回退** | `server/llm/fallback-provider.ts` | 先试本地；失败就用原模型。流式只在「第一个 token 还没发出去」时回退，已经发出半句就报错而不拼接；`name`/`modelName`/`lastUsage` 跟着**真正回答的那个 provider**，用量账本不会把云模型的钱记成本地 |
+| **路由开关** | `server/adapter/routing.ts` | 默认关时返回原 provider 对象（不读清单、不建第二个 provider）；开关开但没有适配器/清单坏了/地址不对 → 原 provider；否则本地 provider + 回退包一层，接在 `server/chat/service.ts` 的回复路径上（`resolveProviderForUser` 之后、两阶段/重排之前，所有走同一个 provider 对象） |
+| **浅融合（最小版）** | `server/adapter/fusion.ts`、`server/adapter/fusion-provider.ts` | 逐 token 的 `fusionBias`/`applyFusionBias` 保留；运行版是「采 3 条 → 字 n-gram 打分（按长度归一）→ 标准化后按权重与原分数混合 → 取最高」。`MIRRAI_ADAPTER_FUSION` 默认 off，且只有适配器开关开着才生效；没有 n-gram 模型（记录不够）时只采一条 |
+| 导出 | `server/adapter/export.ts` | 训练命令读的 JSONL（chat 格式）、偏好 JSONL、`plan.json`（只含数字与依赖，不含记录原文） |
+| CLI | `scripts/adapter.ts`，`package.json` 的 `adapter` | `status` / `plan` / `export` / `train`，见第 4 节；`status --json` 带推理与浅融合开关状态、某个分身的适配器是否可用与服务启动命令 |
+| 出站清单 | `shared/egress.ts` 的 `adapter-local` | 新增一条出站条目：只连本机服务、只发对话与适配器目录路径；默认关；`docs/egress.md` 同步 |
+| 测试 | `server/adapter/*.test.ts`、`server/llm/fallback-provider.test.ts`、`scripts/adapter.test.ts` | 见第五节 |
 
-**刻意没做**：没有 `pip install`、没有下载模型权重、没有新增 npm 依赖、没有训练脚本的可执行后端、没有把 B9.2 接进任何 provider（没有本地 logits 后端）。`server/eval/unlock-check.ts` 仍然是训练前的建议闸门；它不再代表「锁着」，但它的四条件是决定要不要训练的依据。
+开工前已有的实现（训练集、计划、清单、闸门、依赖探测、CLI 前四个子命令）在这一版继续保留，没有删测试、没有放宽断言。
 
-## 三、依赖清单（需要你批准）
+## 三、依赖、许可证与资源
 
-这些包**都不在**手册 §1.3 的依赖白名单内（白名单只有 fflate、exifr、web-push、nodemailer、@modelcontextprotocol/sdk、@simplewebauthn/*、js-tiktoken、opencc-js、leaflet、@vladmandic/face-api、vitepress），所以应用没有把它们放进 `package.json`，也不会在启动时 import；它们只在一个**独立的 Python venv**（`~/.mirrai-adapter`）里，供 `pnpm adapter` 在本机使用。安装已经由你 2026-11-28 第二轮批准，版本以实际安装为准；清单以 `server/adapter/dependencies.ts` 为准，`pnpm adapter status` 会实时探测。
+### 3.1 已经安装的训练依赖（2026-11-28 第二轮用户批准安装）
 
-| 包/工具 | 类型 | 用途 | 许可证 | 本机状态 |
+装在**独立的 Python venv**（`~/.mirrai-adapter`，Python 3.12.14），不是应用的 npm 依赖、不在 `package.json` 里、应用启动时不 import。版本与许可证来自安装包的 METADATA，并与官方 PyPI JSON 交叉核对过。
+
+| 包 | 版本 | 许可证 | 用途 | 体积 |
 |---|---|---|---|---|
-| `mlx-lm` 0.32.2 | Python 模块 | Apple Silicon 上的 QLoRA 微调与本地推理（推荐路线） | MIT（安装的 METADATA 与官方 PyPI JSON 都是 MIT） | **已安装**（venv，Python 3.12.14；import 通过） |
-| `mlx` 0.32.5 | Python 模块 | mlx-lm 的底层数组/Metal 运行时 | MIT | **已安装**（venv；`mlx-metal 0.32.5` 随它安装） |
-| `transformers` 5.24.1 | Python 模块 | 读本机 instruct 模型的 tokenizer 与权重配置 | Apache-2.0 | **已安装**（venv；import 时提示没有 PyTorch，属预期，Apple Silicon 路线不需要） |
-| `datasets` 5.2.0 | Python 模块 | 读 JSONL（可选；mlx-lm 也能直接读） | Apache-2.0 | **已安装**（`mlx-lm[train]` 的 extra） |
-| `peft` | Python 模块 | 非 MLX 路线的 LoRA/QLoRA 适配层 | Apache-2.0 | 未安装（Apple Silicon 路线不需要） |
-| `torch` | Python 模块 | 非 Apple 平台的训练后端 | BSD-3-Clause | 未安装（Apple Silicon 路线不需要；体积大） |
-| `llama.cpp`（`llama-finetune` / `llama-server`） | 二进制 | 非 Apple 平台的 QLoRA 训练与本地推理；B9.2 需要它能导出 logits | MIT | 未安装（Apple Silicon 路线不需要） |
+| `mlx-lm` | 0.32.2 | MIT | Apple Silicon 上的 QLoRA 训练与本地推理；`mlx_lm.lora` / `mlx_lm.server` | 2.9 MB |
+| `mlx` | 0.32.5 | MIT | 底层数组 / Metal 运行时（含 `mlx-metal 0.32.5`） | 255 MB |
+| `transformers` | 5.24.1 | Apache-2.0 | 读 tokenizer 与模型配置（两条路线都用） | 59 MB |
+| `datasets` | 5.2.0 | Apache-2.0 | mlx-lm 的可选数据读取依赖 | 5.1 MB |
 
-实际 venv 体积 **602 MB**（含 `mlx` 255 MB / `transformers` 59 MB / `mlx_lm` 2.9 MB / `datasets` 5.1 MB 等）；体积数字来自本机 `du -sh`，不是估计。`mlx-metal` 是 `mlx` 的自带后端，不需要单独批准。
+venv 总大小 **602 MB**（`du -sh` 实测）。**没装的**：`peft` / `torch`（非 Apple 平台路线，体积大）、`llama.cpp`（`llama-finetune` / `llama-server`，需自行编译或取官方 release）。它们不在手册 §1.3 的依赖白名单内，安装已经过用户批准；应用没有把任何一个写进 `package.json`。
 
-**安装源（诚实记录）**：本机到官方 PyPI 的下载被限速到约 10 KB/s（`pypi.org/simple/mlx/` 60 秒只传了 373 KB，官方 `files.pythonhosted.org` 同样约 8 KB/s），装完这套依赖会需要数小时；因此这次经你批准安装时使用了清华 TUNA 的 PyPI 镜像（`https://pypi.tuna.tsinghua.edu.cn/simple`，UV 安装，2026-11-28）。镜像只用来取与 PyPI 同名的包；`mlx-lm 0.32.2` 的 MIT 许可证与版本用**官方 pypi.org 的 JSON** 交叉核对过，安装后用 `import` 与实际版本号验证。没有从任何来源不明的站点下载，也没有让包执行构建脚本以外的动作。
+### 3.2 显存 / 内存 / 训练时间（估计，未在本机实测）
 
-许可证来自安装包的 METADATA 与官方 PyPI JSON（`License-Expression: MIT` / `License: Apache-2.0`）；未逐字复核每个依赖的 LICENSE 文件。
+以下数字是**估计**，来源是仓库内已安装的 mlx-lm 0.32.2 官方文档 `mlx_lm/LORA.md`（[官方仓库](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/LORA.md)）的「Memory Issues」一节与 QLoRA 的常见量级；本机**没有下载过模型、没有跑过训练**，所以没有实测值。
 
-**安装（已完成，2026-11-28 第二轮批准）**：本机用独立 venv，没有改动系统 Python，也没有把包写进 `package.json`：
+| 场景 | 建议内存/显存 | 说明 |
+|---|---|---|
+| 7B 模型 LoRA（fp16 权重） | ≥ 32 GB 统一内存 / ≥ 24 GB 显存 | mlx-lm 文档的示例：32 GB 的 M1 Max 用 `batch-size 1`、`num-layers 4` 能跑 Mistral-7B，约 250 token/s（wikisql 数据） |
+| 7B 模型 **QLoRA**（4-bit 量化权重） | ≥ 16 GB 统一内存 / ≥ 12–16 GB 显存 | `mlx_lm/convert.py -q` 先量化再训练；本仓库导出的配置开了 `grad_checkpoint`，默认 `num_layers 16`、`batch_size 2`、`max_seq_length 2048` |
+| 1B–3B 模型 QLoRA | 8–16 GB 统一内存 | 想先小规模试跑一条链路时用；本仓库的配置键一样，只换 `--model` |
+| 训练时间（估计） | 1200 组训练对 × 3 轮 ≈ 300k token：M 系列 32 GB 约 20–60 分钟；M5 Max 128 GB 会更快 | mlx-lm 文档给出的 250 token/s 是 batch 1 / 4 layers 的量级；真实时间受模型、层数、序列长度影响，**没有任何实测数字** |
 
-```bash
-/opt/homebrew/bin/python3.12 -m venv ~/.mirrai-adapter
-uv pip install --python ~/.mirrai-adapter/bin/python \
-  --index-url https://pypi.tuna.tsinghua.edu.cn/simple "mlx-lm[train]"
-```
+**本机硬件够**：Apple M5 Max / 128 GB 统一内存 / 磁盘剩 3.1 TB；缺的是「下载模型 + 真正训练」这一步的批准与真实数据。
 
-装完的验证（实际跑过）：
+### 3.3 安装源（诚实记录）
 
-```bash
-~/.mirrai-adapter/bin/python -c "import mlx, mlx_lm, transformers, datasets; ..."
-# mlx 0.32.5 / mlx_lm 0.32.2 / transformers 5.24.1 / datasets 5.2.0
-node node_modules/tsx/dist/cli.mjs scripts/adapter.ts status
-# Python 3.12.14（/Users/ch1rpy/.mirrai-adapter/bin/python3）
-# MLX 路线：可以
-# llama.cpp 路线：还不行（缺 peft、torch、llama-finetune）
-# 训练依赖批准：未批准
-```
-
-**训练还没有被批准**：用户第二轮只批准安装依赖，没有批准下载模型或训练。`MIRRAI_ADAPTER_TRAINING_APPROVED` 仍未设置，`pnpm adapter train` 会继续拒绝启动。等你想继续训练时，需要先明确批准「下载一个本机 instruct 模型 + 用夹具或你的真实数据跑一次训练」，再设置：
-
-```bash
-export MIRRAI_ADAPTER_TRAINING_APPROVED=yes
-```
-
-安装源与版本见上一节；`mlx-lm` 需要 Python ≥ 3.11，本机系统 Python 3.9.6 不能用，这也是为什么用 `~/.mirrai-adapter` 的独立 3.12 venv。
-
-**硬件**：QLoRA 训练一个 7B 级别的 instruct 模型，建议 ≥ 32 GB 统一内存（Apple Silicon）或 ≥ 16 GB 显存的 NVIDIA GPU。这台开发机是 Apple M5 Max / 128 GB / 磁盘剩 3.1 TB，硬件够；**它缺的是已批准的依赖和真实数据**——所以状态是资源阻塞，不是硬件不够。
+本机到官方 PyPI 的下载被限速到约 10 KB/s，所以 2026-11-28 经用户批准安装时使用了清华 TUNA 的 PyPI 镜像（`https://pypi.tuna.tsinghua.edu.cn/simple`，`uv pip install "mlx-lm[train]"`）。镜像只用来取与 PyPI 同名的包；`mlx-lm 0.32.2` 的 MIT 许可证与版本用**官方 pypi.org 的 JSON** 交叉核对过。没有从来源不明的站点下载，也没有让包执行额外的构建脚本。
 
 ## 四、怎么用
 
+### 4.1 现在的状态（只读检查）
+
 ```bash
-# 1. 看本机环境、某个分身有没有适配器
+# 本机训练环境、依赖是否装齐、是否已批准、某个分身有没有适配器、推理/浅融合开关
 pnpm adapter status --persona <id>
-
-# 2. 只读地切一份训练集，打印示例数/步数/token 估算/依赖清单/阻塞项
-pnpm adapter plan --persona <id> --user <id> --engine mlx --base-model <本机 instruct 模型>
-
-# 3. 导出训练命令要读的文件（train.jsonl / preferences.jsonl / plan.json）
-pnpm adapter export --persona <id> --user <id> --out /tmp/mirrai-adapter \
-  --engine mlx --base-model <本机 instruct 模型>
-
-# 4. 写一个训练命令文件（示例，按你的环境改），然后跑
-cat > /tmp/mirrai-adapter/command.json <<'JSON'
-{
-  "command": "python3",
-  "args": ["-m", "mlx_lm.lora",
-           "--model", "<本机 instruct 模型路径>",
-           "--train", "--data", "/tmp/mirrai-adapter",
-           "--adapter-path", "/tmp/mirrai-adapter/adapter",
-           "--iters", "300", "--batch-size", "2"],
-  "artifacts": ["adapters.safetensors"]
-}
-JSON
-MIRRAI_ADAPTER_TRAINING_APPROVED=yes \
-  pnpm adapter train --persona <id> --user <id> --out /tmp/mirrai-adapter \
-  --base-model <本机 instruct 模型> --command /tmp/mirrai-adapter/command.json
+pnpm adapter status --persona <id> --json
 ```
 
-成功的标志：`/tmp/mirrai-adapter/adapter.json`（在数据目录的 `adapters/<personaId>/` 下）写出，权重文件的 sha256 在清单里；`pnpm adapter status --persona <id>` 显示「已有适配器」。失败时**不会**留下清单——半份适配器不会被当成可用。
+`status --json` 的关键字段：`dependencies.mlxReady`、`approved`、`inference.switch`（`enabled`/`serverUrl`/`reason`）、`inference.fusion`、`inference.persona`（`available` 与 `serverCommand`）、`persona`（`state`/`baseModel`/`trainedAt`）。
 
-## 五、数据从哪来、到哪去
+### 4.2 真正训练一次（需要你批准并下载模型）
 
-- 只读你**自己导入**的记录（`collected_messages`）；留出句（`eval_cases` 里将来要考的句子）不进训练；A/B 选择与 rewrite 是你自己在这个应用里做过的选择。
-- 训练集写到 `--out` 指定的本机目录；`plan.json` 只含数字与依赖名，不含记录原文。
-- 训练命令在这台机器上跑；**没有新增出站请求**，没有把记录发给任何服务。本轮安装依赖时只访问了 PyPI 镜像（见第三节），**没有下载模型权重**；将来下载模型是 `mlx-lm` 的行为，需要你单独批准。
-- 适配器权重放在数据目录 `adapters/<personaId>/`，不进仓库、不进数据库；删账号时权重目录不在数据库清理范围内（个人数据目录由你自己管理），这一点写在文档而不是承诺自动清理。
+训练仍然被显式的批准变量挡住，默认不会跑：
+
+```bash
+export MIRRAI_ADAPTER_TRAINING_APPROVED=yes        # 只有读到这个字面值才会启动
+export MIRRAI_DATA_ROOT=~/mirrai-data              # 适配器权重会放在 <数据目录>/adapters/<id>/
+
+# 1. 看计划：TA 的文本行、示例数、步数、token 估算、依赖清单与阻塞项
+pnpm adapter plan --persona <id> --user <id> --engine mlx --base-model <本机 instruct 模型路径>
+
+# 2. 导出训练集、mlx-lm 配置、训练命令
+pnpm adapter export --persona <id> --user <id> --out ~/mirrai-adapter-out \
+  --engine mlx --base-model <本机 instruct 模型路径>
+
+# 3. 跑训练（默认读 export 写出的 train-command.json；训练完把权重与 adapter.json 放进数据目录）
+pnpm adapter train --persona <id> --user <id> --out ~/mirrai-adapter-out \
+  --base-model <本机 instruct 模型路径>
+```
+
+- 模型从哪来：`mlx-lm` 的 `--model` 接受 Hugging Face 仓库名或本地路径；**下载模型是它的行为，需要你单独批准**。本仓库不替你下载、也不提交权重。
+- `export` 的 `train.jsonl` 是 chat 格式（`{"messages":[{role,content},…]}`，最后一条 assistant 是 TA 的连发），`mlx_lm/tuner/datasets.py` 直接读；`mlx_lora_config.yaml` 的 16 个键已用**安装好的 mlx-lm 0.32.2 的 argparse 与 `CONFIG_DEFAULTS`** 核对过（`unknown: []`）。
+- 训练没跑完/没产出权重时**不会写 `adapter.json`**，半份适配器不会被当成可用。
+
+### 4.3 打开本地推理（需要先有适配器）
+
+```bash
+# 1. 按 status --persona <id> --json 输出的 serverCommand 启动本地服务，例如：
+python -m mlx_lm.server --model <本机 instruct 模型路径> \
+  --adapter-path <数据目录>/adapters/<id> --host 127.0.0.1 --port 8080
+
+# 2. 打开开关（默认关；只有字面 on 有效）
+export MIRRAI_ADAPTER_INFERENCE=on
+export MIRRAI_ADAPTER_SERVER_URL=http://127.0.0.1:8080/v1   # 可省，这是默认值
+export MIRRAI_ADAPTER_FUSION=on                              # 可选：浅融合重排
+```
+
+- 打开后，**这个分身**的回复先走本地服务（请求里带 `model: "default_model"` 与 `adapters: "<适配器目录>"`）；本地没起、超时、报错、权重校验失败 → **回退到设置里配的模型**，回复不会因此丢掉；日志一行（不含对话内容）。
+- 服务地址**只接受本机**（127.0.0.1 / ::1 / localhost）；填局域网或外网地址会被拒绝并按「未启用」处理，不会把对话发出去。
+- 浅融合：本地模型每次回复要跑 3 条候选再挑，所以会比不融合慢、本地算力花 3 倍；没有足够记录建 n-gram 模型时自动只跑 1 条。
+
+### 4.4 一键只看「该不该训练」
+
+```bash
+pnpm eval -- --unlock-check --persona <id> --user <id>
+```
+
+只读、不调模型，打印四个解锁条件（便宜层与重排是否都开、非本人盲测命中率、理由里「用词」占比、TA 的文本行数）与 `unlocked: true/false`，另附判别器 AUC 作参考。**它不会因为 true 就开始训练**。
+
+## 五、测试与机器验收
+
+### 5.1 单元/结构测试（HEAD 实测 141 通过 + 2 个带库跳过）
+
+| 文件 | 通过数 | 覆盖 |
+|---|---|---|
+| `server/adapter/dataset.test.ts` | 12 | 切分规则、留出句排除、偏好对 |
+| `server/adapter/fusion.test.ts` | 13 | 逐 token bias 数学、clamp、关闭不动 logits、后端能力表 |
+| `server/adapter/fusion-rerank.test.ts` | 13 | 长度归一、标准化、混合权重、重排选择、关闭保持原序 |
+| `server/adapter/fusion-provider.test.ts` | 10 | 采 3 条、无模型只采 1 条、部分失败跳过、全部失败抛出（交给回退）、用量求和 |
+| `server/adapter/inference.test.ts` | 12 | 开关默认关、只认 `on`、只接受本机地址、清单校验、坏权重=没有适配器、启动命令 |
+| `server/adapter/local-provider.test.ts` | 6 | `adapters` 字段与 `default_model`、私有字段合并、能力声明、用量透传 |
+| `server/adapter/routing.test.ts` | 9 | 默认关时**不读清单不建 provider**、远程地址拒绝、本地失败回退、浅融合开关叠加、聊天路径接线 |
+| `server/llm/fallback-provider.test.ts` | 8 | 主用成功/失败/双失败、流式「发出前才回退」、用量归属、转录 |
+| `server/adapter/training-config.test.ts` | 10 | 配置键、步数上限、无记录原文、YAML 引号、命令生成、llama.cpp 路线 |
+| `server/adapter/train.test.ts` | 10 | 每个拒绝路径、失败不留清单、成功写清单、权重路径穿越防护 |
+| `server/adapter/manifest.test.ts` | 8 | 清单往返、坏清单、权重被改、路径穿越 |
+| `server/adapter/dependencies.test.ts` | 9 | 依赖表、只读探测、解释器优先级 |
+| `server/adapter/plan.test.ts` | 7 | 五类 blocker、估算与步数上限 |
+| `server/adapter/export.test.ts` | 5 | JSONL 形状与确定性、plan.json 不含原文 |
+| `server/adapter/cli.test.ts` | 7 | 参数解析与拒绝 |
+| `scripts/adapter.test.ts` | 2（+本次新增 CLI 冒烟） | 命令存在、文档口径、`status --json` 真跑 |
+| `server/adapter/data-db.test.ts` | 2（带库，未设 `DATABASE_URL` 时跳过，已在 `skip-audit` 登记） | 真实查询、留出句与偏好对 |
+
+结构测试还守着两条：`server/eval/unlock-check.test.ts` 断言 `server/adapter/` 里没有训练运行时 import、没有 `pip/npm install`、适配器代码里没有 `fetch(`；`server/egress.test.ts` 守着新增的本机出站条目与 `docs/egress.md` 逐单元格一致。
+
+### 5.2 桩模型端到端验收（临时库，亲手跑）
+
+2026-11-28 用临时库 `mirrai_v6_b9`（用完已 `dropdb`，`mirrai_live` 未连接）造了 1 个用户、1 个分身、2400 条记录（1200 条 TA 文本行），把整条链路从上到下跑了一遍：
+
+1. `adapter plan` → 1200 组训练对、400 步、约 99600 token、MLX 路线 ready、无 blocker；
+2. `adapter export --base-model /tmp/fake-instruct-model` → `train.jsonl`（1200 组，sha256 `5371fe1e…`）、`mlx_lora_config.yaml`（16 个键，安装的 mlx-lm 0.32.2 解析 `unknown: []`）、`train-command.json`、文件权限 0600；
+3. `adapter train` 用**桩训练命令**（`python3 -c "open('adapters.safetensors','wb').write(...)"`，20 字节）走生产 runner：写出 `adapters/1/adapter.json`，`datasetSha256` 与导出文件一致，权重 sha256 `acf275f5…`；
+4. `adapter status --persona 1 --json`（推理开关 on）→ `inference.persona.available: true`，`serverCommand = python -m mlx_lm.server --model … --adapter-path /tmp/b9-data/adapters/1 --host 127.0.0.1 --port 8080`；
+5. 在 `127.0.0.1:18123` 起一个**桩本地推理服务**（固定回 3 条候选），用真实路由代码跑四种情形：
+   - 开关关 → 原 provider 回答（云端桩），本地 0 次请求；
+   - 开关开 + 浅融合开 → 本地服务收到 **3** 次请求，请求体是 `{"model":"default_model", …, "adapters":"/tmp/b9-data/adapters/1"}`，返回 `在的呀，这是第42句`（= 用真实 `getRerankModel` 从 fixture 记录上量的 n-gram 模型算出的重排第一名），用量累加 30/15；
+   - 分身没有适配器 → 原 provider；
+   - 本地服务不可达 → 一行日志后回退原 provider，回答照常；
+6. `pnpm eval -- --unlock-check --persona 1 --user 1` → 退出码 0，四条件与 `unlocked: false`。
+
+**这些证据证明管线通了，不证明效果**：那 20 字节不是权重、桩服务不生成文字、`fake-instruct-model` 不存在，真实训练与真实推理一次都没跑过。
 
 ## 六、还没有验的（要你或后续会话来验）
 
-- **没有训练过任何东西**：依赖已经装好（MLX 路线可探测），但没有下载任何模型、没有权重、没有训练耗时/内存/损失/效果数字；训练与模型下载仍需要你的明确批准。
-- **没有在真实数据上量过「更像」**：训练前用 `pnpm eval -- --persona <id> --user <id> --save` 存一次基线，训练后用同一套题 `--compare` / `--gate`；盲测命中率和判别器 AUC 要看真实的人。
-- **B9.2 没有接进任何推理路径**：mlx 包已装（mlx-lm 0.32.2 等），但还没有把 logits 接进任何推理路径；`llama.cpp` 没有安装。`server/adapter/fusion.ts` 只有经过测试的纯函数接口，等后端接线后再量。
-- **没有界面**：没有「训练」按钮，也没有适配器状态页；CLI 是这一阶段的入口。
-- **没有删权重的入口**：`adapters/<personaId>/` 由你自己删；以后可以加 `pnpm adapter remove`。
-- **真实数据是资源阻塞的另一半**：开发会话不碰 `mirrai_live`；你需要在你的机器上用一个真实分身跑（数据条件见 `pnpm adapter plan`，v5 要求 TA 的文本行约 ≥ 1000 行）。
-
-验的顺序：`pnpm adapter status`（依赖）→ `pnpm adapter plan`（数据/计划）→ `pnpm adapter export`（切分正确、留出句没进训练）→ 安装依赖并批准 → `pnpm adapter train`（训练完成、清单与哈希）→ 在真实分身上 `pnpm eval --compare` / 盲测。每一步把结果写回进度文件的未验证清单；在那之前 B9.1/B9.2 保持 ⬜。
+- **没有真正训练过**：依赖已装好、配置与命令生成已验证，但没有下载任何模型、没有权重、没有训练耗时/峰值内存/损失曲线数字。真数字要用你的模型与真实分身跑出来。
+- **没有在真实数据上量「更像」**：训练前 `pnpm eval -- --persona <id> --user <id> --save` 存基线，训练后同一套题 `--compare` / `--gate`，再请认识 TA 的人盲测；这些数字现在一个都没有。
+- **本地推理没有对着真模型跑过**：本机没有 mlx 模型，`mlx_lm.server` + 真实适配器的一次真实生成没有发生；桩验收只证明请求形状与回退。
+- **浅融合的真实效果没量**：重排版本比逐 token 版本多花 2 次本地采样；它把回复往 TA 的用字上拉多少，要真实模型 + 真实基线对比才量得出。逐 token 版本要等能导出 logits 的后端。
+- **没有界面**：没有训练按钮、适配器状态页或删除入口；`adapters/<personaId>/` 目前请自己删除。
+- **真实数据是另一半阻塞**：开发会话不碰 `mirrai_live`；数据条件见 `pnpm adapter plan`（TA 的文本行 ≥ 1000；也能看出能不能切出训练对）。硬件本机够，缺的是「下载模型 + 训练」的批准。
