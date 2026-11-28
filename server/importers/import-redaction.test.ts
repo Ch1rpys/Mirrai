@@ -69,7 +69,15 @@ import { registerMedia } from "./media";
 import { startImport } from "./index";
 import { registerStickers } from "./stickers";
 
-const FILE_ID = 11;
+/**
+ * The fixture ids also name the real unpack directory under `uploads/`.
+ *
+ * `routers-v6/import.test.ts` unpacks zips with the same user and persona,
+ * and vitest runs test files in parallel: sharing `fileId` 11 made the two
+ * files delete each other's unpack directory (seen as a failed import or an
+ * `ENOTEMPTY` rmdir). A different file id keeps the two runs independent.
+ */
+const FILE_ID = 23;
 const PERSONA_ID = 5;
 const USER_ID = 1;
 
