@@ -27,7 +27,15 @@ vi.mock("@/lib/trpc", () => ({
       subscribe: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
       unsubscribe: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
       setPreview: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
-      test: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      test: {
+        useMutation: (options?: any) => ({
+          mutate: (input?: unknown) => {
+            state.calls.push({ kind: "test", input });
+            options?.onSuccess?.({ ok: true });
+          },
+          isPending: false,
+        }),
+      },
       nativeStatus: { useQuery: () => ({ data: state.nativeStatus, isError: false }) },
       listNativeDevices: {
         useQuery: () => ({
@@ -89,6 +97,9 @@ describe("push settings", () => {
     render(<PushSettings />);
     expect(screen.getByText(t("settings.data.pushUnsupported"))).toBeInTheDocument();
     expect(screen.queryByRole("switch")).toBeNull();
+    // With nothing to reach (no browser subscription, no phone), there is
+    // no test button either.
+    expect(screen.queryByRole("button", { name: t("settings.data.pushTest") })).toBeNull();
     expect(requestPermission).not.toHaveBeenCalled();
   });
 
@@ -147,6 +158,29 @@ describe("push settings", () => {
       kind: "preview",
       input: { id: 9, showPreview: true },
     });
+  });
+
+  it("offers the test notification when only a phone can receive it", async () => {
+    state.nativeDevices = [
+      {
+        id: 7,
+        platform: "android",
+        tokenHint: "abc…xyz",
+        locale: "zh",
+        showPreview: false,
+        createdAt: new Date("2026-11-28T00:00:00Z"),
+        lastSuccessAt: null,
+        failCount: 0,
+      },
+    ];
+    const user = userEvent.setup();
+    render(<PushSettings />);
+    // This is a WebView/browser without browser push, so the registered
+    // phone is the only recipient; the button has to stay reachable.
+    const button = screen.getByRole("button", { name: t("settings.data.pushTest") });
+    await user.click(button);
+    expect(state.calls).toContainEqual({ kind: "test", input: undefined });
+    expect(screen.getByText(t("settings.data.pushSent"))).toBeInTheDocument();
   });
 
   it("says both services are configured when they are", () => {

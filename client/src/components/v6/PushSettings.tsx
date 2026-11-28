@@ -184,20 +184,6 @@ export default function PushSettings() {
               />
             </div>
           ) : null}
-          {on ? (
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={testPush.isPending}
-                onClick={() => testPush.mutate()}
-              >
-                {t("settings.data.pushTest")}
-              </Button>
-              {sent ? <p className="text-xs text-muted-foreground">{t("settings.data.pushSent")}</p> : null}
-            </div>
-          ) : null}
         </div>
       ) : null}
       {ios ? (
@@ -267,6 +253,27 @@ export default function PushSettings() {
           {t("settings.data.pushNativeShellDoc")}
         </p>
       </div>
+      {on || devices.length > 0 ? (
+        <div className="flex items-center gap-3 mt-4">
+          {/*
+            One test button for both delivery paths: the same event goes to
+            the browser subscriptions and to the phones. A phone shell is a
+            WebView with no browser push, so this button is the only way to
+            check APNs/FCM from inside the shell or from a desktop browser
+            that never subscribed itself.
+          */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={testPush.isPending}
+            onClick={() => testPush.mutate()}
+          >
+            {t("settings.data.pushTest")}
+          </Button>
+          {sent ? <p className="text-xs text-muted-foreground">{t("settings.data.pushSent")}</p> : null}
+        </div>
+      ) : null}
     </section>
   );
 }
