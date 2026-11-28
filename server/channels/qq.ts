@@ -961,6 +961,17 @@ class QQAdapter implements ChannelAdapter {
       ready: false,
       done: Promise.resolve(),
     };
+
+    /**
+     * Only the connection that is still the one running may write state.
+     *
+     * A stopped or replaced connection can deliver its close event after
+     * the next start has already begun (WebSocket close events are
+     * asynchronous), and its "reconnecting" write would then overwrite the
+     * new state — or a "stopped" status the user just asked for.
+     */
+    const isCurrent = () => running.get(userId) === entry;
+
     entry.done = runQQGateway({
       userId,
       credentials,
@@ -975,12 +986,14 @@ class QQAdapter implements ChannelAdapter {
           commandPrefix: credentials.commandPrefix,
         }),
       onReady: () => {
+        if (!isCurrent()) return;
         entry.ready = true;
         void db
           .upsertChannelState(userId, CHANNEL_ID, { status: "connected", lastError: null })
           .catch(() => undefined);
       },
       onDisconnected: ({ code, fatal }) => {
+        if (!isCurrent()) return;
         entry.ready = false;
         if (fatal) {
           void db
@@ -996,6 +1009,7 @@ class QQAdapter implements ChannelAdapter {
         }
       },
       onError: (error) => {
+        if (!isCurrent()) return;
         void db
           .upsertChannelState(userId, CHANNEL_ID, { lastError: messageFailureCode(error) })
           .catch(() => undefined);

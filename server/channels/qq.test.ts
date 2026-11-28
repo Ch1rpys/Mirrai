@@ -978,6 +978,13 @@ describe("the adapter", () => {
     await until(() => socket.closed !== null, "the closed socket");
     expect(socket.closed).toBe(1000);
     expect(stateStatus).toBe("stopped");
+
+    // A close event that arrives after the stop must not reopen the state:
+    // WebSocket close events are asynchronous, so the old connection can
+    // outlive the stop by a tick.
+    socket.emit("close", { code: 1006 });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(stateStatus).toBe("stopped");
   });
 
   it("restores only a channel that was running", async () => {
