@@ -6,7 +6,7 @@
 >
 > **盘点时间**：2026-11-27 · 盘点对象 `/Users/ch1rpy/Desktop/Mirrai`（分支 `exec/v6`，没有推送、没有合并）
 >
-> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」与阶段 2「C9.1 QQ」后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
+> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」、阶段 2「C9.1 QQ」与阶段 3「C8.8 手机原生外壳与推送」后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
 >
 > **它和前几份的关系**
 >
@@ -301,7 +301,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 | C8.3 | 完整备份与还原 | ✅ | `server/_core/backup-format.ts`、`server/_core/backup-tables.ts`、`server/routers-v6/backup.ts`；阶段 1 加 `client/src/pages/Setup.tsx`、`server/bootstrap/setup-route.ts` | 提交 4efb10e、f69d4b5（原实现）；阶段 1 `f491325e`：空实例首次启动先问「新建还是还原」（默认 `MIRRAI_BOOTSTRAP_ADMIN=ask`，保留 `auto`/`manual` 与命令行），`bootstrap.test.ts` 14、`setup-route.test.ts` 9、`Setup.test.tsx` 8 通过；迁移 `0080_user_backup_settings` 四步与升级路径通过（本阶段无新迁移） |
 | C8.4 | 应用锁 | ✅ | `shared/lock.ts`、`server/_core/uploads.ts`、`server/chat/call.ts` | 提交 1f92bf1、0fd9813、723aa68；`shared/lock.test.ts` 6 通过、`server/lock.test.ts` 22 通过；迁移 `0081_app_lock` 四步与升级路径通过 |
 | C8.5 | 静态加密 | ✅ | `server/_core/encrypted-values.ts`、`server/encryption/lock.ts`、`server/routers-v6/encryption.ts`、`server/routers-v6/share.ts` | 提交 d8dd7bf、0eb8b5e、7b65893（原实现）；阶段 1 `e6273cf3`：加密账号禁止新建/接受家庭分享、旧分享只读兼容（偏差 643/644），`lock.test.ts` 13、`share.test.ts` 10、带库 `db-sharing.test.ts` 5 通过；迁移 `0082_user_encryption` 四步与升级路径通过（本阶段无新迁移） |
-| C8.8 | 原生外壳 | 🟡 | `client/src/pages/ShareInbox.tsx`、`client/src/pages/ChatLast.tsx` | 提交 d9caab6、7d72d6e、13c50e7；`client/src/lib/sw-privacy.test.ts` 14 通过、`server/pwa-copy.test.ts` 6 通过 |
+| C8.8 | 原生外壳 | 🟡 | `client/src/pages/ShareInbox.tsx`、`client/src/pages/ChatLast.tsx`、`mobile/`、`server/_core/native-push.ts` | 提交 d9caab6、7d72d6e、13c50e7（PWA/macOS/Windows）；`30da3ec5`/`6252b45f`/`a93bac81`/`e3519a6e`（手机薄壳 + APNs/FCM + 设置页 + 文档）；`sw-privacy.test.ts` 14、`pwa-copy.test.ts` 6、`native-push.test.ts` 21、`mobile-shell.test.ts` 6 通过；迁移 `0088_native_push_devices` 四步与 45 次回滚/装回通过。**真实外壳构建/签名/真机推送未验，🟡 不变** |
 | C8.9 | 成本面板 | 🟡 | `server/llm/usage.ts`、`server/llm/budget.ts`、`server/chat/generate.ts` | 提交 1920587、30561c4、5846be3；`server/db-llm-usage.test.ts` 4 通过、`server/llm/usage.test.ts` 12 通过；迁移 `0075_llm_usage` 四步与升级路径通过 |
 | C8.10 | 对话管理 | ✅ | `server/routers-v6/mark.ts`、`server/chat/quoted-records.ts`、`server/chat/generate.ts` | 提交 774be7a、a073df8；`server/routers-v6/mark.test.ts` 10 通过、`server/chat/quoted-records.test.ts` 7 通过；迁移 `0077_message_marks` 四步与升级路径通过 |
 | C8.11 | 撤销与回收站 | ✅ | `client/src/components/v6/UndoToast.tsx`、`client/src/components/v6/RecycleBin.tsx`、`client/src/components/v6/MemoryReview.tsx` | 提交 b38d7c6、97a22d6、2aa5045；`server/db-soft-delete.test.ts` 17 通过、`UndoToast.test.tsx` 4 通过；迁移 `0078_soft_delete` 四步与升级路径通过 |
@@ -365,7 +365,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 - 每行的「验收依据」只写提交号（最多 3 个）、最关键的测试文件与通过数、以及数据库迁移四步这类一句话。完整的证据、闸门数字与批次记录在 [`exec-v6-progress.md`](exec-v6-progress.md) 的进度表；两边冲突时以进度表为准。
 - 「落点」取自每条建议的「做法」和进度表证据里出现的模块，只列 1–3 个最关键的，不是完整改动清单；测试文件放在「验收依据」里，不占落点。
 - 🟡 的 87 条逐条缺什么、该跑哪条命令、谁来跑，在进度文件的「未验证清单」；本机为什么最高只能到 🟡，见上一节。
-- 还没定的 **4 条（下面 2 组 + 偏差 610/615/626/627 + 偏差 642 地址规则）**在进度文件的「待用户决定」：C8.8 手机原生壳与系统推送、B9.1/B9.2 是否另开阶段做本地适配器、偏差 610/615/626/627 四条「记录但未修」的口径/边界问题、偏差 642 的地址命名建筑取舍。A7、C8.3、C8.5、C9.7、C9.8 两条、C9.1（QQ 做、企业微信不做）已在 2026-11-28 由用户拍板，记录在进度文件的「用户决定（2026-11-28）」。
+- 还没定的 **3 条（下面 1 组 + 偏差 610/615/626/627 + 偏差 642 地址规则）**在进度文件的「待用户决定」：B9.1/B9.2 是否另开阶段做本地适配器（要白名单外依赖与 GPU）、偏差 610/615/626/627 四条「记录但未修」的口径/边界问题、偏差 642 的地址命名建筑取舍。A7、C8.3、C8.5、C9.7、C9.8 两条、C9.1（QQ 做、企业微信不做）与 C8.8（手机原生外壳与系统推送：做，代码+文档+测试已交、真实构建/签名/真机未验）已在 2026-11-28 由用户拍板，记录在进度文件的「用户决定（2026-11-28）」。
 - 实现与手册不一致的地方在进度文件的「偏差表」（646 条：636 条历史 + 2026-11-28 新增 637–646）；影响大的几条按 P18.5 的摘要再列一次。
 - WP18 的 P18.4（独立抽查）已在 2026-11-27 完成：不带实施上下文，按工作包各抽 3 条（SHA-256 种子）重新跑验收，并必查 A1、A2、A8、B1.1、B2.1、B2.2、B5.1、B5.2、C7.2、C8.3、C8.5、C8.11、C10.1、C10.3；去重后 66 条全部通过，没有条目降级，详细名单与逐条证据在进度文件的批次日志。P18.5 照 [`v1.3.0.md`](releases/v1.3.0.md) 的写法写了发布说明草稿，没改版本号、没打标签。
 - 盲测记录按 [`baseline.md`](eval/baseline.md) 的约定；本阶段还没有真人被试做过盲测，「真人盲测命中率」这一项仍是未验证。
