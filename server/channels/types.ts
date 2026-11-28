@@ -16,8 +16,9 @@ export type { ChannelId };
  *
  * The loader prefixes the plugin's own id with `plugin:<name>:`, and the
  * registry is keyed by the full string. The closed `ChannelId` stays what
- * a message can be stored as — a plugin's conversations are its own
- * business until a message column learns its name.
+ * a message is stored as: a plugin reuses one of the built-in names and
+ * records its own registered id in `messages.metadata.pluginId` (C9.7).
+ * There is no `channel` enum value for a plugin, and no migration.
  */
 export type PluginChannelId = `plugin:${string}`;
 

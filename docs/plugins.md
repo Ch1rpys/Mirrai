@@ -69,11 +69,18 @@ export default {
 `status`、`send`、`setDefaultPersona`；`labelForLocale`、`stopAll`、`restore`
 可选）。注册时 id 同样加前缀 `plugin:<插件名>:`。
 
-通道插件自己负责和平台的协议。它的入站消息要落到对话里时，可以调用
-`server/channels/bridge.ts` 的 `handleChannelChat`——但请注意：消息表能存的
-通道名是固定的那几个，插件通道目前没有自己的 `channel` 枚举值，所以
-`handleChannelChat` 要传一个已有的通道名，库里会记成那个名字。等你确实要长期
-用一个插件通道时，这里需要单独加一个枚举值。
+通道插件自己负责和平台的协议。它的入站消息要落到对话里时，调用
+`server/channels/bridge.ts` 的 `handleChannelChat`，并在参数里带上 `pluginId`
+（注册后的完整 id，也就是 `plugin:<插件名>:<通道 id>`）。
+
+消息表能存的通道名是固定的那几个（`web`、`wechat`、`feishu`、`telegram`、
+`discord`、`matrix`），插件消息复用其中一个已有通道名落库。所以
+`messages.channel` 只说明「走的哪条通道」；是哪个插件送来的，看这条消息的
+`messages.metadata.pluginId`（这一轮里用户那条消息和分身回的几条都会带上）。
+**不加新的 `channel` 枚举值，也不需要迁移。**
+
+`pluginId` 是一条约定，不是服务端能验证的凭据：插件在应用进程里跑，本来就有
+写数据库的权限（见下面的「安全」）。
 
 ## 安全
 

@@ -34,6 +34,16 @@ export interface ChannelChatParams {
   /** Which channel the message arrived on. */
   channel: ChannelId;
   /**
+   * The channel plugin that delivered this message, when one did (C9.7).
+   *
+   * A plugin channel has no `messages.channel` value of its own — it
+   * reuses one of the built-in names — so the provenance goes into the
+   * message metadata as `pluginId` (the registered id,
+   * `plugin:<plugin name>:<channel id>`). This is a convention the plugin
+   * sets; the app cannot verify a plugin's claim without a cycle.
+   */
+  pluginId?: `plugin:${string}`;
+  /**
    * The user's interface language.
    *
    * The channels have no language switch of their own, so this comes from
@@ -78,6 +88,7 @@ export async function handleChannelChat(params: ChannelChatParams): Promise<Chan
       message: messageText,
       providerName: (persona as any).llmProvider || undefined,
       channel: params.channel,
+      ...(params.pluginId ? { pluginId: params.pluginId } : {}),
       conversationKey: params.conversationKey,
       mode: "once",
       locale: params.locale ?? "zh",

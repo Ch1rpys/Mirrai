@@ -327,6 +327,41 @@ describe("runConversation", () => {
     expect(done).toBeDefined();
   });
 
+  it("records the channel plugin that delivered the turn in metadata (C9.7)", async () => {
+    for await (const _event of runConversation({
+      persona: persona(),
+      userId: 1,
+      message: "在吗",
+      mode: "once",
+      channel: "wechat",
+      pluginId: "plugin:demo:main",
+    })) {
+      // Drain the stream; the metadata is written as it runs.
+    }
+
+    const [userCall, assistantCall] = createMessage.mock.calls;
+    expect(userCall[0].channel).toBe("wechat");
+    expect(userCall[0].metadata).toEqual({ pluginId: "plugin:demo:main" });
+    expect(assistantCall[0].channel).toBe("wechat");
+    expect(assistantCall[0].metadata.pluginId).toBe("plugin:demo:main");
+  });
+
+  it("adds no plugin id to a built-in or web turn (C9.7)", async () => {
+    for await (const _event of runConversation({
+      persona: persona(),
+      userId: 1,
+      message: "在吗",
+      mode: "once",
+    })) {
+      // Drain.
+    }
+
+    const [userCall, assistantCall] = createMessage.mock.calls;
+    // Absent, not an `undefined`-valued key: ordinary rows stay as they were.
+    expect(userCall[0]).not.toHaveProperty("metadata.pluginId");
+    expect(assistantCall[0].metadata ?? {}).not.toHaveProperty("pluginId");
+  });
+
   it("reads no whole history on a turn once every row is indexed (C8.7)", async () => {
     const at = new Date("2022-03-01T12:00:00.000Z");
     countRecords.mockImplementation(async (_personaId: number, _userId: number, options: { tokensMissing?: boolean } = {}) =>

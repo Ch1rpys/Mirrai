@@ -201,6 +201,37 @@ describe("the bridge", () => {
     expect(reply?.parts.join("")).toContain(support);
   });
 
+  it("forwards the channel plugin's id to the conversation (C9.7)", async () => {
+    runConversation.mockImplementation(async function* () {
+      yield { type: "delta", text: "在的" };
+      yield { type: "done", messageId: 1, graduationSuggested: false };
+    });
+
+    await handleChannelChat({
+      userId: 1,
+      conversationKey: "oc_1",
+      personaId: 5,
+      messageText: "在吗",
+      channel: "wechat",
+      pluginId: "plugin:demo:main",
+    });
+    expect(runConversation).toHaveBeenCalledWith(expect.objectContaining({
+      channel: "wechat",
+      pluginId: "plugin:demo:main",
+    }));
+
+    // A built-in channel's call carries no plugin id at all.
+    runConversation.mockClear();
+    await handleChannelChat({
+      userId: 1,
+      conversationKey: "oc_1",
+      personaId: 5,
+      messageText: "在吗",
+      channel: "feishu",
+    });
+    expect(runConversation.mock.calls[0]![0]).not.toHaveProperty("pluginId");
+  });
+
   it("returns nothing for a deferred turn (B5.8)", async () => {
     // The reply will come later as the job's own message; the channel
     // must not send half of it now.

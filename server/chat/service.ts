@@ -379,6 +379,14 @@ export interface ConversationOptions {
    * stickers — a client is waiting for one answer.
    */
   channel?: "web" | "wechat" | "feishu" | "api" | "telegram" | "discord" | "matrix";
+  /**
+   * The channel plugin that delivered this turn, when one did (C9.7).
+   *
+   * Plugin channels reuse a built-in channel name for `channel`; the
+   * provenance is written into each message's `metadata.pluginId` so the
+   * transcript says which plugin it came from without a new enum value.
+   */
+  pluginId?: `plugin:${string}`;
   /** The conversation identifier on that channel. Empty on the web. */
   conversationKey?: string;
   /**
@@ -1151,6 +1159,8 @@ export async function commitPendingChoice(params: {
   providerName?: string;
   now?: Date;
   channel?: "web" | "wechat" | "feishu" | "api" | "telegram" | "discord" | "matrix";
+  /** The channel plugin behind this turn, if any (C9.7). */
+  pluginId?: `plugin:${string}`;
 }): Promise<{ messageId: number; emotionalState: string }> {
   const locale = params.locale ?? "zh";
   const now = params.now ?? new Date();
@@ -1193,6 +1203,7 @@ export async function commitPendingChoice(params: {
     metadata: {
       sampledAct: pending.sampledAct,
       periodId: pending.periodId,
+      ...(params.pluginId ? { pluginId: params.pluginId } : {}),
     },
   });
 
@@ -1376,6 +1387,7 @@ async function* admitUserMessage(
         now,
         providerName: options.providerName,
         channel: options.channel ?? "web",
+        pluginId: options.pluginId,
       });
     } catch (e) {
       if (!(e instanceof ChoiceMissingError)) throw e;
@@ -1423,8 +1435,15 @@ async function* admitUserMessage(
       mediaUrl: options.media?.url ?? null,
       replyToId,
       ...(options.fromScheduledMessage ? { origin: "scheduled" } : {}),
-      ...(options.quotedRecordIds?.length
-        ? { metadata: { quotedRecordIds: options.quotedRecordIds } }
+      ...(options.quotedRecordIds?.length || options.pluginId
+        ? {
+            metadata: {
+              ...(options.quotedRecordIds?.length
+                ? { quotedRecordIds: options.quotedRecordIds }
+                : {}),
+              ...(options.pluginId ? { pluginId: options.pluginId } : {}),
+            },
+          }
         : {}),
     });
   }
@@ -1447,6 +1466,7 @@ async function* admitUserMessage(
       content: replyText,
       emotionalState: persona.emotionalState,
       channel: options.channel ?? "web",
+      ...(options.pluginId ? { metadata: { pluginId: options.pluginId } } : {}),
     });
     await db.createSafetyEvent({
       userId,
@@ -1848,6 +1868,7 @@ async function* runConversationTurn(
         sampledAct: "silence",
         periodId: options.periodId ?? null,
         ...(plan.actVia ? { actVia: plan.actVia } : {}),
+        ...(options.pluginId ? { pluginId: options.pluginId } : {}),
       },
     });
     yield { type: "silence", notice };
@@ -2105,6 +2126,7 @@ async function* runConversationTurn(
           content: replyText,
           emotionalState: persona.emotionalState,
           channel: options.channel ?? "web",
+          ...(options.pluginId ? { metadata: { pluginId: options.pluginId } } : {}),
         });
         yield {
           type: "done",
@@ -2166,6 +2188,7 @@ async function* runConversationTurn(
           content: replyText,
           emotionalState: persona.emotionalState,
           channel: options.channel ?? "web",
+          ...(options.pluginId ? { metadata: { pluginId: options.pluginId } } : {}),
         });
         yield {
           type: "done",
@@ -2492,6 +2515,9 @@ async function* runConversationTurn(
       ? { deferred: { jobId: options.fromReplyJob.jobId, reason: options.fromReplyJob.reason } }
       : {}),
     ...(options.fromScheduledMessage ? { scheduled: true } : {}),
+    // Which channel plugin delivered the turn (C9.7). Absent for the
+    // built-in channels and the web.
+    ...(options.pluginId ? { pluginId: options.pluginId } : {}),
   };
   const userAct: UserAct = plan.userAct ?? labelUserActByRule(message) ?? "other";
   const recallText = quirks && rerank && shouldRecall(quirks, seededRandom(`${turnInput.seed}:recall`))
@@ -2515,7 +2541,7 @@ async function* runConversationTurn(
       content: "[pat]",
       emotionalState: newEmotionalState,
       channel: options.channel ?? "web",
-      metadata: { kind: "pat" },
+      metadata: { kind: "pat", ...(options.pluginId ? { pluginId: options.pluginId } : {}) },
     });
     yield { type: "pat" };
   }
@@ -2527,7 +2553,7 @@ async function* runConversationTurn(
       content: "[recall]",
       emotionalState: newEmotionalState,
       channel: options.channel ?? "web",
-      metadata: { kind: "recall" },
+      metadata: { kind: "recall", ...(options.pluginId ? { pluginId: options.pluginId } : {}) },
     });
     yield {
       type: "recall",
@@ -2682,7 +2708,7 @@ async function* runConversationTurn(
         emotionalState: newEmotionalState,
         channel: "web",
         mediaUrl: photo.url,
-        metadata: { kind: "photo", mediaId: photo.mediaId, photoAt, via: "tool", memoryId: photo.memoryId },
+        metadata: { kind: "photo", mediaId: photo.mediaId, photoAt, via: "tool", memoryId: photo.memoryId, ...(options.pluginId ? { pluginId: options.pluginId } : {}) },
       });
       extra.push({
         messageId: photoMessageId,
@@ -2731,7 +2757,7 @@ async function* runConversationTurn(
           emotionalState: newEmotionalState,
           channel: "web",
           mediaUrl: photo.url,
-          metadata: { kind: "photo", mediaId: photo.mediaId, photoAt },
+          metadata: { kind: "photo", mediaId: photo.mediaId, photoAt, ...(options.pluginId ? { pluginId: options.pluginId } : {}) },
         });
         extra.push({
           messageId: photoMessageId,
@@ -2769,7 +2795,7 @@ async function* runConversationTurn(
           emotionalState: newEmotionalState,
           channel: "web",
           mediaUrl: sticker.imageUrl,
-          metadata: { kind: "sticker", stickerId: sticker.stickerId },
+          metadata: { kind: "sticker", stickerId: sticker.stickerId, ...(options.pluginId ? { pluginId: options.pluginId } : {}) },
         });
         extra.push({
           messageId: stickerMessageId,
