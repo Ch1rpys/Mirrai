@@ -36,7 +36,7 @@
 
 ## 四、服务端推送怎么工作
 
-1. `pushToUser` 在发完浏览器订阅之后，把同一事件交给 `sendNativePushToUser`（原来是发网页推送的地方自动多一条路径，不改变浏览器推送的计数）。
+1. `pushToUser` 先把同一事件发给这个账号登记的浏览器订阅，再交给 `sendNativePushToUser`；**手机这一路不依赖浏览器订阅**——只有手机壳、从没在网页里开过浏览器推送的账号也会收到（`366d6318` 之前这里提前返回，手机一条都收不到）。没有 APNs/FCM 凭据时手机这段在读取设备前就返回，不连苹果/谷歌。
 2. 服务端查 `native_push_devices`（这个账号登记的手机），按平台分别发：
    - **iOS → APNs**：HTTP/2 `POST /3/device/<token>`，头里是 `apns-topic`（bundle id）、`apns-push-type: alert`、Bearer 提供者令牌；令牌是用 APNs Key（.p8）经 `ES256` 签的 JWT，缓存 45 分钟。
    - **Android → FCM**：先用服务账号 JWT（`RS256`）向 `oauth2.googleapis.com` 换访问令牌（缓存 50 分钟），再 `POST fcm.googleapis.com/v1/projects/<id>/messages:send`。
@@ -44,7 +44,7 @@
 4. 投递失败：APNs 410 / BadDeviceToken、FCM 404 / UNREGISTERED 视为令牌已死，直接删掉这一行；其他失败只累加 `failCount` 并写日志（不打印令牌）。一个设备失败不影响其他设备，也**不会**让消息本身失败。
 5. 没有配置 APNs/FCM 时整条路径是 no-op，服务器不会连苹果或谷歌；设置页会写「未配置」。
 
-**登记表**：`native_push_devices`（`drizzle/0088_native_push_devices.sql`）：`userId`、`platform`、`token`（唯一）、`locale`、`showPreview`、`userAgent`、`failCount`、`lastSuccessAt`。令牌是这个安装的身份：同一台手机换账号登录时，行会转到新账号，不会把旧账号的通知推过去。删账号会带走这些行（`deleteUserAccount` 有覆盖测试）。
+**登记表**：`native_push_devices`（`drizzle/0088_native_push_devices.sql`）：`userId`、`platform`、`token`（唯一）、`locale`、`showPreview`、`userAgent`、`failCount`、`lastSuccessAt`。令牌是这个安装的身份：同一台手机换账号登录时，行会转到新账号，不会把旧账号的通知推过去。**预览开关属于做出选择的账号**：同一账号每次启动重登记（不带预览字段）会保留用户的选择；换账号时预览重置为关，新账号默认只看到「有一条新消息」，不能继承旧账号的「显示名字和内容」。删账号会带走这些行（`deleteUserAccount` 有覆盖测试）。
 
 ## 五、数据会经过哪里（出站）
 
@@ -68,14 +68,14 @@
 3. 服务器环境变量：`APNS_KEY_ID`、`APNS_TEAM_ID`、`APNS_TOPIC`（= bundle id）、`APNS_PRIVATE_KEY`（.p8 内容，换行写成 `\n`）或 `APNS_KEY_PATH`（指向 .p8 文件）、`APNS_ENVIRONMENT`（Xcode 直连真机的开发签名用 `sandbox`，TestFlight/上架用 `production`）。
 4. 打开 `mobile/ios/project.yml`：把 `PRODUCT_BUNDLE_IDENTIFIER` 改成上一步的 bundle id；打开 `mobile/ios/MirraiShell/Info.plist`，把 `MirraiServerURL` 改成你的 HTTPS 地址。
 5. 用 Xcode 打开（`xcodegen generate` 生成工程后打开，或按 `mobile/README.md` 手建工程），选自己的 Team 签名，连真机运行。第一次启动会请求通知权限；允许之后，令牌会经网页登记到服务器。
-6. 回到网页设置 → 数据 → 通知，应能看到这台 iPhone；点「发一条试试」验证。本机**没有验过这一步**。
+6. 回到网页设置 → 数据 → 通知，应能看到这台 iPhone；点「发一条试试」验证（**只要这台手机已经登记，按钮就会出现，不要求浏览器推送也打开**）。本机**没有验过这一步**。
 
 ### 2. Android（需要 Google Play 开发者账号才上架；只装到自己手机上不需要）
 
 1. Firebase 控制台建项目、加 Android 应用（包名例如 `com.example.mirraishell`），下载 `google-services.json` 放到 `mobile/android/app/`（**不要提交**，仓库 `.gitignore` 已挡）。
 2. Firebase 项目设置 → 服务账号 → 生成新的私钥（JSON），把 `project_id`、`client_email`、`private_key` 填到服务器环境变量 `FCM_PROJECT_ID` / `FCM_CLIENT_EMAIL` / `FCM_PRIVATE_KEY`（`private_key` 里的换行写成 `\n`）。
 3. 改 `mobile/android/app/src/main/res/values/strings.xml` 的 `server_url` 为你的 HTTPS 地址；要改包名就同时改 `applicationId` 与 `google-services.json` 对应项。
-4. 用 Android Studio 构建并签名（debug 或 release）。Android 13+ 首次启动会请求通知权限（`POST_NOTIFICATIONS`）。允许后回到网页设置 → 数据 → 通知，应能看到这台手机。
+4. 用 Android Studio 构建并签名（debug 或 release）。Android 13+ 首次启动会请求通知权限（`POST_NOTIFICATIONS`）。允许后回到网页设置 → 数据 → 通知，应能看到这台手机，并可以点「发一条试试」看锁屏（这台手机登记后按钮就会出现，**不要求浏览器推送也打开**）。
 5. 本机**没有构建、没有真机验证过**。
 
 ## 七、没验的（要看这一段）

@@ -6,7 +6,7 @@
 >
 > **盘点时间**：2026-11-27 · 盘点对象 `/Users/ch1rpy/Desktop/Mirrai`（分支 `exec/v6`，没有推送、没有合并）
 >
-> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」、阶段 2「C9.1 QQ」与阶段 3「C8.8 手机原生外壳与推送」与阶段 4「B9.1/B9.2 适配器准备」后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
+> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」、阶段 2「C9.1 QQ」与阶段 3「C8.8 手机原生外壳与推送」与阶段 4「B9.1/B9.2 适配器准备」后再同步；2026-11-28 C8.8 三处缺陷补修后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
 >
 > **它和前几份的关系**
 >
@@ -301,7 +301,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 | C8.3 | 完整备份与还原 | ✅ | `server/_core/backup-format.ts`、`server/_core/backup-tables.ts`、`server/routers-v6/backup.ts`；阶段 1 加 `client/src/pages/Setup.tsx`、`server/bootstrap/setup-route.ts` | 提交 4efb10e、f69d4b5（原实现）；阶段 1 `f491325e`：空实例首次启动先问「新建还是还原」（默认 `MIRRAI_BOOTSTRAP_ADMIN=ask`，保留 `auto`/`manual` 与命令行），`bootstrap.test.ts` 14、`setup-route.test.ts` 9、`Setup.test.tsx` 8 通过；迁移 `0080_user_backup_settings` 四步与升级路径通过（本阶段无新迁移） |
 | C8.4 | 应用锁 | ✅ | `shared/lock.ts`、`server/_core/uploads.ts`、`server/chat/call.ts` | 提交 1f92bf1、0fd9813、723aa68；`shared/lock.test.ts` 6 通过、`server/lock.test.ts` 22 通过；迁移 `0081_app_lock` 四步与升级路径通过 |
 | C8.5 | 静态加密 | ✅ | `server/_core/encrypted-values.ts`、`server/encryption/lock.ts`、`server/routers-v6/encryption.ts`、`server/routers-v6/share.ts` | 提交 d8dd7bf、0eb8b5e、7b65893（原实现）；阶段 1 `e6273cf3`：加密账号禁止新建/接受家庭分享、旧分享只读兼容（偏差 643/644），`lock.test.ts` 13、`share.test.ts` 10、带库 `db-sharing.test.ts` 5 通过；迁移 `0082_user_encryption` 四步与升级路径通过（本阶段无新迁移） |
-| C8.8 | 原生外壳 | 🟡 | `client/src/pages/ShareInbox.tsx`、`client/src/pages/ChatLast.tsx`、`mobile/`、`server/_core/native-push.ts` | 提交 d9caab6、7d72d6e、13c50e7（PWA/macOS/Windows）；`30da3ec5`/`6252b45f`/`a93bac81`/`e3519a6e`（手机薄壳 + APNs/FCM + 设置页 + 文档）；`sw-privacy.test.ts` 14、`pwa-copy.test.ts` 6、`native-push.test.ts` 21、`mobile-shell.test.ts` 6 通过；迁移 `0088_native_push_devices` 四步与 45 次回滚/装回通过。**真实外壳构建/签名/真机推送未验，🟡 不变** |
+| C8.8 | 原生外壳 | 🟡 | `client/src/pages/ShareInbox.tsx`、`client/src/pages/ChatLast.tsx`、`mobile/`、`server/_core/native-push.ts` | 提交 d9caab6、7d72d6e、13c50e7（PWA/macOS/Windows）；`30da3ec5`/`6252b45f`/`a93bac81`/`e3519a6e`（手机薄壳 + APNs/FCM + 设置页 + 文档）；`sw-privacy.test.ts` 14、`pwa-copy.test.ts` 6、`native-push.test.ts` 21、`mobile-shell.test.ts` 6 通过；迁移 `0088_native_push_devices` 四步与 45 次回滚/装回通过；`366d6318`/`c96acc20`/`5ddce16e`（补修：手机推送不依赖浏览器订阅、换账号重置预览、只有手机也能「发一条试试」）；`push.test.ts` 7、`db-native-push.test.ts` 带库 5、`PushSettings.test.tsx` 6 通过。**真实外壳构建/签名/真机推送未验，🟡 不变** |
 | C8.9 | 成本面板 | 🟡 | `server/llm/usage.ts`、`server/llm/budget.ts`、`server/chat/generate.ts` | 提交 1920587、30561c4、5846be3；`server/db-llm-usage.test.ts` 4 通过、`server/llm/usage.test.ts` 12 通过；迁移 `0075_llm_usage` 四步与升级路径通过 |
 | C8.10 | 对话管理 | ✅ | `server/routers-v6/mark.ts`、`server/chat/quoted-records.ts`、`server/chat/generate.ts` | 提交 774be7a、a073df8；`server/routers-v6/mark.test.ts` 10 通过、`server/chat/quoted-records.test.ts` 7 通过；迁移 `0077_message_marks` 四步与升级路径通过 |
 | C8.11 | 撤销与回收站 | ✅ | `client/src/components/v6/UndoToast.tsx`、`client/src/components/v6/RecycleBin.tsx`、`client/src/components/v6/MemoryReview.tsx` | 提交 b38d7c6、97a22d6、2aa5045；`server/db-soft-delete.test.ts` 17 通过、`UndoToast.test.tsx` 4 通过；迁移 `0078_soft_delete` 四步与升级路径通过 |
