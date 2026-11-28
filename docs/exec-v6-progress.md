@@ -1242,7 +1242,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 **对象**：用户在 2026-11-28 对施工手册留出的产品决定逐条拍板后，第一批本地实施：A7 只做记录（不改代码/测试/UI）、C8.3 首次启动「新建还是还原」、C8.5 加密账号禁止新建家庭分享、C9.7 插件消息改走 `messages.metadata.pluginId`（不加枚举、无迁移）、C9.8 群聊不加密与不设日限两条边界。开工 HEAD `c51d6657`（`git status --porcelain` 空）、分支 `exec/v6`；没有 push、没有合并、没有切分支、没有 `reset/stash/clean/checkout` 覆盖；只改代码、测试、README、`.env.example`、`docs/backup.md`、`docs/encryption.md`、`docs/plugins.md`、发布说明草稿、roadmap、HANDOFF 与本进度文件，没有改 `docs/exec-v6.md`、`docs/exec-v6-acceptance-2026-11-27.md`、`docs/ideas-v6.md`。
 
-**提交（`c51d6657..HEAD`：7 个 = 5 个实现/记录提交 + 2 个文档提交）**
+**提交（`c51d6657..HEAD`：9 个 = 5 个实现/记录提交 + 4 个文档提交）**
 
 | 提交 | 内容 |
 |---|---|
@@ -1253,6 +1253,8 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 | `9ce3db1c` | C9.8：群聊内容保持明文（`docs/encryption.md` 的「不加密」范围写明 `group_messages.content`/`group_rooms.name`）、群聊不设单独每日条数上限；偏差 645/646 与发布说明口径 |
 | `6fe1e5cf` | 收尾文档：进度表四行证据、待用户决定 11→5、用户决定小节 6 条、偏差 646 条、未验证清单 127 行、HANDOFF/roadmap/发布说明同步、本批次日志（状态计数不变） |
 | `eb12e56f` | 补记 C8.3 的真库冒烟（临时库 `mirrai_v6_p1c83`：`ask` 启动 0 用户、创建路由建出 `admin` 并返回一次性密码与 0600 凭据文件、再 POST 409） |
+| `c2bc329d` | 订正 HANDOFF 与本节提交计数（当时写成 1776；随后发现订正提交自身也会让总数 +1，见本提交） |
+| 本提交 | 把阶段 1 的提交数订正到 **1778（含本提交）**：5 个实现/记录提交 + `6fe1e5cf`/`eb12e56f`/`c2bc329d`/本提交 4 个文档提交 |
 
 **逐条**
 
@@ -1267,7 +1269,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 - **闸门**：`corepack pnpm gate`（无 `--fast`、无 `DATABASE_URL`）退出码 0、`all seven steps passed`；`740` 文件（`715 passed | 25 skipped`）、`6424` 用例（`6286 passed | 138 skipped`），doc-links 97 条相对链接 / 38 文件全部解析。相对开工基线（`738` 文件 / `6392` 用例 / `137` 跳过）：文件 +2（`server/bootstrap/setup-route.test.ts`、`client/src/pages/Setup.test.tsx` 都是新增）、用例 +32、跳过 +1（`server/db-sharing.test.ts` 新增的 1 条 `skipIf(!DATABASE_URL)`，该文件已在 `skip-audit` 登记）；没有删测试、没有放宽原断言、没有新增非 DB skip；`Login.test.tsx` 的两条恢复面板断言是随 C8.3 的选择页移动（等价覆盖在 `Setup.test.tsx`/`HomePage.test.tsx`，恢复面板自己的 4 条未动）。
 - **带库测试**：临时库 `mirrai_v6_p1db`（`createdb` → `drizzle-kit push --force`）上 `skip-audit` 登记的 29 个 DB 文件顺序跑：`29 passed (29)` / `150 passed (150)` / 0 skipped（相对基线 149 用例 +1，即新增的加密分享用例）；临时库已 `dropdb`，`mirrai_live` 未连接。
 - **迁移四步 + 整段回滚/装回**：临时库 `mirrai_v6_p1mig`：`push` → `migrate` 84（表 62 / 索引 171 / journal 84 / 列 651 / `file_type` 7 值）→ `--replay` 84 条 → `--rollback 1` 退 0086（表 61 / journal 83）→ `migrate` 装回（62 / 84）；再 43 次 `--rollback 1` 退到 0043（表 34 / 索引 72 / journal 41 / 列 369 / `file_type` 5 值），43 次 `migrate` 全部装回（62/171/84/651/7）；数字与基线逐项一致。本阶段没有新增迁移，所以 journal 仍是 84、回滚仍是 43 次。临时库已 `dropdb`。
-- **静态项**：分支 `exec/v6`；`git status --porcelain` 空（本文件提交后）；`main` 仍 `f71e77b`；无 merge、无 Co-Authored-By、未 push/切分支/改写历史；`docs/exec-v6.md`、`docs/exec-v6-acceptance-2026-11-27.md`、`docs/ideas-v6.md` 自开工零改动；`package.json`/`pnpm-lock.yaml`/`drizzle/`/`server/wechat/` 自开工零改动；提交数 1776（开工 1769，+7：5 个实现/记录提交 + 2 个文档提交）。临时库全部 `dropdb`。
+- **静态项**：分支 `exec/v6`；`git status --porcelain` 空（本文件提交后）；`main` 仍 `f71e77b`；无 merge、无 Co-Authored-By、未 push/切分支/改写历史；`docs/exec-v6.md`、`docs/exec-v6-acceptance-2026-11-27.md`、`docs/ideas-v6.md` 自开工零改动；`package.json`/`pnpm-lock.yaml`/`drizzle/`/`server/wechat/` 自开工零改动；提交数 1778（开工 1769，+9：5 个实现/记录提交 + 4 个文档提交，见本节提交表）。临时库全部 `dropdb`。
 
 **没验到 / 存疑**
 
