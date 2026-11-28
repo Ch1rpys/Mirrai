@@ -258,3 +258,80 @@ describe("the shallow-fusion switch", () => {
     expect(calls).toBe(1);
   });
 });
+
+/** One user turn that carries a picture, as the chat prompt inlines it. */
+const pictureTurn: LLMMessage[] = [{
+  role: "user",
+  content: [
+    { type: "text", text: "你看这张" },
+    { type: "image_url", url: "data:image/png;base64,AAAA" },
+  ],
+}];
+
+describe("pictures stay on the model that can see them", () => {
+  it("does not send an image turn to the text-only local adapter", async () => {
+    const base = stubProvider("cloud");
+    const local = stubProvider("local");
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: { env: envOn, inference: () => available, localProvider: () => local },
+    });
+    await expect(decision.provider.invoke(pictureTurn)).resolves.toBe("cloud answer");
+    // The local service is never asked to read a picture it cannot read.
+    expect(local.calls).toBe(0);
+    expect(base.calls).toBe(1);
+    expect(decision.provider.name).toBe("cloud");
+  });
+
+  it("still sends the text turns to the local adapter", async () => {
+    const base = stubProvider("cloud");
+    const local = stubProvider("local");
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: { env: envOn, inference: () => available, localProvider: () => local },
+    });
+    await expect(decision.provider.invoke([{ role: "user", content: "在吗" }])).resolves.toBe("local answer");
+    await expect(decision.provider.invoke(pictureTurn)).resolves.toBe("cloud answer");
+    expect(local.calls).toBe(1);
+    expect(base.calls).toBe(1);
+  });
+
+  it("keeps giving pictures to a local provider that declares vision", async () => {
+    const base = stubProvider("cloud");
+    const local = stubProvider("local");
+    local.capabilities = { ...local.capabilities, vision: true };
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: { env: envOn, inference: () => available, localProvider: () => local },
+    });
+    await expect(decision.provider.invoke(pictureTurn)).resolves.toBe("local answer");
+    expect(local.calls).toBe(1);
+    expect(base.calls).toBe(0);
+  });
+
+  it("applies the same guard when shallow fusion is on", async () => {
+    const base = stubProvider("cloud");
+    const local = stubProvider("local");
+    const decision = resolveAdapterReplyProvider({
+      baseProvider: base,
+      personaId: 7,
+      userId: 1,
+      deps: {
+        env: { ...envOn, [ADAPTER_FUSION_ENV]: "on" },
+        inference: () => available,
+        localProvider: () => local,
+        fusionModel: async () => ({ logProb: () => -1 }),
+      },
+    });
+    await expect(decision.provider.invoke(pictureTurn)).resolves.toBe("cloud answer");
+    // Fusion would have sampled the local model three times; it ran zero.
+    expect(local.calls).toBe(0);
+    expect(base.calls).toBe(1);
+  });
+});

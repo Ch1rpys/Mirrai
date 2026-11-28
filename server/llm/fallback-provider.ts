@@ -13,6 +13,9 @@
  *  - `stream` falls back only when the primary failed before the first token
  *    went out — after that the caller already has half an answer, and
  *    splicing a second provider's text onto it would be worse than the error;
+ *  - `skipPrimary` may send one request straight to the fallback without
+ *    trying the primary at all, for a turn the primary cannot serve (the
+ *    local adapter is a text model and a turn may carry a picture);
  *  - `name`, `modelName` and the usage fields describe the provider that
  *    last answered, so the ledger attributes the call to whoever served it.
  */
@@ -29,6 +32,14 @@ import type {
 export interface ProviderFallbackHooks {
   /** Called once per failed primary attempt, before the fallback runs. */
   onFallback?: (error: unknown, context: "invoke" | "stream") => void;
+  /**
+   * Decides whether this one request should skip the primary entirely.
+   *
+   * It is checked before any call, so a text-only local model never has to
+   * fail a request that carries a picture. A skipped request is not a
+   * failure: `onFallback` is not called.
+   */
+  skipPrimary?: (messages: LLMMessage[], options: LLMOptions | undefined, context: "invoke" | "stream") => boolean;
 }
 
 export class FallbackProvider implements LLMProvider {
@@ -96,6 +107,11 @@ export class FallbackProvider implements LLMProvider {
   }
 
   async invoke(messages: LLMMessage[], options?: LLMOptions): Promise<string> {
+    if (this.hooks.skipPrimary?.(messages, options, "invoke")) {
+      const text = await this.fallback.invoke(messages, options);
+      this.adopt(this.fallback);
+      return text;
+    }
     try {
       const text = await this.primary.invoke(messages, options);
       this.adopt(this.primary);
@@ -108,7 +124,25 @@ export class FallbackProvider implements LLMProvider {
     return text;
   }
 
+  /** The fallback's stream, adopting it when it finishes. */
+  private async *streamFromFallback(
+    messages: LLMMessage[],
+    options?: LLMOptions,
+  ): AsyncGenerator<LLMStreamChunk> {
+    if (typeof this.fallback.stream !== "function") {
+      throw new Error(`The provider "${this.fallback.name}" cannot stream.`);
+    }
+    for await (const chunk of this.fallback.stream(messages, options)) {
+      yield chunk;
+    }
+    this.adopt(this.fallback);
+  }
+
   async *stream(messages: LLMMessage[], options?: LLMOptions): AsyncGenerator<LLMStreamChunk> {
+    if (this.hooks.skipPrimary?.(messages, options, "stream")) {
+      yield* this.streamFromFallback(messages, options);
+      return;
+    }
     let firstChunkSent = false;
     if (typeof this.primary.stream === "function") {
       try {
@@ -125,14 +159,10 @@ export class FallbackProvider implements LLMProvider {
         this.hooks.onFallback?.(error, "stream");
       }
     }
-    if (typeof this.fallback.stream !== "function") {
-      throw new Error(`The provider "${this.fallback.name}" cannot stream.`);
-    }
-    for await (const chunk of this.fallback.stream(messages, options)) {
+    for await (const chunk of this.streamFromFallback(messages, options)) {
       firstChunkSent = true;
       yield chunk;
     }
-    this.adopt(this.fallback);
   }
 }
 

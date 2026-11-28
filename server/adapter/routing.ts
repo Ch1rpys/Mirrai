@@ -15,7 +15,8 @@
  * It reads configuration and the filesystem only. It never loads weights and
  * never calls a model.
  */
-import type { LLMProvider } from "../llm/types";
+import type { LLMMessage, LLMProvider } from "../llm/types";
+import { messagesHaveNonTextContent } from "../llm/types";
 import { withFallbackProvider } from "../llm/fallback-provider";
 import { getRerankModel } from "../chat/rerank-model";
 import { createLocalAdapterProvider } from "./local-provider";
@@ -129,6 +130,20 @@ export function resolveAdapterReplyProvider(input: {
       // The text of the turn is not in the message; only the failure is.
       const reason = error instanceof Error ? error.message : String(error);
       console.warn(`[Adapter] The local adapter failed, answering with the configured model: ${reason}`);
+    }),
+    /**
+     * Pictures stay on the model that can see them.
+     *
+     * The local adapter is a text model: a turn whose history or current
+     * message carries an image part would fail at the local service and be
+     * answered by the configured model anyway — one wasted round trip per
+     * image turn. So the wrapper sends those requests straight to the
+     * configured model. A future local provider that declares vision keeps
+     * receiving pictures (`capabilities.vision` is checked here, not the
+     * engine name).
+     */
+    ...(local.capabilities.vision ? {} : {
+      skipPrimary: (messages: LLMMessage[]) => messagesHaveNonTextContent(messages),
     }),
   });
   return { provider, routed: true, reason: "adapter", inference, fusion };

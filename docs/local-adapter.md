@@ -12,7 +12,7 @@
 
 来自 `ideas-v6.md` 的两条建议（v5 起一直 🔒，2026-11-28 用户决定要做）：
 
-- **B9.1 本地适配器。** QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`），其他平台用 llama.cpp 系。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。
+- **B9.1 本地适配器。** QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`），其他平台用 llama.cpp 系。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。**这一版是最小实现**：开关打开后，这个分身的整个回复由本地适配器模型生成（没有和云端强模型拼装内容）；「强模型管内容、适配器只管声音」的拼装要等逐 token logits 融合那版。训练数据本身**只包含文字**（媒体行不进训练，见第五节）。
 - **B9.2 浅融合。** 完整形态是逐 token 的 logits processor：把 TA 自己的字 n-gram 模型接成处理器，在每个 token 上加权。**这需要本地后端交出每个 token 的 logits**。这一版能接的本地服务是 mlx-lm 的 OpenAI 兼容服务器，它只回文本（`mlx_lm/server.py` 的 `/v1/chat/completions` 不回 logits）——所以按用户批准的「混合/重排最小版本」落地：本地模型写几条候选，n-gram 模型重排。逐 token 的纯函数接口（`fusionBias` + `applyFusionBias`）保留并有测试，等一个能导出 logits 的后端时接上即可。
 
 ## 二、这一版交付了什么（逐文件）
@@ -122,6 +122,7 @@ export MIRRAI_ADAPTER_FUSION=on                              # 可选：浅融�
 - 打开后，**这个分身**的回复先走本地服务（请求里带 `model: "default_model"` 与 `adapters: "<适配器目录>"`）；本地没起、超时、报错、权重校验失败 → **回退到设置里配的模型**，回复不会因此丢掉；日志一行（不含对话内容）。
 - 服务地址**只接受本机**（127.0.0.1 / ::1 / localhost）；填局域网或外网地址会被拒绝并按「未启用」处理，不会把对话发出去。
 - 浅融合：本地模型每次回复要跑 3 条候选再挑，所以会比不融合慢、本地算力花 3 倍；没有足够记录建 n-gram 模型时自动只跑 1 条。
+- **带图片的轮次直接用原模型。** 本地适配器是文本模型；当前这轮或历史窗口里有用户发的图片时（消息里带 `image_url` 分片），请求会直接交给设置里配置的原模型去看图，不会先发给本地模型再失败回退。判断依据是 provider 的 `capabilities.vision`，以后换成能看图的本地服务会自动恢复这条路径。
 
 ### 4.4 一键只看「该不该训练」
 
@@ -133,7 +134,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 
 ## 五、测试与机器验收
 
-### 5.1 单元/结构测试（HEAD 实测 141 通过 + 2 个带库跳过）
+### 5.1 单元/结构测试（HEAD 实测 **150 通过** + 2 个带库跳过）
 
 | 文件 | 通过数 | 覆盖 |
 |---|---|---|
@@ -143,8 +144,8 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 | `server/adapter/fusion-provider.test.ts` | 10 | 采 3 条、无模型只采 1 条、部分失败跳过、全部失败抛出（交给回退）、用量求和 |
 | `server/adapter/inference.test.ts` | 12 | 开关默认关、只认 `on`、只接受本机地址、清单校验、坏权重=没有适配器、启动命令 |
 | `server/adapter/local-provider.test.ts` | 6 | `adapters` 字段与 `default_model`、私有字段合并、能力声明、用量透传 |
-| `server/adapter/routing.test.ts` | 9 | 默认关时**不读清单不建 provider**、远程地址拒绝、本地失败回退、浅融合开关叠加、聊天路径接线 |
-| `server/llm/fallback-provider.test.ts` | 8 | 主用成功/失败/双失败、流式「发出前才回退」、用量归属、转录 |
+| `server/adapter/routing.test.ts` | 13 | 默认关时**不读清单不建 provider**、远程地址拒绝、本地失败回退、浅融合开关叠加、聊天路径接线、**带图片的轮次跳过本地适配器**（视觉本地 provider 保留图片） |
+| `server/llm/fallback-provider.test.ts` | 11 | 主用成功/失败/双失败、流式「发出前才回退」、用量归属、转录、`skipPrimary`（带图请求直接走原模型，不算失败） |
 | `server/adapter/training-config.test.ts` | 10 | 配置键、步数上限、无记录原文、YAML 引号、命令生成、llama.cpp 路线 |
 | `server/adapter/train.test.ts` | 10 | 每个拒绝路径、失败不留清单、成功写清单、权重路径穿越防护 |
 | `server/adapter/manifest.test.ts` | 8 | 清单往返、坏清单、权重被改、路径穿越 |
@@ -177,6 +178,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 ## 六、还没有验的（要你或后续会话来验）
 
 - **没有真正训练过**：依赖已装好、配置与命令生成已验证，但没有下载任何模型、没有权重、没有训练耗时/峰值内存/损失曲线数字。真数字要用你的模型与真实分身跑出来。
+- **带图聊天的端到端没在真实视觉 provider 上跑过**：单测覆盖「含 `image_url` 分片就跳过本地适配器 / 声明 vision 的本地 provider 保留图片」，但没有真实模型+真图跑一轮；真实原模型看图的那条路是应用原有行为。
 - **没有在真实数据上量「更像」**：训练前 `pnpm eval -- --persona <id> --user <id> --save` 存基线，训练后同一套题 `--compare` / `--gate`，再请认识 TA 的人盲测；这些数字现在一个都没有。
 - **本地推理没有对着真模型跑过**：本机没有 mlx 模型，`mlx_lm.server` + 真实适配器的一次真实生成没有发生；桩验收只证明请求形状与回退。
 - **浅融合的真实效果没量**：重排版本比逐 token 版本多花 2 次本地采样；它把回复往 TA 的用字上拉多少，要真实模型 + 真实基线对比才量得出。逐 token 版本要等能导出 logits 的后端。

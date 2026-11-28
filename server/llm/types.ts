@@ -264,3 +264,15 @@ export function hasNonTextContent(content: string | LLMContentPart[]): boolean {
   if (typeof content === "string") return false;
   return content.some(p => p.type !== "text");
 }
+
+/**
+ * True when any message carries a part a text-only provider cannot read.
+ *
+ * The chat prompt inlines a picture the user sent as an `image_url` part; a
+ * local text model cannot read that. A caller that is about to hand the turn
+ * to a provider whose `capabilities.vision` is false uses this to keep the
+ * turn on the model that can see the picture.
+ */
+export function messagesHaveNonTextContent(messages: LLMMessage[]): boolean {
+  return messages.some((message) => hasNonTextContent(message.content));
+}

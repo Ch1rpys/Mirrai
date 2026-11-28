@@ -149,3 +149,57 @@ describe("withFallbackProvider", () => {
     await expect(withTranscription.transcribe!(Buffer.from("x"), "a.webm")).resolves.toBe("转写结果");
   });
 });
+
+describe("skipPrimary", () => {
+  const pictureTurn: LLMMessage[] = [{
+    role: "user",
+    content: [
+      { type: "text", text: "你看这张" },
+      { type: "image_url", url: "data:image/png;base64,AAAA" },
+    ],
+  }];
+
+  it("sends a request the primary cannot serve straight to the fallback", async () => {
+    const hook = vi.fn((
+      messages: LLMMessage[],
+      _options?: LLMOptions,
+      _context?: "invoke" | "stream",
+    ) => messages.some((message) => Array.isArray(message.content)));
+    const failures = vi.fn();
+    const primary = provider("local", {});
+    const provider_ = withFallbackProvider(primary, provider("cloud", {}), {
+      skipPrimary: hook,
+      onFallback: failures,
+    });
+    await expect(provider_.invoke(pictureTurn)).resolves.toBe("cloud says hi");
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(hook.mock.calls[0]![2]).toBe("invoke");
+    // Skipping is a decision, not a failure: no fallback warning is reported.
+    expect(failures).not.toHaveBeenCalled();
+    expect(provider_.name).toBe("cloud");
+  });
+
+  it("does not skip when the hook says the primary can serve the turn", async () => {
+    const primary = provider("local", {});
+    const provider_ = withFallbackProvider(primary, provider("cloud", {}), {
+      skipPrimary: () => false,
+    });
+    await expect(provider_.invoke([{ role: "user", content: "在吗" }])).resolves.toBe("local says hi");
+  });
+
+  it("skips the primary's stream too, and throws if the fallback cannot stream", async () => {
+    const cloud = provider("cloud", {
+      stream: async function* () {
+        yield { text: "cloud" };
+      },
+    });
+    const skipped = withFallbackProvider(provider("local", {}), cloud, { skipPrimary: () => true });
+    await expect(collect(skipped.stream!([{ role: "user", content: "hi" }]))).resolves.toEqual(["cloud"]);
+    expect(skipped.name).toBe("cloud");
+
+    const noStream = withFallbackProvider(provider("local", {}), provider("cloud", {}), {
+      skipPrimary: () => true,
+    });
+    await expect(collect(noStream.stream!([{ role: "user", content: "hi" }]))).rejects.toThrow("cannot stream");
+  });
+});
