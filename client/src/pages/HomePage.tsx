@@ -59,7 +59,29 @@ export default function HomePage() {
     navigate("/onboarding", { replace: true });
   }, [loading, isAuthenticated, setup.data, setup.isFetchedAfterMount, hasProvider, navigate]);
 
+  /**
+   * A brand-new instance has no account at all, so the front page is not
+   * the place to start: the first-run page asks "new or restore" before
+   * anything exists (C8.3). The answer has to be a fresh one, like the
+   * provider probe above — a cached "set up" would flash the landing page
+   * on the instance the operator has just begun.
+   */
+  useEffect(() => {
+    if (loading) return;
+    if (!setup.data) return;
+    if (setup.isFetchedAfterMount !== true) return;
+    if (isAuthenticated) return;
+    if (!setup.data.needsBootstrap) return;
+    navigate("/setup", { replace: true });
+  }, [loading, setup.data, setup.isFetchedAfterMount, isAuthenticated, navigate]);
+
   if (loading) {
+    return <PageLoader />;
+  }
+
+  // The first-run page is on its way; the landing page must not flash
+  // in front of the choice.
+  if (!isAuthenticated && setup.data?.needsBootstrap) {
     return <PageLoader />;
   }
 

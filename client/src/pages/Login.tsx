@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,6 @@ import { Wordmark } from "@/components/Wordmark";
 import { trpc } from "@/lib/trpc";
 import { ArrowLeft } from "lucide-react";
 import { useLocale } from "@/contexts/LocaleContext";
-import RestoreBackupPanel from "@/components/v6/RestoreBackupPanel";
 
 export default function Login() {
   const [, navigate] = useLocation();
@@ -22,6 +21,17 @@ export default function Login() {
   const query = useMemo(() => new URLSearchParams(search), [search]);
   const { t, locale } = useLocale();
   const utils = trpc.useUtils();
+  /**
+   * On a brand-new instance this form has nobody to sign in: the first
+   * run asks "new or restore" on its own page first (C8.3). The sign-up
+   * form is the exception — in manual-registration mode the first-run
+   * page sends people here with `?mode=register` on purpose.
+   */
+  const setup = trpc.setup.useQuery(undefined, { retry: 1 });
+  useEffect(() => {
+    if (query.get("mode") === "register") return;
+    if (setup.data?.needsBootstrap) navigate("/setup", { replace: true });
+  }, [query, setup.data, navigate]);
   /**
    * Which form is shown.
    *
@@ -165,9 +175,6 @@ export default function Login() {
           <p className="text-center text-xs text-muted-subtle mt-12">
             {t("auth.footer")}
           </p>
-
-          {/* Only renders while the instance has no account at all. */}
-          <RestoreBackupPanel />
         </div>
       </main>
     </div>

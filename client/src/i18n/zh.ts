@@ -152,6 +152,39 @@ export const zh = {
     footer: "每一段记忆，都值得被妥善安放",
   },
 
+  /**
+   * The first-run choice page (C8.3).
+   *
+   * An empty instance asks one question before it has an account: start
+   * here, or restore a backup into it. Every sentence here is read once,
+   * by the person setting the app up.
+   */
+  setup: {
+    kicker: "第一次启动",
+    title: "这台 Mirrai 还是空的",
+    subtitle: "先选一种开始的方式。账号建好之后，备份与还原在设置 → 数据里随时可用。",
+    newTitle: "新建一个",
+    newDescription: "在这台机器上创建一个管理员账号。密码只显示一次，也会写进数据目录里的 first-run-credentials.txt。",
+    newAction: "新建账号",
+    creating: "正在创建…",
+    registerDescription: "用注册表单创建第一个账号，用户名和密码由你自己定。",
+    registerAction: "去注册",
+    restoreTitle: "从备份还原",
+    restoreDescription: "把以前（或另一台机器上）的备份还原到这个空实例。只能还原到全新的 Mirrai。",
+    restoreAction: "还原备份",
+    credentialsTitle: "管理员账号已经建好",
+    credentialsNote: "这是唯一一次显示密码。抄下来，或者稍后从数据目录里的 first-run-credentials.txt 读取；登录后可以改。",
+    usernameLabel: "用户名",
+    passwordLabel: "密码",
+    credentialsFile: "凭据文件：{{path}}",
+    copyPassword: "复制密码",
+    copied: "已复制",
+    goSignIn: "去登录",
+    createFailed: "管理员账号没有建成。",
+    retry: "再试一次",
+    checkFailed: "没有确认这个实例的状态。",
+  },
+
   emotions: {
     warm: { label: "温柔", desc: "温柔体贴，充满关怀" },
     playful: { label: "俏皮", desc: "轻松活泼，爱开玩笑" },

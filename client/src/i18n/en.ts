@@ -158,6 +158,39 @@ export const en = {
     footer: "Every memory deserves a place to rest",
   },
 
+  /**
+   * The first-run choice page (C8.3).
+   *
+   * An empty instance asks one question before it has an account: start
+   * here, or restore a backup into it. Every sentence here is read once,
+   * by the person setting the app up.
+   */
+  setup: {
+    kicker: "First start",
+    title: "This Mirrai is still empty",
+    subtitle: "Choose how to begin. Once the account exists, backups and restores stay available under Settings → Data.",
+    newTitle: "Start fresh",
+    newDescription: "Create an administrator account on this machine. The password is shown only once and is also written to first-run-credentials.txt in the data directory.",
+    newAction: "Create the account",
+    creating: "Creating…",
+    registerDescription: "Create the first account with the sign-up form; you choose the username and password.",
+    registerAction: "Sign up",
+    restoreTitle: "Restore from a backup",
+    restoreDescription: "Restore a backup from this or another machine into this empty instance. Only a brand-new Mirrai can be restored into.",
+    restoreAction: "Restore a backup",
+    credentialsTitle: "The administrator account is ready",
+    credentialsNote: "This is the only time the password is shown. Write it down, or read first-run-credentials.txt in the data directory later; you can change it after signing in.",
+    usernameLabel: "Username",
+    passwordLabel: "Password",
+    credentialsFile: "Credentials file: {{path}}",
+    copyPassword: "Copy password",
+    copied: "Copied",
+    goSignIn: "Sign in",
+    createFailed: "The administrator account could not be created.",
+    retry: "Try again",
+    checkFailed: "Could not confirm this instance's state.",
+  },
+
   emotions: {
     warm: { label: "Warm", desc: "Affectionate and caring" },
     playful: { label: "Playful", desc: "Light-hearted and joking" },

@@ -21,7 +21,11 @@ import { render, waitFor } from "@testing-library/react";
 const navigate = vi.fn();
 
 /** What the server answers. */
-let setupAnswer: { hasLlmProvider: boolean; hasUserProvider: boolean } | undefined;
+let setupAnswer:
+  | { hasLlmProvider: boolean; hasUserProvider: boolean; needsBootstrap?: boolean }
+  | undefined;
+/** Whether the browser carries a session. */
+let authenticated = true;
 /** Whether the answer arrived after the page was opened. */
 let fetchedAfterMount = false;
 
@@ -39,7 +43,7 @@ vi.mock("@/lib/trpc", () => ({
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({
     user: { id: 1, username: "tester" },
-    isAuthenticated: true,
+    isAuthenticated: authenticated,
     loading: false,
     error: null,
     logout: vi.fn(),
@@ -68,6 +72,7 @@ describe("the front page", () => {
     vi.clearAllMocks();
     setupAnswer = { hasLlmProvider: false, hasUserProvider: false };
     fetchedAfterMount = true;
+    authenticated = true;
   });
 
   it("sends the user to the wizard when there is no model service", async () => {
@@ -87,6 +92,22 @@ describe("the front page", () => {
       expect(screen_lobby()).toBeTruthy();
     });
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("sends a first visit to the new-or-restore choice on an empty instance", async () => {
+    /**
+     * A brand-new instance has no account, so there is nobody to sign in
+     * and nothing to show on the landing page: the first-run page asks
+     * "new or restore" before any account exists (C8.3).
+     */
+    authenticated = false;
+    setupAnswer = { hasLlmProvider: false, hasUserProvider: false, needsBootstrap: true };
+
+    render(<HomePage />);
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith("/setup", { replace: true });
+    });
   });
 
   it("does not decide on an answer that was already cached", async () => {

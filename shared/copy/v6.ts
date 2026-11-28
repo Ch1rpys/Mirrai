@@ -1860,6 +1860,24 @@ export const V6 = {
     en: "The backup could not be downloaded.",
   },
 
+  // ── The first-run choice (C8.3) ──────────────────────────────────
+  "setup.created": {
+    zh: "管理员账号已经建好。密码只显示这一次，也写进了数据目录里的 first-run-credentials.txt。",
+    en: "The administrator account is ready. The password is shown only this once and was also written to first-run-credentials.txt in the data directory.",
+  },
+  "setup.errorManual": {
+    zh: "这个实例设成了手动注册：请用注册表单创建第一个账号。",
+    en: "This instance is set to manual registration: create the first account with the sign-up form.",
+  },
+  "setup.errorAlreadySetUp": {
+    zh: "这个实例已经有账号了，不能再建管理员。",
+    en: "This instance already has an account; no administrator can be created.",
+  },
+  "setup.errorFailed": {
+    zh: "管理员账号没有建成。请再试一次，或者用注册表单创建账号。",
+    en: "The administrator account could not be created. Try again, or create an account with the sign-up form.",
+  },
+
   "import.format.monologue": {
     zh: "TA 写的信、日记、文章",
     en: "Letters, diaries and articles they wrote",

@@ -1,14 +1,18 @@
 /**
  * First-run bootstrap.
  *
- * A self-hosted instance with no account is unusable, and a single-user
- * desktop install should not require the operator to click through a
- * registration form before anything works. When the database has no users at
- * all, this creates a local administrator and writes its credentials to a
- * file the operator can read.
+ * A self-hosted instance with no account is unusable. There are two ways
+ * to get the first one, and the default is to ask:
  *
- * Set `MIRRAI_BOOTSTRAP_ADMIN=manual` to disable this and require
- * registration through the UI instead.
+ *  - `MIRRAI_BOOTSTRAP_ADMIN=ask` (the default) leaves the instance empty
+ *    until the first-run page has asked "new or restore". "New" calls
+ *    `createFirstAdminAccount` while the instance is still empty, so a
+ *    restore still meets the empty-instance rule the manual sets (C8.3).
+ *  - `MIRRAI_BOOTSTRAP_ADMIN=auto` keeps the old zero-config boot: an
+ *    administrator is created at boot and its credentials are written to
+ *    a file the operator can read.
+ *  - `MIRRAI_BOOTSTRAP_ADMIN=manual` never creates an account; the
+ *    operator registers through the UI.
  */
 import { randomBytes } from "crypto";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
@@ -110,25 +114,37 @@ export interface BootstrapResult {
   username?: string;
   password?: string;
   credentialsPath?: string;
+  /**
+   * Why nothing was created, when nothing was created.
+   *
+   * "exists"   — the instance already has a user (a caller that lost the
+   *              race to the unique index also gets this).
+   * "disabled" — the configured mode does not create accounts at boot.
+   * "failed"   — the database or the file system refused.
+   */
+  reason?: "exists" | "disabled" | "failed";
 }
 
 /**
  * Creates the first administrator when the instance has no users.
  *
+ * This is the shared half of the two entry points: the boot path uses it
+ * when `MIRRAI_BOOTSTRAP_ADMIN=auto`, and the first-run page's "create"
+ * choice calls it while the instance is still empty. The mode switch lives
+ * in `bootstrapAdminAccount`; the setup route checks the mode itself
+ * before calling this.
+ *
  * Never throws: a failure here must not stop the server from booting — the
- * operator can still register through the UI.
+ * operator can still register through the UI or try again from the
+ * first-run page.
  */
-export async function bootstrapAdminAccount(): Promise<BootstrapResult> {
-  if (ENV.bootstrapAdmin === "manual") {
-    return { created: false };
-  }
-
+export async function createFirstAdminAccount(): Promise<BootstrapResult> {
   try {
     const userIds = await db.getAllUserIds();
-    if (userIds.length > 0) return { created: false };
+    if (userIds.length > 0) return { created: false, reason: "exists" };
   } catch (e) {
     console.warn("[Bootstrap] Could not check for existing users:", e);
-    return { created: false };
+    return { created: false, reason: "failed" };
   }
 
   try {
@@ -184,6 +200,19 @@ export async function bootstrapAdminAccount(): Promise<BootstrapResult> {
     return { created: true, username: ADMIN_USERNAME, password, credentialsPath };
   } catch (e) {
     console.error("[Bootstrap] Failed to create the administrator account:", e);
-    return { created: false };
+    return { created: false, reason: "failed" };
   }
+}
+
+/**
+ * The boot-time entry point.
+ *
+ * "ask" deliberately creates nothing: the first-run page asks "new or
+ * restore" while the instance is still empty, and a restore has to meet an
+ * empty instance. "manual" asks the operator to register. Only "auto"
+ * keeps the old zero-config boot.
+ */
+export async function bootstrapAdminAccount(): Promise<BootstrapResult> {
+  if (ENV.bootstrapAdmin !== "auto") return { created: false, reason: "disabled" };
+  return createFirstAdminAccount();
 }

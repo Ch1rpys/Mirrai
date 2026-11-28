@@ -285,11 +285,17 @@ export const ENV = {
     | "strict",
 
   /**
-   * Whether to create a local admin account when the database has no users.
-   * "auto" keeps the single-user desktop experience zero-config; "manual"
-   * requires the operator to register through the UI.
+   * What the first start does when the database has no users.
+   *
+   * "ask" (the default) sends the operator to the first-run page, which
+   * asks whether to create a local administrator or restore a backup into
+   * the empty instance. "auto" keeps the old zero-config behaviour: the
+   * administrator is created at boot and its credentials are written next
+   * to the data. "manual" never creates an account — the operator
+   * registers through the interface.
    */
-  bootstrapAdmin: (process.env.MIRRAI_BOOTSTRAP_ADMIN ?? "auto").toLowerCase() as
+  bootstrapAdmin: (process.env.MIRRAI_BOOTSTRAP_ADMIN ?? "ask").toLowerCase() as
+    | "ask"
     | "auto"
     | "manual",
 

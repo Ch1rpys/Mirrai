@@ -810,6 +810,7 @@ import DescribedFidelityNote from "./components/v6/DescribedFidelityNote";
 import LockedPersonaCard from "./components/v6/LockedPersonaCard";
 import UsagePanel from "./components/v6/UsagePanel";
 import RestoreBackupPanel from "./components/v6/RestoreBackupPanel";
+import Setup from "./pages/Setup";
 import ApiKeys from "./components/v6/ApiKeys";
 import PersonaBundle from "./components/v6/PersonaBundle";
 import BotChannels from "./components/v6/BotChannels";
@@ -1077,6 +1078,19 @@ describe("every control has a name", () => {
     } finally {
       vi.stubGlobal("fetch", originalFetch);
     }
+  });
+
+  it("on the first-run choice page", () => {
+    /**
+     * The two ways to start: create the local account, or restore a
+     * backup into the empty instance (C8.3). Both are buttons, so both
+     * have to carry a name.
+     */
+    renderPage(<Setup />);
+    expect(screen.getByTestId("setup-new")).toBeInTheDocument();
+    expect(screen.getByTestId("setup-restore")).toBeInTheDocument();
+    expect(drawnControls()).toBeGreaterThan(1);
+    expect(unnamedControls()).toEqual([]);
   });
 
   it("in the mailbox page", () => {

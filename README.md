@@ -759,7 +759,7 @@ letters             -- 信 (写给分身 / 等 TA 回来再说), 回信是延迟
 | `PERSONA_AI_TRANSPARENCY` | AI 身份透明：`true`= 被认真询问时承认是 AI；`false` = 完全沉浸模式 | `true` |
 | `ALLOWED_ORIGINS` | 允许发起写操作的其他来源（逗号分隔）。同源始终允许 | 空 |
 | `COOKIE_SAMESITE` | 会话 Cookie 的 SameSite 策略：`lax`（默认）/ `none` / `strict` | `lax` |
-| `MIRRAI_BOOTSTRAP_ADMIN` | 首次运行自动创建本地管理员：`auto` / `manual` | `auto` |
+| `MIRRAI_BOOTSTRAP_ADMIN` | 首次运行的处理方式：`ask`（空实例先问「新建还是还原」）/ `auto`（自动建本地管理员）/ `manual`（注册表单） | `ask` |
 | `MIRRAI_DATA_ROOT` | 首次运行凭据与数据文件的存放目录 | UPLOAD_DIR 的上级目录 |
 | `SAFETY_RESOURCES_FILE` | 危机支持资源清单的覆盖文件（JSON） | 空（用内置清单） |
 | `REMINDER_QUIET_HOURS` | 主动提醒的免打扰时段 | `23:00-08:00` |

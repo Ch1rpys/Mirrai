@@ -16,7 +16,12 @@ vi.mock("../_core/password", () => ({
   hashPassword: (...a: unknown[]) => hashPassword(...(a as [])),
 }));
 
-import { bootstrapAdminAccount, generatePassword, resolveDataRoot } from "./bootstrap";
+import {
+  bootstrapAdminAccount,
+  createFirstAdminAccount,
+  generatePassword,
+  resolveDataRoot,
+} from "./bootstrap";
 import { ENV } from "../_core/env";
 
 let dataRoot: string;
@@ -40,7 +45,7 @@ beforeEach(() => {
 
 afterEach(() => {
   ENV.dataRoot = originalDataRoot ?? "";
-  ENV.bootstrapAdmin = (originalBootstrap ?? "auto") as "auto" | "manual";
+  ENV.bootstrapAdmin = (originalBootstrap ?? "ask") as "ask" | "auto" | "manual";
   fs.rmSync(dataRoot, { recursive: true, force: true });
 });
 
@@ -158,6 +163,47 @@ describe("bootstrapAdminAccount", () => {
     const result = await bootstrapAdminAccount();
 
     expect(result.created).toBe(false);
+    expect(result.reason).toBe("disabled");
+    expect(createUser).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The default leaves the instance empty on purpose (C8.3).
+   *
+   * The first-run page asks "new or restore", and a restore only accepts an
+   * empty instance — so the boot must not create the administrator before
+   * the operator has chosen. Otherwise the restore half of the choice would
+   * always arrive too late.
+   */
+  it("does nothing on boot while the first start waits for the new-or-restore choice", async () => {
+    ENV.bootstrapAdmin = "ask";
+    const result = await bootstrapAdminAccount();
+
+    expect(result.created).toBe(false);
+    expect(result.reason).toBe("disabled");
+    expect(createUser).not.toHaveBeenCalled();
+    expect(fs.existsSync(path.join(dataRoot, "first-run-credentials.txt"))).toBe(false);
+  });
+
+  it("creates the administrator on demand while the instance is empty, whatever the boot mode", async () => {
+    ENV.bootstrapAdmin = "ask";
+
+    const result = await createFirstAdminAccount();
+
+    expect(result.created).toBe(true);
+    expect(result.username).toBe("admin");
+    expect(result.password).toBeTruthy();
+    expect(createUser).toHaveBeenCalledTimes(1);
+    expect(fs.existsSync(path.join(dataRoot, "first-run-credentials.txt"))).toBe(true);
+  });
+
+  it("does not create a second administrator through the on-demand path", async () => {
+    getAllUserIds.mockResolvedValue([1]);
+
+    const result = await createFirstAdminAccount();
+
+    expect(result.created).toBe(false);
+    expect(result.reason).toBe("exists");
     expect(createUser).not.toHaveBeenCalled();
   });
 

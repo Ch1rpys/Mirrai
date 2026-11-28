@@ -17,6 +17,7 @@ import AppLock from "./components/v6/AppLock";
 import EncryptionUnlockGate from "./components/v6/EncryptionUnlockGate";
 
 const Login = lazy(() => import("./pages/Login"));
+const Setup = lazy(() => import("./pages/Setup"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Analytics = lazy(() => import("./pages/Analytics"));
 const Diary = lazy(() => import("./pages/Diary"));
@@ -71,6 +72,7 @@ function Router() {
           <Route path="/persona/new/questionnaire" component={Questionnaire} />
           <Route path="/persona/new/interview" component={Interview} />
           <Route path="/login" component={Login} />
+          <Route path="/setup" component={Setup} />
           <Route path="/settings" component={Settings} />
           <Route path="/analytics" component={Analytics} />
           <Route path="/diary" component={Diary} />

@@ -324,8 +324,10 @@ open "http://localhost:${PORT}"
 
 echo ""
 
-# On a fresh install the server creates a local administrator and writes the
-# credentials here. Show them — otherwise the operator cannot sign in.
+# On a fresh install the first-run page asks whether to create an account
+# or restore a backup. If the operator chooses to create one, the server
+# writes the credentials here; print them when they appear (the page shows
+# them once too).
 CRED_FILE="$DATA_ROOT/first-run-credentials.txt"
 for i in $(seq 1 10); do
   [ -f "$CRED_FILE" ] && break

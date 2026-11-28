@@ -7,6 +7,7 @@
  */
 import * as db from "../db";
 import { registry } from "../llm";
+import { ENV } from "../_core/env";
 
 export interface SetupStatus {
   /** True when the database has no users at all. */
@@ -26,6 +27,15 @@ export interface SetupStatus {
   hasUserProvider: boolean;
   /** True when the database could not be reached. */
   databaseUnavailable: boolean;
+  /**
+   * How the first-run page gets its first account (C8.3).
+   *
+   * "create" — this app generates a local administrator and shows the
+   *            password once (the default; `ask`/`auto` both do this).
+   * "register" — the operator types their own account into the sign-up
+   *            form (`MIRRAI_BOOTSTRAP_ADMIN=manual`).
+   */
+  firstRunAccount: "create" | "register";
 }
 
 export async function getSetupStatus(userId?: number | null): Promise<SetupStatus> {
@@ -58,5 +68,8 @@ export async function getSetupStatus(userId?: number | null): Promise<SetupStatu
     hasLlmProvider,
     hasUserProvider,
     databaseUnavailable,
+    // The first-run page only asks with `needsBootstrap`; this tells it
+    // which "new" means while it is there.
+    firstRunAccount: ENV.bootstrapAdmin === "manual" ? "register" : "create",
   };
 }

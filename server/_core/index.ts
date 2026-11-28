@@ -21,6 +21,7 @@ import { registerChatStreamRoute } from "../chat/stream-route";
 import { attachCallServer } from "../chat/call";
 import { registerImportUploadRoute } from "../importers/upload-route";
 import { registerBackupRoutes } from "../backup/route";
+import { registerSetupRoutes } from "../bootstrap/setup-route";
 import { registerOpenAiCompatRoutes } from "../openai-compat/route";
 import { registerPersonaBundleRoutes } from "../personas/bundle-route";
 import { bootstrapAdminAccount } from "../bootstrap/bootstrap";
@@ -154,6 +155,9 @@ async function startServer() {
   registerImportUploadRoute(app);
   // Full backup download and first-run restore (C8.3).
   registerBackupRoutes(app);
+  // The first-run page's "new" choice: create the local administrator
+  // while the instance is still empty (C8.3).
+  registerSetupRoutes(app);
   // The OpenAI-compatible endpoint (C9.2). Keyed by its own Bearer token,
   // so it is not behind the cookie-based CSRF guard.
   registerOpenAiCompatRoutes(app);

@@ -241,6 +241,31 @@ export const zhHant = {
     "switchToLogin": "去登錄",
     "footer": "每一段記憶，都值得被妥善安放"
   },
+  "setup": {
+    "kicker": "第一次啟動",
+    "title": "這臺 Mirrai 還是空的",
+    "subtitle": "先選一種開始的方式。賬號建好之後，備份與還原在設置 → 數據裡隨時可用。",
+    "newTitle": "新建一個",
+    "newDescription": "在這臺機器上創建一個管理員賬號。密碼只顯示一次，也會寫進數據目錄裡的 first-run-credentials.txt。",
+    "newAction": "新建賬號",
+    "creating": "正在創建…",
+    "registerDescription": "用註冊表單創建第一個賬號，用戶名和密碼由你自己定。",
+    "registerAction": "去註冊",
+    "restoreTitle": "從備份還原",
+    "restoreDescription": "把以前（或另一臺機器上）的備份還原到這個空實例。只能還原到全新的 Mirrai。",
+    "restoreAction": "還原備份",
+    "credentialsTitle": "管理員賬號已經建好",
+    "credentialsNote": "這是唯一一次顯示密碼。抄下來，或者稍後從數據目錄裡的 first-run-credentials.txt 讀取；登錄後可以改。",
+    "usernameLabel": "用戶名",
+    "passwordLabel": "密碼",
+    "credentialsFile": "憑據文件：{{path}}",
+    "copyPassword": "複製密碼",
+    "copied": "已複製",
+    "goSignIn": "去登錄",
+    "createFailed": "管理員賬號沒有建成。",
+    "retry": "再試一次",
+    "checkFailed": "沒有確認這個實例的狀態。"
+  },
   "emotions": {
     "warm": {
       "label": "溫柔",

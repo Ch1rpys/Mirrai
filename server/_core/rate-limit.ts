@@ -337,6 +337,21 @@ export const RATE_LIMITS = {
     scope: "ip",
   } as RateLimitRule,
   /**
+   * Creating the first administrator (C8.3).
+   *
+   * The route only works while the instance has no users, so there is no
+   * account to key the limit by; it is by IP. A person needs one call;
+   * ten in fifteen minutes leaves room for a retry after a typo in the
+   * database's name, and not enough for a script to race the operator
+   * through the whole first-run window.
+   */
+  firstRunAdmin: {
+    name: "first-run-admin",
+    limit: 10,
+    windowMs: 15 * 60_000,
+    scope: "ip",
+  } as RateLimitRule,
+  /**
    * The consent page (C10.3).
    *
    * The page is opened by somebody with no account, so the limit is by
