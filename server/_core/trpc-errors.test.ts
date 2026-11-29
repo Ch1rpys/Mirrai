@@ -128,6 +128,26 @@ describe("the errors the client is told", () => {
     expect(formatted.message).not.toMatch(/server/i);
   });
 
+  it("passes a precondition message the app wrote itself", () => {
+    /**
+     * C8.5 rejects an encrypted account's new family share with
+     * PRECONDITION_FAILED and a sentence written for the reader. The
+     * formatter replaces the generic codes with app copy; this one has
+     * to reach the screen unchanged, otherwise the reason disappears.
+     */
+    const message = "这个账号启用了内容加密，不能新建家庭分享。";
+    const error = new TRPCError({ code: "PRECONDITION_FAILED", message });
+    const formatted = formatErrorForClient({
+      shape: {
+        message,
+        code: -32012,
+        data: { code: "PRECONDITION_FAILED", httpStatus: 412 },
+      },
+      error,
+    });
+    expect(formatted.message).toBe(message);
+  });
+
   it("passes the app's own message through", () => {
     const error = new TRPCError({ code: "BAD_REQUEST", message: "A message the app wrote." });
     const formatted = formatErrorForClient({
