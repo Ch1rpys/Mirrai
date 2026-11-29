@@ -73,6 +73,17 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        #if DEBUG
+        // Test-only: with a simulated push (xcrun simctl push) this is how a
+        // simulator check sees which custom fields actually reached the app.
+        // Only the routing fields are printed — never the notification text.
+        let userInfo = notification.request.content.userInfo
+        NSLog(
+            "MirraiShell debug: notification delivered url=%@ kind=%@",
+            (userInfo["url"] as? String) ?? "-",
+            (userInfo["kind"] as? String) ?? "-"
+        )
+        #endif
         completionHandler([.banner, .list, .sound])
     }
 
@@ -85,6 +96,12 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
+        #if DEBUG
+        NSLog(
+            "MirraiShell debug: notification tapped url=%@",
+            (userInfo["url"] as? String) ?? "-"
+        )
+        #endif
         if let path = userInfo["url"] as? String {
             webViewController.open(path: path)
         }

@@ -73,7 +73,40 @@ final class WebViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         openConfiguredServer()
+        #if DEBUG
+        applyDebugLaunchArguments()
+        #endif
     }
+
+    #if DEBUG
+    /// Test-only hooks. They are compiled into Debug builds only and have no
+    /// effect on Release: the shell's whole push/tap path normally needs a real
+    /// iPhone and a real APNs token, neither of which a Simulator has.
+    ///
+    /// `-MirraiDebugPushToken <token>` hands the page a token exactly the way
+    /// APNs would (`window.mirraiNativeOnToken`), so the native-to-page half of
+    /// the bridge can be checked on a Simulator.
+    /// `-MirraiDebugOpenPath /chat/7` runs the same navigation a notification
+    /// tap runs (`open(path:)`), so tap routing can be checked against a real
+    /// server without driving the Simulator's notification UI.
+    private func applyDebugLaunchArguments() {
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-MirraiDebugPushToken"),
+           index + 1 < arguments.count {
+            let token = arguments[index + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.setPushToken(token)
+            }
+        }
+        if let index = arguments.firstIndex(of: "-MirraiDebugOpenPath"),
+           index + 1 < arguments.count {
+            let path = arguments[index + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                self?.open(path: path)
+            }
+        }
+    }
+    #endif
 
     // MARK: - Configuration and loading
 
