@@ -893,11 +893,13 @@ describe("refreshing the adapter voice profile (B9.1)", () => {
     // routes, which is how they used to miss the refresh until the next
     // chat turn.
     const repo = path.resolve(__dirname, "..");
+    // Match the call itself, not just an identifier: keeping the import
+    // or a comment while deleting the call is the regression that matters.
     expect(readFileSync(path.join(repo, "collectors/jobs.ts"), "utf8")).toMatch(
-      /refreshAdapterVoiceProfile/,
+      /await refreshAdapterVoiceProfile\(\{/,
     );
     expect(readFileSync(path.join(repo, "personas/bundle.ts"), "utf8")).toMatch(
-      /refreshAdapterVoiceProfile/,
+      /await refreshAdapterVoiceProfile\(\{/,
     );
   });
 });

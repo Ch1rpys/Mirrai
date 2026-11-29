@@ -533,7 +533,17 @@ export class FeishuAdapter implements ChannelAdapter {
       return botOpenId;
     };
 
-    const dispatcher = new lark.EventDispatcher().register({
+    /**
+     * The dispatcher takes its options as an object.
+     *
+     * The SDK destructures `params` in the constructor, so a bare
+     * `new EventDispatcher()` throws `Cannot destructure property
+     * 'encryptKey' of 'params' as it is undefined` before the long
+     * connection is even attempted — the real channel could not start.
+     * The adapter tests mocked the class without a constructor, so the
+     * call-site regression was invisible.
+     */
+    const dispatcher = new lark.EventDispatcher({}).register({
       "im.message.receive_v1": async (data: any) => {
         // Feishu expects a reply within three seconds. The conversation takes
         // far longer than that, so it is started in the background and the

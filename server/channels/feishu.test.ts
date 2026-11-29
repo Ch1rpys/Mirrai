@@ -20,6 +20,16 @@ vi.mock("@larksuiteoapi/node-sdk", () => ({
     im = { v1: { message: { create: async () => ({ code: 0 }) } } };
   },
   EventDispatcher: class {
+    constructor(params?: unknown) {
+      // The real SDK destructures its params in the constructor: a bare
+      // `new EventDispatcher()` throws. Mirroring that keeps the adapter
+      // test honest about the call site.
+      if (!params || typeof params !== "object") {
+        throw new TypeError(
+          "Cannot destructure property 'encryptKey' of 'params' as it is undefined.",
+        );
+      }
+    }
     register() {
       return this;
     }

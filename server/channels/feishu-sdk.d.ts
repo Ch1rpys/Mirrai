@@ -47,6 +47,19 @@ declare module "@larksuiteoapi/node-sdk" {
   }
 
   export class EventDispatcher {
+    /**
+     * The real SDK destructures this object in the constructor, so the
+     * argument is required at runtime even though the SDK's own type
+     * ships the parameter as an object. Mirrai passes `{}` — it uses the
+     * long connection, not the webhook path that needs a token or key.
+     */
+    constructor(params: {
+      verificationToken?: string;
+      encryptKey?: string;
+      cache?: unknown;
+      logger?: unknown;
+      loggerLevel?: unknown;
+    });
     register(handlers: Record<string, (data: any) => unknown>): FeishuEventDispatcher;
   }
 

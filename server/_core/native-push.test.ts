@@ -495,6 +495,8 @@ describe("the small helpers", () => {
     // The connection factory is injectable so the stream can be driven
     // here without a network.
     const handlers: Record<string, Array<(arg?: any) => void>> = {};
+    const requested: any[] = [];
+    const ended: unknown[] = [];
     const stream: any = {
       setEncoding: () => stream,
       on(event: string, handler: (arg?: any) => void) {
@@ -505,7 +507,8 @@ describe("the small helpers", () => {
         (handlers.timeout ??= []).push(handler);
         return stream;
       },
-      end: () => {
+      end: (payload?: unknown) => {
+        ended.push(payload);
         handlers.response?.[0]?.({ ":status": 410 });
         handlers.data?.[0]?.("Unregistered");
         handlers.end?.[0]?.();
@@ -513,7 +516,10 @@ describe("the small helpers", () => {
     };
     const client: any = {
       on: () => client,
-      request: () => stream,
+      request: (headers: unknown) => {
+        requested.push(headers);
+        return stream;
+      },
       close: () => undefined,
     };
     const connect = vi.fn(() => client) as any;
@@ -524,6 +530,15 @@ describe("the small helpers", () => {
       payload: "{}",
     } as any);
     expect(connect).toHaveBeenCalledWith("https://api.push.apple.com");
+    // The request the stream is built from is part of the transport, not
+    // an implementation detail: the path carries the device token and the
+    // headers carry the provider JWT.
+    expect(requested[0]).toMatchObject({
+      ":method": "POST",
+      ":path": "/3/device/abc",
+      authorization: "bearer x",
+    });
+    expect(ended).toEqual(["{}"]);
     expect(response).toEqual({ status: 410, reason: "Unregistered" });
   });
 });
