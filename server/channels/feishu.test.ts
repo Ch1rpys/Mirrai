@@ -417,6 +417,14 @@ describe("the Feishu adapter", () => {
   let stateStatus: string | null;
 
   beforeEach(async () => {
+    /**
+     * The adapter keeps its connections in a module-level map, so a
+     * test could inherit the previous test's connection: the first
+     * start raced test left an entry behind and the next test passed
+     * for the wrong reason. Close anything left before resetting the
+     * fake SDK's counters.
+     */
+    await feishuAdapter.stopAll();
     sdk.ws.length = 0;
     sdk.started = 0;
     sdk.closed = 0;
