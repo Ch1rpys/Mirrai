@@ -52,10 +52,13 @@ describe("the adapter command", () => {
     expect(docs).toContain("MIRRAI_ADAPTER_FUSION");
     expect(docs).toContain("mlx-lm");
     expect(docs).toContain("llama.cpp");
-    // The status is 🟡: the implementation is complete and machine-checked,
-    // but no model was trained and the effect is not measured.
-    expect(docs).toContain("真实效果未量");
-    expect(docs).toContain("没有真正训练过");
+    // The status is now measured on one machine (2026-11-29): the
+    // documentation has to state the real training and blind measurement, the
+    // honest negatives, and keep the remaining gaps visible.
+    expect(docs).toContain("真实训练");
+    expect(docs).toContain("盲测");
+    expect(docs).toContain("没有测出");
+    expect(docs).toContain("Windows");
     expect(docs).toContain("回退");
     expect(docs).toContain("本机");
   });

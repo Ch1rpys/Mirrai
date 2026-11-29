@@ -131,4 +131,38 @@
 
 **这次实测发现并修掉的问题**：Qwen3 的 chat template 默认开启 thinking；用几十个 token 的预算请求时，服务器把 reasoning 放进 `reasoning` 字段、`content` 为 null，应用的 OpenAI 解析拿到空回复。修法：4-bit MLX 转换后把 `chat_template.jinja`（或旧格式 `tokenizer_config.json`）的模板固定 `enable_thinking = false`；PEFT 训练/推理脚本也显式传 `enable_thinking=False`。修后同一请求返回正常 content。另外 `server-manager` 的健康检查原先打 `/v1/health`（PEFT 是根 `/health`，MLX 没有 `/health`），已改成先试根 `/health`、再试 `/v1/models`。
 
-**边界**：这是 1.7B + MLX + 合成数据的冒烟，不是真实记录、不是质量评估；没有跑 4B、CPU、CUDA、ROCm 的 4-bit 训练/推理；没有走设置页/数据库的完整 UI 链路。真实显存（GPU）与量化质量损失仍需在对应硬件上测。
+**边界**：这是 1.7B + MLX + 合成数据的冒烟，不是真实记录、不是质量评估；没有跑 4B、CPU、CUDA、ROCm 的 4-bit 训练/推理；没有走设置页/数据库的完整 UI 链路。真实显存（GPU）与量化质量损失仍需在对应硬件上测。**2026-11-29 的真实语料版（1.7B ×3、4B ×1、四种配置、盲测）见 §10。**
+
+## 10. 真实数据上的 1.7B / 4B 实测（2026-11-29）
+
+数据与测量方法见 [本地适配器文档五点五节](local-adapter.md)：三份受控语料经应用自己的导入/留出/导出/训练链路，在 M5 Max 上用 MLX 路线真实训练；强模型是真实 MiniMax-M3.1-Flash；盲测裁判也是 MiniMax 模型（不是人）。
+
+### 10.1 两个档位的真实数字
+
+| 项 | Qwen3-1.7B | Qwen3-4B-Instruct-2507 |
+|---|---|---|
+| revision | `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` | `cdbee75f17c01a7cc42f958dc650907174af0554` |
+| 下载 | 4.08 GB（应用下载器，huggingface.co，217.3 s 早前实测） | 8.06 GB（ModelScope；本机到 HF CDN 只有约 60 KB/s，ModelScope 约 6.5 MB/s；三个权重分片按 HF LFS sha256 校验通过：`75311d91…` / `0b48adbb…` / `7dd39cc…`） |
+| 转 4-bit MLX | 934 MB / 4.501 bits/weight | 2.1 GB / 4.501 bits/weight，1.6 s（`model.safetensors` sha256 `2a73c6c2…`；1.7B 的为 `c36f6f1e…`） |
+| 训练（阿哲数据、400 iters、16 层、rank 8、batch 2、seq 2048） | wall 38.2 s、峰值 RSS 1.369 GB、适配器 19.95 MB、权重 sha256 `26440663…` | wall 66.2 s、峰值 RSS 2.669 GB、适配器 29.38 MB、权重 sha256 `924f1abc…` |
+| 本地服务冷启动（spawn → `/v1/models` 可用） | 848 ms；首个短请求 554 ms | 894 ms；首个短请求 636 ms |
+| 整条回复延迟（12 条提示均值，含提示词处理与生成） | 158 ms | 242 ms |
+| 浅融合（3 条候选 + 重排）均值 | 358 ms | 467 ms |
+
+### 10.2 质量对比：4B 没有比 1.7B 更好
+
+同一套阿哲 12 条留出提示、同一盲测协议（12 对/格）：
+
+- 两个档位都明显强于「强模型单独」：整条回复 vs 强模型都是 **11:1**，融合 vs 强模型都是 **11:1**。
+- **4B vs 1.7B 直接对比：整条回复 1.7B 胜 7:5，融合 6:6**；fp 距离 4B 0.081/0.073 对 1.7B 0.054/0.031（1.7B 更近）。
+- 语气参考模式的提示（4B 生成）在 4B 那一轮里 vs 强模型是 8:4（1.7B 是 6:6），但这是 12 对的小差异，不能当作结论。
+
+所以在这份数据、这个训练预算（400 iters、rank 8）下，**「4B 固定档更高质量」没有测出来**：它更慢、更占内存，风格贴合度略差。固定档位仍按显存选 4B 的理由是「更长上下文与更复杂内容上的余量」，那不在这次 12 条短句测量的覆盖范围内；如果后续在真实记录上重复出现「4B 不更好」，应当把 Apple Silicon ≥16 GB 的默认档改回 1.7B。
+
+### 10.3 仍然没验的
+
+- Windows/Linux（PEFT + bitsandbytes 4-bit）与 AMD ROCm：一次都没跑过；`train_peft.py` / `serve_peft.py` 只有 `py_compile` 与单测。
+- 纯 CPU 训练：没有跑过。
+- 量化质量损失（4-bit vs fp16/bf16 的输出差异）：没有单独测。
+- 真实显存（GPU）：没有 GPU 机器，表里的 GPU 数字仍是估算。
+- 真人判断：这一轮的裁判是模型。
