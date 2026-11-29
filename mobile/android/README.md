@@ -46,24 +46,31 @@ Do not commit a real address: the repository ships the
 
 ## 3. Build
 
-Requirements: Android Studio (with an SDK that has API 35 installed) or a Gradle
-8.x + Android SDK command-line setup, and a JDK suitable for Android Gradle
-Plugin 8.7 (Android Studio's bundled JDK is the simplest choice).
+Requirements: Android Studio (with an SDK that has API 35 installed) or an
+Android SDK command-line setup, plus a **JDK 17–21** — Android Gradle Plugin
+8.7.3 does not run on Java 25. Android Studio's bundled JDK is the simplest
+choice; with Homebrew, `brew install openjdk@21` and point `JAVA_HOME` at it.
 
 With Android Studio: open the `mobile/android` directory as a project and run
 the `app` configuration.
 
-Without Android Studio, generate a wrapper once, then build:
+Without Android Studio:
 
 ```
 cd mobile/android
-gradle wrapper --gradle-version 8.10.2
-./gradlew assembleDebug
+JAVA_HOME=/path/to/jdk-21 ./gradlew assembleDebug
 ```
 
-The Google Services plugin is applied unconditionally, so a build without
-`app/google-services.json` fails. That is intentional: FCM cannot work without
-the Firebase project configuration.
+The Gradle wrapper is committed (Gradle 8.10.2; AGP 8.7.3 is not compatible with
+Gradle 9), so no system Gradle is needed.
+
+`app/google-services.json` is only required for a build with working push:
+**debug builds without it succeed and run with push disabled**
+(`BuildConfig.MIRRAI_FCM_CONFIGURED` is false; the page's `getPushToken()`
+returns `""` and `FirebaseMessaging` is never touched). A **release build
+without it fails on purpose** in `preReleaseBuild` — never ship an APK that
+cannot receive push. Debug builds also enable WebView contents debugging
+(`chrome://inspect`); release builds keep it off.
 
 ## 4. Install and run
 
@@ -115,5 +122,7 @@ properties file there too if you introduce one.
 
 No icons or launcher artwork are shipped (the app builds; the launcher shows the
 system default), no Play Store metadata, and no Google Play data safety
-declarations. Everything in the top-level NOT VERIFIED section applies here as
-well: this project has never been built or run on a device.
+declarations. The project has been built, installed and launched on an API 35
+emulator without Firebase (2026-11-29), but never signed for or run on a real
+phone, and never received an FCM message. Everything in the top-level NOT
+VERIFIED section applies here as well.
