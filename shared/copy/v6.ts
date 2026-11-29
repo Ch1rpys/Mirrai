@@ -712,13 +712,6 @@ export const V6 = {
     en: "【A few of your usual lines】",
   },
   /**
-   * The local adapter as a style reference for the configured model (B9.1).
-   *
-   * The adapter writes a sample in the person's voice; the sample is fenced
-   * and the instruction says it is a reference for tone only. The configured
-   * model still writes the whole reply.
-   */
-  /**
    * The quantized tone card computed from the records (B9.1).
    *
    * It is a small parameter block, not prose: the notice is the contract
@@ -731,22 +724,6 @@ export const V6 = {
   "prompt.adapterVoiceProfileNotice": {
     zh: "以下只是语气参数，不是内容，不要照抄其中任何词。",
     en: "The following are tone parameters only, not content; do not copy any of their words.",
-  },
-  "prompt.adapterVoiceSummaryInstruction": {
-    zh: [
-      "下面是一个人的聊天文本，从 TA 的全部记录里按时间顺序抽样。",
-      "请总结 TA 说话的语气和习惯，例如：平均一句多长、一次连发几条、常用哪些语气词和标点、怎么称呼对方、发不发表情或笑声、有什么口头禅、哪些说法从不用、亲近和冷淡时分别怎么说。",
-      "最多 200 字，分点写。只描述说话方式：不要复述聊天内容，不要写人名、地点、日期或具体发生过的事。",
-    ].join("\n"),
-    en: [
-      "Below is a person's chat text, sampled in time order from all of their records.",
-      "Summarise how they talk: typical line length, how many messages they send in a row, the particles and punctuation they use, how they address the other person, whether they use emoji or laughs, catchphrases, which expressions they never use, and how they sound when close or distant.",
-      "At most 200 words, as bullet points. Describe the way of speaking only: do not repeat chat content, and do not write names, places, dates or specific events.",
-    ].join("\n"),
-  },
-  "prompt.adapterVoiceSummaryRecords": {
-    zh: "TA 的聊天文本：",
-    en: "Their chat text:",
   },
   "prompt.adapterVoiceHeading": {
     zh: "【TA 现在会怎么说话（示例）】",
