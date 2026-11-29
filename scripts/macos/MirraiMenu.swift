@@ -30,14 +30,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let appURL = URL(string: "http://localhost:3000")!
 
     /// The framework reads `Bundle.main.resourceURL` when it runs from
-    /// the .app; a plain binary is told where its resources are by the
-    /// build.
+    /// the .app. A plain binary keeps its resources next to itself (that
+    /// is only used for manual test runs; the shipped app is always a
+    /// bundle).
     private static let resourcesURL: URL = {
         if let bundled = Bundle.main.resourceURL {
             return bundled
         }
         return URL(fileURLWithPath: CommandLine.arguments[0])
-            .deletingLastPathComponent()
             .deletingLastPathComponent()
     }()
 
