@@ -135,6 +135,17 @@ async function invokePipeline(params: {
   providerName?: string;
   messages: LLMMessage[];
   options?: LLMOptions;
+  /**
+   * The persona and the distillation job this call belongs to (C8.9).
+   *
+   * `llm_usage` has a `jobId` column and a `usage.job` route, but no
+   * call ever set it: a distillation's ninety-odd calls were recorded
+   * with no persona and no job, so the cost panel's "what the last
+   * distillation spent" could only ever show its single last call. The
+   * whole run is one job row already; it is passed down here.
+   */
+  personaId?: number | null;
+  jobId?: number | null;
 }): Promise<string> {
   /**
    * The reason, not just "no provider".
@@ -146,6 +157,9 @@ async function invokePipeline(params: {
    */
   const outcome = await invokeForUserWithReason({
     ...params,
+    // The job id is a number on the skill job row and a string on the
+    // usage row (C8.9); the route that reads one back takes the string.
+    jobId: params.jobId != null ? String(params.jobId) : null,
     options: { ...params.options, purpose: params.options?.purpose ?? "distill" },
   });
   if (outcome.text == null) {
@@ -446,6 +460,9 @@ export async function describeImages(
   locale: Locale = "zh",
   /** Whose pictures these are — and whose key they go to. */
   userId?: number,
+  /** The persona and job the call is recorded under (C8.9). */
+  personaId?: number | null,
+  jobId?: number | null,
 ): Promise<string> {
   if (imageUrls.length === 0) return "";
 
@@ -522,6 +539,8 @@ export async function describeImages(
       providerName: providerName,
       messages: [{ role: "user", content }],
       options: { provider: providerName, maxTokens: 500 },
+      personaId: personaId ?? null,
+      jobId: jobId ?? null,
     });
     return response?.trim() || "";
   } catch (e) {
@@ -788,6 +807,8 @@ async function runIntakeStage(input: {
   userId: number;
   provider?: string;
   locale?: Locale;
+  personaId?: number | null;
+  jobId?: number | null;
 }): Promise<string> {
   const locale = input.locale ?? "zh";
   try {
@@ -813,6 +834,8 @@ async function runIntakeStage(input: {
         },
       ],
       options: { provider: input.provider, temperature: 0.3, maxTokens: 1200 },
+      personaId: input.personaId ?? null,
+      jobId: input.jobId ?? null,
     });
     return (response || "").trim();
   } catch (e) {
@@ -841,6 +864,8 @@ async function runWorkDimension(input: {
   /** The extraction stages run at a lower temperature than the default. */
   temperature?: number;
   locale?: Locale;
+  personaId?: number | null;
+  jobId?: number | null;
 }): Promise<{ analysis: string; document: string } | null> {
   const locale = input.locale ?? "zh";
   try {
@@ -868,6 +893,8 @@ async function runWorkDimension(input: {
         },
       ],
       options: { provider: input.provider, temperature: input.temperature },
+      personaId: input.personaId ?? null,
+      jobId: input.jobId ?? null,
     });
 
     const document = await invokePipeline({
@@ -885,6 +912,8 @@ async function runWorkDimension(input: {
         },
       ],
       options: { provider: input.provider, temperature: input.temperature },
+      personaId: input.personaId ?? null,
+      jobId: input.jobId ?? null,
     });
 
     return { analysis: analysis || "", document: document || "" };
@@ -914,6 +943,8 @@ async function runMerger(input: {
   /** The extraction stages run at a lower temperature than the default. */
   temperature?: number;
   locale?: Locale;
+  personaId?: number | null;
+  jobId?: number | null;
 }): Promise<string> {
   const locale = input.locale ?? "zh";
   try {
@@ -932,6 +963,8 @@ async function runMerger(input: {
         },
       ],
       options: { provider: input.provider, temperature: input.temperature },
+      personaId: input.personaId ?? null,
+      jobId: input.jobId ?? null,
     });
     return (merged || "").trim();
   } catch (e) {
@@ -1441,6 +1474,8 @@ async function runSkillPipelineOnce(
       userId,
       provider: input.provider,
       locale,
+      personaId,
+      jobId,
     });
 
     if (intakeNotes && jobId) {
@@ -1487,6 +1522,9 @@ async function runSkillPipelineOnce(
           temperature: preset.analysisTemperature,
           ...extra,
         },
+        // Every extraction call belongs to this run (C8.9).
+        personaId,
+        jobId,
       });
 
     let analysisResult = "";
@@ -1677,6 +1715,8 @@ async function runSkillPipelineOnce(
         },
       ],
       options: { provider: input.provider, temperature: preset.analysisTemperature },
+      personaId,
+      jobId,
     });
 
     // ── Stage 2b: the work dimension ───────────────────────────────────────
@@ -1704,6 +1744,8 @@ async function runSkillPipelineOnce(
         provider: input.provider,
         temperature: preset.analysisTemperature,
         locale,
+        personaId,
+        jobId,
       });
       workDocument = work?.document?.trim() || null;
     }
@@ -1735,6 +1777,8 @@ async function runSkillPipelineOnce(
           provider: input.provider,
           temperature: preset.analysisTemperature,
           locale,
+          personaId,
+          jobId,
         })) || null;
     }
 
@@ -1789,6 +1833,8 @@ async function runSkillPipelineOnce(
         },
       ],
       options: { provider: input.provider, temperature: preset.analysisTemperature },
+      personaId,
+      jobId,
     });
 
     const parsed = extractJsonObject(structuredRaw);
@@ -1801,6 +1847,8 @@ async function runSkillPipelineOnce(
       preset.maxImages,
       locale,
       userId,
+      personaId,
+      jobId,
     );
     /**
      * Video frames have their own budget (B7.10): four videos, three
@@ -1813,6 +1861,8 @@ async function runSkillPipelineOnce(
       12,
       locale,
       userId,
+      personaId,
+      jobId,
     );
     /**
      * The public voice (B7.12): a separate description, from the public

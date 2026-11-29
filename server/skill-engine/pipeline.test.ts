@@ -98,6 +98,15 @@ describe("the distillation pipeline", () => {
     pipelineRetryPolicy.delaysMs = [...originalDelays];
   });
 
+  it("files every model call under the persona and the distillation job (C8.9)", async () => {
+    invoke.mockReset().mockResolvedValue("{}");
+    await runSkillPipeline(input);
+    expect(invokeForUserWithReason.mock.calls.length).toBeGreaterThan(0);
+    for (const call of invokeForUserWithReason.mock.calls) {
+      expect(call[0]).toMatchObject({ personaId: 1, jobId: "7" });
+    }
+  });
+
   it("fences the persona's name, so an imported card cannot give instructions", async () => {
     /**
      * The name is the user's own writing — and a PNG character card is

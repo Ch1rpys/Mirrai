@@ -136,6 +136,34 @@ describe("usage.summary", () => {
     expect(result.from).toBe("2026-10-31T16:00:00.000Z");
   });
 
+  it("shows the whole distillation job, not its last call (C8.9)", async () => {
+    latestLlmUsageForPurpose.mockResolvedValue({
+      createdAt: new Date("2026-11-20T10:00:00.000Z"),
+      promptTokens: 1_112,
+      completionTokens: 1_925,
+      costMicros: null,
+      estimated: false,
+      jobId: "7",
+    });
+    sumLlmUsageForJob.mockResolvedValue({
+      calls: 98,
+      promptTokens: 361_513,
+      completionTokens: 171_495,
+      costMicros: null,
+      pricedCalls: 0,
+      estimatedCalls: 0,
+    });
+    const result = await appRouter.createCaller(ctxFor(1)).usage.summary({});
+    expect(sumLlmUsageForJob).toHaveBeenCalledWith(1, "7");
+    expect(result.lastDistill).toEqual({
+      at: "2026-11-20T10:00:00.000Z",
+      promptTokens: 361_513,
+      completionTokens: 171_495,
+      costMicros: null,
+      estimated: false,
+    });
+  });
+
   it("has no currency when two prices disagree", async () => {
     getLlmConfigsByUserId.mockResolvedValue([
       { id: 1, userId: 1, providerName: "OpenAI", extraConfig: { price: { inputPerMTok: 2, outputPerMTok: 8, currency: "CNY" } } },

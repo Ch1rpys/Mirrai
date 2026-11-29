@@ -119,13 +119,37 @@ export const usageRouter = router({
           completionTokens: rerank?.completionTokens ?? 0,
         },
         lastDistill: lastDistillRow
-          ? {
-              at: lastDistillRow.createdAt.toISOString(),
-              promptTokens: lastDistillRow.promptTokens,
-              completionTokens: lastDistillRow.completionTokens,
-              costMicros: lastDistillRow.costMicros ?? null,
-              estimated: lastDistillRow.estimated,
-            }
+          ? await (async () => {
+              /**
+               * The whole run, not its last call (C8.9).
+               *
+               * A distillation is ninety-odd model calls filed under one
+               * skill job. The panel used to show the newest `distill`
+               * row on its own — the real-model run showed 3,037 tokens
+               * for a distillation that had actually spent 533,008 —
+               * because nothing wrote `jobId` on the usage rows. The
+               * pipeline passes it now; rows from before that change
+               * have no job and keep the single-row behaviour.
+               */
+              const jobId = (lastDistillRow as { jobId?: string | null }).jobId;
+              if (!jobId) {
+                return {
+                  at: lastDistillRow.createdAt.toISOString(),
+                  promptTokens: lastDistillRow.promptTokens,
+                  completionTokens: lastDistillRow.completionTokens,
+                  costMicros: lastDistillRow.costMicros ?? null,
+                  estimated: lastDistillRow.estimated,
+                };
+              }
+              const job = await sumLlmUsageForJob(ctx.user.id, jobId);
+              return {
+                at: lastDistillRow.createdAt.toISOString(),
+                promptTokens: job.promptTokens,
+                completionTokens: job.completionTokens,
+                costMicros: job.costMicros,
+                estimated: job.estimatedCalls > 0,
+              };
+            })()
           : null,
       };
     }),

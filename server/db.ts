@@ -5574,18 +5574,37 @@ export async function sumLlmUsageByDay(
 /** What one distillation or evaluation job spent. */
 export async function sumLlmUsageForJob(userId: number, jobId: string) {
   const db = await getDb();
-  if (!db) return { calls: 0, promptTokens: 0, completionTokens: 0, costMicros: 0 };
+  if (!db) {
+    return {
+      calls: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      costMicros: null as number | null,
+      pricedCalls: 0,
+      estimatedCalls: 0,
+    };
+  }
   const [row] = await db.select({
     calls: count(),
     promptTokens: sum(llmUsage.promptTokens),
     completionTokens: sum(llmUsage.completionTokens),
-    costMicros: sql<string>`coalesce(sum(${llmUsage.costMicros}), 0)`,
+    pricedCalls: sql<string>`count(*) filter (where ${llmUsage.costMicros} is not null)`,
+    costMicros: sql<string | null>`sum(${llmUsage.costMicros})`,
+    estimatedCalls: sql<string>`count(*) filter (where ${llmUsage.estimated})`,
   }).from(llmUsage).where(and(eq(llmUsage.userId, userId), eq(llmUsage.jobId, jobId)));
+  const calls = Number(row?.calls ?? 0);
+  const pricedCalls = Number(row?.pricedCalls ?? 0);
   return {
-    calls: Number(row?.calls ?? 0),
+    calls,
     promptTokens: Number(row?.promptTokens ?? 0),
     completionTokens: Number(row?.completionTokens ?? 0),
-    costMicros: Number(row?.costMicros ?? 0),
+    /**
+     * A job whose calls were made before the user filled in a price has
+     * no knowable total. Zero would read as "this run was free".
+     */
+    costMicros: calls > 0 && pricedCalls === calls ? Number(row?.costMicros ?? 0) : null,
+    pricedCalls,
+    estimatedCalls: Number(row?.estimatedCalls ?? 0),
   };
 }
 
