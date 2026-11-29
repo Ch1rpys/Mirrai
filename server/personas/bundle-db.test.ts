@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { zipSync, strToU8 } from "fflate";
+import { strToU8, unzipSync, zipSync } from "fflate";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const schedulePersonaEmbeddingsMock = vi.hoisted(() => vi.fn());
@@ -31,6 +31,7 @@ import {
   countRecords,
   createCollectedMessages,
   createMemory,
+  createMessage,
   createPersona,
   createUser,
   deleteUserAccount,
@@ -74,6 +75,22 @@ function writeFile(relKey: string, bytes: Buffer): string {
   mkdirSync(path.dirname(abs), { recursive: true });
   writeFileSync(abs, bytes);
   return relKey;
+}
+
+/** How many files live under one user's upload folders (cleanup check). */
+function countUserFiles(userId: number): number {
+  const base = path.join(uploadRoot, "personas", String(userId));
+  if (!existsSync(base)) return 0;
+  let total = 0;
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else total += 1;
+    }
+  };
+  walk(base);
+  return total;
 }
 
 /** Every number stored under a `recordId` key, anywhere in an object. */
@@ -608,6 +625,80 @@ describe.skipIf(!DATABASE_URL)("a persona bundle, against the database (C9.5)", 
     expect(sha256OfFile(importedPhotoKey)).toBe(
       createHash("sha256").update(photoBytes).digest("hex"),
     );
+  });
+
+  it("cleans up rows, files and folders when the import fails after it began writing", async () => {
+    /**
+     * The failure points covered elsewhere all happen before a single row
+     * or file is written. The cleanup that matters is the other kind: the
+     * records, media and memories are in, then the conversation hits a bad
+     * row. Nothing of the half-made persona may stay behind — no row, no
+     * file, no empty folder tree (C9.5, deviation 627).
+     */
+    userB = userB || await createUser({ username: `bundle-cleanup-${Date.now()}`, passwordHash: "x", name: "阿树" });
+    const seeded = await seed(userA);
+    await createMessage({
+      userId: userA,
+      personaId: seeded.personaId,
+      role: "user",
+      content: "在吗",
+      messageType: "text",
+      channel: "web",
+    } as never);
+    await createMessage({
+      userId: userA,
+      personaId: seeded.personaId,
+      role: "assistant",
+      content: "在的呀",
+      messageType: "text",
+      channel: "web",
+    } as never);
+
+    const outPath = path.join(dir, "seven-cleanup.mirrai-persona");
+    await exportPersonaBundle({
+      personaId: seeded.personaId,
+      userId: userA,
+      include: { memories: true, records: true, conversation: true },
+      passphrase: null,
+      outPath,
+    });
+
+    // Break the conversation part while keeping the manifest consistent,
+    // so the import gets past the integrity check and starts writing.
+    const entries = unzipSync(new Uint8Array(readFileSync(outPath)));
+    const messagesPart = PERSONA_BUNDLE_PARTS.messages;
+    const rows = new TextDecoder()
+      .decode(entries[messagesPart])
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(rows.length).toBeGreaterThan(0);
+    rows[0]!.role = "not-a-role";
+    const tamperedBytes = new TextEncoder().encode(
+      `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`,
+    );
+    entries[messagesPart] = tamperedBytes;
+    const manifest = JSON.parse(new TextDecoder().decode(entries["manifest.json"])) as {
+      parts: Array<{ file: string; bytes: number; sha256: string }>;
+    };
+    const part = manifest.parts.find((entry) => entry.file === messagesPart);
+    expect(part).toBeTruthy();
+    part!.bytes = tamperedBytes.length;
+    part!.sha256 = createHash("sha256").update(Buffer.from(tamperedBytes)).digest("hex");
+    entries["manifest.json"] = new TextEncoder().encode(JSON.stringify(manifest));
+    const tamperedPath = path.join(dir, "seven-tampered.mirrai-persona");
+    writeFileSync(tamperedPath, zipSync(entries));
+
+    const personasBefore = (await getPersonasByUserId(userB)).length;
+    const filesBefore = countUserFiles(userB);
+    await expect(
+      importPersonaBundle({ userId: userB, filePath: tamperedPath, passphrase: null }),
+    ).rejects.toThrow();
+    expect((await getPersonasByUserId(userB)).length).toBe(personasBefore);
+    expect(countUserFiles(userB)).toBe(filesBefore);
+    if (filesBefore === 0) {
+      expect(existsSync(path.join(uploadRoot, "personas", String(userB)))).toBe(false);
+    }
   });
 
   it("carries the record annotations the style profile is measured from", async () => {
