@@ -9,6 +9,22 @@ describe("extractClaims", () => {
     expect(claims.some((row) => row.kind === "event" && row.text.includes("上次"))).toBe(true);
   });
 
+  /**
+   * A place echoed back without a verb in front of it is still a claim.
+   *
+   * The records are full of eating places ending in 餐厅, and the walk
+   * back from 店/馆/咖啡 found none of them: a persona that answered
+   * «好像是 蓝湖餐厅» named a place the records do not hold, and the
+   * annotation said nothing (B6.6).
+   */
+  it("pulls a restaurant name with no verb in front of it", () => {
+    const claims = extractClaims("好像是 蓝湖餐厅。你点了啥子来着", "zh");
+    expect(claims.some((row) => row.kind === "place" && row.text === "蓝湖餐厅")).toBe(true);
+    expect(extractClaims("蓝湖餐厅的冒菜还不错", "zh").some((row) => row.text === "蓝湖餐厅")).toBe(true);
+    // The bare noun is not a place: there is no name in front of the ending.
+    expect(extractClaims("去餐厅吃饭", "zh").some((row) => row.kind === "place")).toBe(false);
+  });
+
   it("does not treat a yes-or-no question as a claim", () => {
     expect(extractClaims("你吃饭了吗", "zh")).toEqual([]);
   });

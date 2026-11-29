@@ -162,6 +162,13 @@ const PLACE_SUFFIXES = [
   "机场",
   "车站",
   "咖啡",
+  /**
+   * 餐厅 — the most common "went somewhere to eat" noun in these records
+   * and a name ending that 店/馆 do not cover. Without it a place the
+   * persona echoed back («好像是蓝湖餐厅») was not a claim at all, so a
+   * fabricated restaurant could be repeated with no annotation (B6.6).
+   */
+  "餐厅",
   "店",
   "馆",
   "路",
