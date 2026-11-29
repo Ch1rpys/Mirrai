@@ -2874,7 +2874,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: personaWithSessions(),
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now: NOW,
       locale: "zh",
@@ -2914,7 +2914,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: row,
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now: NOW,
       locale: "zh",
@@ -2932,7 +2932,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: personaWithSessions(),
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now: NOW,
       locale: "zh",
@@ -2969,7 +2969,7 @@ describe("persona sampling on the reply", () => {
     const input = {
       persona: row,
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now,
       locale: "zh" as const,
@@ -2989,7 +2989,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: personaWithSessions(),
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now: NOW,
       locale: "zh",
@@ -3012,7 +3012,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: personaWithSessions(),
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now: NOW,
       locale: "zh",
@@ -3032,7 +3032,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: personaWithSessions(),
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now: NOW,
       locale: "zh",
@@ -3061,7 +3061,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: row,
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now,
       locale: "zh",
@@ -3084,7 +3084,7 @@ describe("persona sampling on the reply", () => {
     const plan = await planTurn({
       persona: personaWithSessions(),
       userId: 1,
-      userMessage: "吃饭了吗",
+      userMessage: "吃饭了",
       history: CONTEXT,
       now: NOW,
       locale: "zh",
@@ -3093,6 +3093,116 @@ describe("persona sampling on the reply", () => {
     });
     const prompt = String(plan.messages[0]?.content ?? "");
     expect(prompt).toContain(overlay);
+  });
+
+  /**
+   * The round-6 conditions (B4.6): the layer only offers a close when the
+   * other side is not still asking for an answer and one of the closing
+   * situations holds. These are the red tests for the condition change.
+   */
+  it("does not close over a question in a long session", async () => {
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 70 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:asks",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBeUndefined();
+    expect(plan.closingConditions).toBeUndefined();
+    expect(plan.layersUsed).not.toContain("closing");
+    expect(String(plan.messages[0]?.content ?? "")).not.toContain(
+      copy("zh", "prompt.closingOverlay"),
+    );
+  });
+
+  it("does not close when two user lines are still unanswered", async () => {
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 70 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "今天好累",
+      history: [
+        { role: "user" as const, content: "我刚到家", timestamp: null },
+        { role: "user" as const, content: "今天好累", timestamp: null },
+      ],
+      now: NOW,
+      locale: "zh",
+      seed: "closing:double-text",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBeUndefined();
+    expect(plan.layersUsed).not.toContain("closing");
+    expect(String(plan.messages[0]?.content ?? "")).not.toContain(
+      copy("zh", "prompt.closingOverlay"),
+    );
+  });
+
+  it("derives the late-night close from the clock when no lateNight is passed", async () => {
+    // 02:30 in Shanghai, and a session past the forty-five minute floor
+    // C10.5 asks for. The old arithmetic waited for a four-hour p90 and
+    // never fired from the clock alone; the evaluation path passes no
+    // `lateNight`, so the clock is the only late-night signal there.
+    const now = new Date("2026-01-15T18:30:00Z");
+    getSessionStartAt.mockResolvedValue(new Date(now.getTime() - 50 * 60_000));
+    const row = personaWithSessions();
+    (row.styleProfile.sessions as Record<string, unknown>).lengthMin = {
+      median: 120,
+      p90: 400,
+    };
+    const plan = await planTurn({
+      persona: row,
+      userId: 1,
+      userMessage: "睡不着",
+      history: CONTEXT,
+      now,
+      locale: "zh",
+      seed: "closing:late-clock",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBe(true);
+    expect(plan.closingConditions).toMatchObject({ lateNight: true });
+  });
+
+  it("closes when the user says goodnight even in a short session", async () => {
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 12 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "晚安",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:farewell",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBe(true);
+    expect(plan.closingConditions).toMatchObject({ userFarewell: true });
+    expect(String(plan.messages[0]?.content ?? "")).toContain(
+      copy("zh", "prompt.closingOverlay"),
+    );
+  });
+
+  it("answers a question instead of closing over it, even with a goodnight in it", async () => {
+    // 「你睡了吗」 is a question and also carries 睡了: the question wins,
+    // because closing over it would answer nothing.
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 70 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "你睡了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:asks-wins",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBeUndefined();
+    expect(plan.layersUsed).not.toContain("closing");
   });
 
   function personaWithInSession(

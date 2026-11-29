@@ -89,12 +89,13 @@ import {
   type ColdMessage,
 } from "./cold-state";
 import {
+  CLOSE_BY_THEM_MIN,
   CLOSER_PROMPT_MAX,
   normalizeSessionProfile,
-  shouldClose,
   type SessionProfile,
 } from "@shared/session-profile";
 import { minuteOfDay } from "@shared/proactive-decision";
+import { isQuestionTurn } from "@shared/reply-delay";
 import { normalizeInSession, pickInSessionFact } from "@shared/in-session";
 import { currentRoutines, normalizeLifeEvents } from "@shared/life-events";
 import { filterHarm } from "@shared/harm";
@@ -1333,28 +1334,52 @@ function inSessionShareForTurn(
 }
 
 /**
- * The extra conditions the closing instruction waits for (B4.6).
+ * The conditions the closing instruction waits for (B4.6, round 6).
  *
- * The measured profile already says *when* this person usually closes,
- * but the layer acted on every turn that passed that gate: with a short
- * measured p90 most long conversations got a "this should end the chat"
- * instruction, and blind measurement put the layer slightly below chance
- * (4:6, brel §2). The instruction now waits for one of three stronger
- * situations — late at night, a session well past their own measured
- * length, or near their measured bedtime after a conversation long
- * enough to be tired — and even then it only says closing is allowed.
+ * The measured profile says *when* this person usually closes, but the
+ * old decision leaned on one number that could not carry it: `lengthMin`
+ * is measured over six-hour scenes, while the session it was compared
+ * with is cut at thirty-minute gaps. In production the comparison almost
+ * never fired (an eight-hour continuous chat is not a thing), and on the
+ * evaluation path the session fixture made it fire on every single case.
+ *
+ * The layer now also reads whether the other side still wants an answer —
+ * a question, or several lines sent without a reply — and only offers a
+ * close when one of the real closing situations holds: late at night,
+ * near their measured bedtime after a conversation long enough to be
+ * tired, a genuinely long session on the chat's own ruler, or the user's
+ * own goodnight. Even then it only says closing is allowed.
+ *
+ * A user question always wins. Closing over a question is the one
+ * behaviour this layer must not have: it answers nothing.
  */
 export const CLOSING_LONG_SESSION_MIN_FLOOR = 45;
 export const CLOSING_FATIGUE_SESSION_MIN = 20;
-export const CLOSING_LONG_SESSION_P90_FACTOR = 1.5;
+/** A session this deep is tiring even outside their measured bedtime. */
+export const CLOSING_DEEP_SESSION_MIN = 90;
+/** No close in the opening minutes of a conversation. */
+export const CLOSING_WARMUP_MIN = 10;
+/** C10.5: 00:00–05:00 only counts as late night after a session this long. */
+export const CLOSING_LATE_SESSION_MIN = 45;
+// i18n:allow-input — the user's own farewell words, in the records' language.
+const CLOSING_USER_FAREWELL =
+  /(?:晚安|睡了|睡啦|去睡|先睡|睡觉了|拜拜|再见|明天见|明天聊|先这样|不聊了|困了)/;
 
 export interface ClosingConditions {
-  /** The service's late-night signal (C10.5). */
+  /** Late night: the service's usage signal, or the clock at 00:00–05:00 in a long session. */
   lateNight: boolean;
-  /** Well past their own measured session length. */
+  /** A session past the length one of theirs usually runs, on the chat's own ruler. */
   longSession: boolean;
-  /** Near their measured bedtime after a conversation of real length. */
+  /** Near their measured bedtime after a conversation of real length, or a very deep session. */
   highFatigue: boolean;
+  /** The clock sits inside their measured bedtime window. */
+  bedtime: boolean;
+  /** The user's last line is a question: answer it, do not close over it. */
+  asks: boolean;
+  /** The user sent several lines and none has been answered yet (B5.1). */
+  doubleText: boolean;
+  /** The user's last line is an explicit goodnight or farewell. */
+  userFarewell: boolean;
   sessionMin: number;
 }
 
@@ -1364,21 +1389,47 @@ export function closingConditionsForTurn(params: {
   profile: SessionProfile;
   sessionMin: number;
   timeZone: string | null;
+  userMessage?: string | null;
+  doubleText?: boolean;
 }): ClosingConditions {
   const personaMinute = minuteOfDay(params.now, params.timeZone);
   const bedtime = params.profile.bedtime;
   const bedtimeWindow = Boolean(
     bedtime && personaMinute >= bedtime.p25 && personaMinute <= bedtime.p75 + 30,
   );
-  const p90 = params.profile.lengthMin.p90;
-  const veryLong = p90 > 0 && params.sessionMin >= p90 * CLOSING_LONG_SESSION_P90_FACTOR;
+  const lateByClock =
+    personaMinute < 5 * 60 && params.sessionMin > CLOSING_LATE_SESSION_MIN;
   return {
-    lateNight: params.lateNight === true,
-    longSession: params.sessionMin >= Math.max(p90, CLOSING_LONG_SESSION_MIN_FLOOR),
+    lateNight: params.lateNight === true || lateByClock,
+    longSession: params.sessionMin >= CLOSING_LONG_SESSION_MIN_FLOOR,
     highFatigue:
-      (bedtimeWindow && params.sessionMin >= CLOSING_FATIGUE_SESSION_MIN) || veryLong,
+      (bedtimeWindow && params.sessionMin >= CLOSING_FATIGUE_SESSION_MIN) ||
+      params.sessionMin >= CLOSING_DEEP_SESSION_MIN,
+    bedtime: bedtimeWindow,
+    asks: isQuestionTurn(params.userMessage),
+    doubleText: params.doubleText === true,
+    userFarewell: CLOSING_USER_FAREWELL.test(String(params.userMessage ?? "")),
     sessionMin: params.sessionMin,
   };
+}
+
+/**
+ * How many lines at the end of the conversation the other person sent
+ * without an answer in between.
+ *
+ * B5.1 answers a burst as one turn, so a run of two or more here means
+ * the other side is still waiting for a reply — closing now would talk
+ * over them. The evaluation path passes the held-out context as
+ * `history`; the conversation path passes no history, so the recent rows
+ * already read for the closing bookkeeping are the fallback.
+ */
+function trailingUserLines(rows: Array<{ role?: string | null }>): number {
+  let run = 0;
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (rows[i]?.role !== "user") break;
+    run += 1;
+  }
+  return run;
 }
 
 async function closingForTurn(
@@ -1401,14 +1452,20 @@ async function closingForTurn(
   }
   if (!sessionStart) return empty;
   const sessionMin = (input.now.getTime() - sessionStart.getTime()) / 60_000;
+  let recent: Array<{ role?: string | null; metadata?: unknown }> = [];
   let closedThisSession = false;
   try {
-    const recent = await db.getMessagesSince(input.persona.id, input.userId, sessionStart);
+    recent = (await db.getMessagesSince(
+      input.persona.id,
+      input.userId,
+      sessionStart,
+    )) as Array<{ role?: string | null; metadata?: unknown }>;
     closedThisSession = recent.some((row) => {
       const meta = row.metadata as { closing?: unknown } | null | undefined;
       return Boolean(meta && typeof meta === "object" && meta.closing === true);
     });
   } catch {
+    recent = [];
     closedThisSession = false;
   }
   const personaZone = (input.persona as { timezone?: string | null }).timezone ?? null;
@@ -1437,51 +1494,38 @@ async function closingForTurn(
       .slice(0, CLOSER_PROMPT_MAX)
       .map((row) => row.content);
 
+  const doubleText =
+    trailingUserLines(input.history.length > 0 ? input.history : recent) >= 2;
   const conditions = closingConditionsForTurn({
     now: input.now,
     lateNight: input.lateNight,
     profile,
     sessionMin,
     timeZone,
+    userMessage: input.userMessage,
+    doubleText,
   });
 
-  /**
-   * Late at night the persona says goodnight first (C10.5).
-   *
-   * A person at two in the morning does not need the statistics to say
-   * the conversation has run long; if this persona has a measured habit
-   * of closing, this turn is the close. The measured hour and the p90
-   * still apply at every other time of day.
-   *
-   * A closing already said this session is not repeated, and a persona
-   * with no measured closing lines has no habit to fall back on — that
-   * case keeps the ordinary behaviour.
-   */
-  if (conditions.lateNight && !closedThisSession) {
-    const lateClosers = measuredClosers();
-    if (lateClosers.length > 0) return { closing: true, closerLines: lateClosers, conditions };
-  }
-
-  /**
-   * The three situations the instruction asked for. `shouldClose` still
-   * does the measured arithmetic; this gate is what keeps an ordinary
-   * long-ish session from being told to wrap up (B4.6).
-   */
-  if (!(conditions.lateNight || conditions.longSession || conditions.highFatigue)) {
+  /** No measured closing habit: nothing to fall back on (the old floor). */
+  if (profile.closeByThemRate < CLOSE_BY_THEM_MIN) return empty;
+  /** A closing is said once a session; the user may keep talking after it. */
+  if (closedThisSession) return empty;
+  /** The opening minutes of a conversation are not a place to end it. */
+  if (sessionMin < CLOSING_WARMUP_MIN) return empty;
+  /** The other side is still asking for an answer. */
+  if (conditions.asks || conditions.doubleText) return empty;
+  /** One of the closing situations has to hold; otherwise ordinary behaviour. */
+  if (
+    !(
+      conditions.lateNight ||
+      conditions.longSession ||
+      conditions.highFatigue ||
+      conditions.userFarewell
+    )
+  ) {
     return empty;
   }
-
-  const closing = shouldClose({
-    sessionMin,
-    personaMinuteOfDay: minuteOfDay(input.now, timeZone),
-    profile,
-    closedThisSession,
-  });
-  return {
-    closing,
-    closerLines: closing ? measuredClosers() : [],
-    conditions: closing ? conditions : null,
-  };
+  return { closing: true, closerLines: measuredClosers(), conditions };
 }
 
 function conflictMaterialForTurn(
