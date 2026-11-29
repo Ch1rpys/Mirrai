@@ -17,6 +17,28 @@ export const CONFLICT_COLD_MAX = 8;
 export const CONFLICT_REPAIR_MAX = 5;
 export const CONFLICT_THEM_REPAIR_MIN = 0.4;
 
+/**
+ * The shape of a fight, besides the words (B4.4, three-signal definition).
+ *
+ * A bad mood is not a fight, and a fight goes quiet. On the real records
+ * one cold line after a complaint was being called an episode, and a
+ * night of complaining that ended with a tired apology was read as a
+ * repair. The designed cycles in the corpus all share the same shape:
+ * two to five consecutive cold replies, a long silence between them,
+ * and replies of one or two characters. So a stretch now has to show
+ * all three — otherwise the words alone are not evidence that these two
+ * people were fighting.
+ */
+export const CONFLICT_MIN_NEGATIVE_REPLIES = 2;
+/** A fight goes quiet: at least half an hour of silence inside the stretch. */
+export const CONFLICT_MIN_SILENCE_MS = 30 * 60_000;
+/** And that silence has to be a jump against the persona's own reply rhythm. */
+export const CONFLICT_SILENCE_MEDIAN_MULT = 3;
+/** Below this many reply gaps the persona's rhythm is not known well enough to use. */
+export const CONFLICT_REPLY_GAP_MIN_SAMPLES = 20;
+/** A short reply as the records freeze it, counting punctuation:「哦。」is short. */
+export const CONFLICT_SHORT_REPLY_MAX_CHARS = 3;
+
 const NEGATIVE = new Set(["distant", "melancholy"]);
 
 /**
@@ -40,8 +62,12 @@ const NEGATIVE = new Set(["distant", "melancholy"]);
 const CONFLICT_WORDS =
   /(吵架|吵过|吵了|冷战|不理我|不理你|别理我|生气|气死|气人|别气|消气|不气了|对不起|抱歉|我错了|我的错|原谅|和好|闹别扭|哄我|哄你|凶我|凶你|凶嘛|滚|分手|翻脸|骂我|骂你|骗我)/;
 // i18n:allow-input — the words a repair leaves, not a greeting.
+// The corpus's designed repairs also promise a change ("我改", "下不为例")
+// or a make-up purchase ("我买了", "晚上我做饭"). Only apology / reconcile
+// words are kept, so a line that merely follows the silence still cannot
+// become the repair line.
 const REPAIR_WORDS =
-  /(对不起|抱歉|是我不好|我错了|我的错|原谅|和好|别气|消气|不气了|莫得事|没得事|哄你|哄我)/;
+  /(对不起|抱歉|是我不好|我错了|我的错|原谅|和好|别生气|别气|消气|不气了|莫得事|没得事|哄你|哄我|我买了|我做饭|晚上我做饭|我改|不该|补偿|下不为例)/;
 
 /** How far around a cold stretch the words are looked for. */
 export const CONFLICT_EVIDENCE_BEFORE_MS = 6 * 3_600_000;
@@ -254,6 +280,55 @@ function shortColdFromStretch(lines: FlatLine[], start: number, recovery: number
 }
 
 /**
+ * The persona's own reply rhythm, from the whole record.
+ *
+ * The three-signal definition asks whether a silence is a *jump*. The
+ * yardstick is how long this person usually takes to answer: the median
+ * gap between a line and the next assistant line. A record with too few
+ * replies cannot say what "usual" is, and returns `null` — the absolute
+ * half-hour floor then decides on its own.
+ */
+function medianReplyGapMs(lines: FlatLine[]): number | null {
+  const gaps: number[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (lines[i]!.role !== "assistant") continue;
+    gaps.push(lines[i]!.at - lines[i - 1]!.at);
+  }
+  if (gaps.length < CONFLICT_REPLY_GAP_MIN_SAMPLES) return null;
+  const sorted = [...gaps].sort((a, b) => a - b);
+  return quantile(sorted, 0.5);
+}
+
+/** How long a silence has to be to count as going quiet in this record. */
+function silenceThresholdMs(lines: FlatLine[]): number {
+  const median = medianReplyGapMs(lines);
+  const relative = median == null ? 0 : median * CONFLICT_SILENCE_MEDIAN_MULT;
+  return Math.max(CONFLICT_MIN_SILENCE_MS, relative);
+}
+
+/** The two countable signals of a fight on the stretch [start, recovery). */
+function countFightSignals(
+  lines: FlatLine[],
+  start: number,
+  recovery: number,
+): { negativeReplies: number; shortReplies: number } {
+  let negativeReplies = 0;
+  let shortReplies = 0;
+  for (let i = start; i < recovery; i++) {
+    const row = lines[i]!;
+    if (row.role !== "assistant") continue;
+    if (isNegative(row.emotion)) negativeReplies += 1;
+    /**
+     * "Short" here counts the characters as they were sent, punctuation
+     * included:「哦。」is a two-character freeze. `coldShortLines` keeps
+     * its own no-punctuation rule and is not read for this signal.
+     */
+    if (Array.from(row.content.trim()).length <= CONFLICT_SHORT_REPLY_MAX_CHARS) shortReplies += 1;
+  }
+  return { negativeReplies, shortReplies };
+}
+
+/**
  * Each freeze that used to sit between a cold flare and a recovery.
  *
  * Ordinary distant chats are dropped: they talk through the mood. A
@@ -261,6 +336,8 @@ function shortColdFromStretch(lines: FlatLine[], start: number, recovery: number
  */
 export function mineConflictEpisodes(scenes: ConflictScene[]): ConflictEpisode[] {
   const lines = flattenScenes(scenes);
+  /** Read once from the whole record: the persona's own reply rhythm. */
+  const silenceMs = silenceThresholdMs(lines);
   const episodes: ConflictEpisode[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -303,6 +380,29 @@ export function mineConflictEpisodes(scenes: ConflictScene[]): ConflictEpisode[]
     const durationMin = Math.round((recovered.at - opener.at) / 60_000);
     const to = opener.emotion === "melancholy" ? "melancholy" : "distant";
     if (durationMin < 1) {
+      i = recovery;
+      continue;
+    }
+
+    /**
+     * A mood is not a fight and a fight goes quiet.
+     *
+     * The words alone were not enough: a tired evening, a stretch of
+     * work complaints, and a complaint followed by an apology the next
+     * morning all passed the word gate. So the shape has to be there
+     * first — at least two consecutive negative replies (one cold line
+     * is the mood of a moment), a silence inside the stretch that jumps
+     * against the persona's own reply rhythm (a fight goes quiet for
+     * hours, not minutes), and at least one reply of one to three
+     * characters (the records freeze in「哦」「在忙」). The designed
+     * cycles in the corpus all show the three at once.
+     */
+    const fightSignals = countFightSignals(lines, stretchStart, recovery);
+    if (
+      fightSignals.negativeReplies < CONFLICT_MIN_NEGATIVE_REPLIES ||
+      fightSignals.shortReplies < 1 ||
+      maxGap < silenceMs
+    ) {
       i = recovery;
       continue;
     }

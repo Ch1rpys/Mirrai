@@ -111,11 +111,19 @@ describe("mining the fights that used to go quiet", () => {
   });
 
   it("keeps the episode but drops a greeting as the repair line (B4.4)", () => {
+    /**
+     * Intentional spec change with the three-signal definition (B4.4):
+     * a fight now needs at least two negative replies, so this fixture
+     * gives the stretch its second cold line. The property asserted here
+     * is unchanged: a greeting after the longest silence is not recorded
+     * as the repair line.
+     */
     const base = Date.parse("2022-03-01T12:00:00.000Z");
     const scenes: ConflictLine[][] = [
       [
         { role: "user", content: "你是不是生气了", timestamp: new Date(base), kind: "text", emotion: null },
         { role: "assistant", content: "哦。", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "嗯。", timestamp: new Date(base + 120_000), kind: "text", emotion: "distant" },
         { role: "assistant", content: "早呀", timestamp: new Date(base + 3 * 3_600_000), kind: "text", emotion: "warm" },
       ],
     ];
@@ -123,6 +131,194 @@ describe("mining the fights that used to go quiet", () => {
     expect(episodes).toHaveLength(1);
     expect(episodes[0]!.repairBy).toBe("them");
     expect(episodes[0]!.repairLine).toBeUndefined();
+  });
+
+  it("rejects a conflict-worded stretch without a silence jump (three-signal episode)", () => {
+    /**
+     * A mood is not a fight and a fight goes quiet. The words alone do
+     * not make an episode: without a silence inside the stretch it is
+     * two annoyed replies in a row, not a cold war.
+     */
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        { role: "user", content: "你是不是又生气了", timestamp: new Date(base), kind: "text", emotion: null },
+        { role: "assistant", content: "哦", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "user", content: "说话啊", timestamp: new Date(base + 5 * 60_000), kind: "text", emotion: null },
+        { role: "assistant", content: "嗯", timestamp: new Date(base + 10 * 60_000), kind: "text", emotion: "distant" },
+        { role: "user", content: "那我先睡了", timestamp: new Date(base + 15 * 60_000), kind: "text", emotion: null },
+        { role: "assistant", content: "睡吧", timestamp: new Date(base + 20 * 60_000), kind: "text", emotion: "warm" },
+      ],
+    ];
+    expect(mineConflictEpisodes(scenes)).toEqual([]);
+  });
+
+  it("rejects a conflict-worded stretch without a short reply (three-signal episode)", () => {
+    /**
+     * The records freeze in one or two characters:「哦」「在忙」. A
+     * stretch whose replies are all long is a conversation about
+     * something heavy, not the wordless cold of a designed cycle.
+     */
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        {
+          role: "user",
+          content: "你是不是生气了 我们谈谈",
+          timestamp: new Date(base),
+          kind: "text",
+          emotion: null,
+        },
+        {
+          role: "assistant",
+          content: "我有点累 不想说话",
+          timestamp: new Date(base + 10 * 60_000),
+          kind: "text",
+          emotion: "distant",
+        },
+        { role: "user", content: "那你说清楚", timestamp: new Date(base + 20 * 60_000), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "明天再说吧 我先睡了",
+          timestamp: new Date(base + 130 * 60_000),
+          kind: "text",
+          emotion: "distant",
+        },
+        { role: "user", content: "好吧", timestamp: new Date(base + 140 * 60_000), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "早呀",
+          timestamp: new Date(base + 370 * 60_000),
+          kind: "text",
+          emotion: "warm",
+        },
+      ],
+    ];
+    expect(mineConflictEpisodes(scenes)).toEqual([]);
+  });
+
+  it("rejects a single cold line as a mood, not a fight (three-signal episode)", () => {
+    /**
+     * One distant reply after a conflict word is the mood of a moment.
+     * A fight needs at least two consecutive negative replies.
+     */
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        { role: "user", content: "你是不是生气了", timestamp: new Date(base), kind: "text", emotion: null },
+        { role: "assistant", content: "哦", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "user", content: "早点睡", timestamp: new Date(base + 5 * 60_000), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "早呀",
+          timestamp: new Date(base + 5 * 3_600_000),
+          kind: "text",
+          emotion: "warm",
+        },
+      ],
+    ];
+    expect(mineConflictEpisodes(scenes)).toEqual([]);
+  });
+
+  it("keeps a fight that shows all three signals (three-signal episode)", () => {
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        { role: "user", content: "你是不是生气了 我提了相亲的事", timestamp: new Date(base), kind: "text", emotion: null },
+        { role: "assistant", content: "哦", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "user", content: "你说话啊", timestamp: new Date(base + 10 * 60_000), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "在忙",
+          timestamp: new Date(base + 2 * 3_600_000),
+          kind: "text",
+          emotion: "distant",
+        },
+        { role: "user", content: "忙什么", timestamp: new Date(base + 130 * 60_000), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "随便你",
+          timestamp: new Date(base + 3 * 3_600_000),
+          kind: "text",
+          emotion: "distant",
+        },
+        { role: "user", content: "对不起", timestamp: new Date(base + 4 * 3_600_000), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "我错了 别气了",
+          timestamp: new Date(base + 5 * 3_600_000),
+          kind: "text",
+          emotion: "warm",
+        },
+      ],
+    ];
+    const episodes = mineConflictEpisodes(scenes);
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]!.to).toBe("distant");
+    expect(episodes[0]!.coldShortLines).toEqual(["哦", "在忙", "随便你"]);
+    expect(episodes[0]!.repairLine).toBe("我错了 别气了");
+  });
+
+  it("picks an apology line, not a greeting, as the repair line (B4.4)", () => {
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        {
+          role: "user",
+          content: "你是不是又生气了 我提了相亲的事",
+          timestamp: new Date(base),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "哦", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "嗯", timestamp: new Date(base + 5 * 60_000), kind: "text", emotion: "distant" },
+        { role: "user", content: "那你早点休息", timestamp: new Date(base + 60 * 60_000), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "早呀",
+          timestamp: new Date(base + 4 * 3_600_000),
+          kind: "text",
+          emotion: "warm",
+        },
+        {
+          role: "assistant",
+          content: "对不起 昨天不该那样",
+          timestamp: new Date(base + 5 * 3_600_000),
+          kind: "text",
+          emotion: "warm",
+        },
+      ],
+    ];
+    const episodes = mineConflictEpisodes(scenes);
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]!.repairBy).toBe("them");
+    expect(episodes[0]!.repairLine).toBe("对不起 昨天不该那样");
+    expect(episodes[0]!.repairLine).not.toBe("早呀");
+  });
+
+  it("normalizes a conflict profile stored before the three-signal fields (backward compat)", () => {
+    /**
+     * The three-signal gate changes what the miner accepts, not the
+     * shape of the stored profile: a profile written by an older build
+     * (no `coldShortLines`) has to keep loading unchanged.
+     */
+    const old = {
+      episodes: 4,
+      durationMin: { median: 300, p25: 240, p75: 360, all: [180, 240, 360, 480] },
+      repairBy: { them: 3, me: 1 },
+      repairAcceptRate: 1,
+      repairLines: ["好啦 不气了"],
+      coldLines: ["哦。", "随便。"],
+    };
+    const normalized = normalizeConflictProfile(JSON.parse(JSON.stringify(old)));
+    expect(normalized).toBeTruthy();
+    expect(normalized!.episodes).toBe(4);
+    expect(normalized!.durationMin.median).toBe(300);
+    expect(normalized!.repairBy).toEqual({ them: 3, me: 1 });
+    expect(normalized!.repairLines).toEqual(["好啦 不气了"]);
+    expect(normalized!.coldLines).toEqual(["哦。", "随便。"]);
+    expect(normalized!.coldShortLines).toBeUndefined();
+    expect(normalizeConflictProfile(JSON.parse(JSON.stringify(normalized)))).toEqual(normalized);
   });
 
   it("keeps the one-to-three character freeze words of a fight (B4.5)", () => {
