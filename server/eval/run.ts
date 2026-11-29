@@ -215,6 +215,8 @@ export const EVAL_DEFAULT_MAX_TOKENS = 800;
 /**
  * The line the session fixture writes, so it can be recognised in an
  * audit as a fixture rather than something the user said.
+ *
+ * i18n:allow-identifier — a stored row value, never shown to a person.
  */
 export const EVAL_SESSION_FIXTURE_CONTENT = "（评测用的会话起点）";
 
