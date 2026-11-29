@@ -129,16 +129,21 @@ const ADDRESS_UNIT = /\d+[ \t]*(?:号楼(?![下上里外前后边])|号|弄|栋|
  * "1234号楼下等我" keeps "楼下等我". A building name may follow a space
  * only when it starts with Latin letters ("1234号 SOHO现代城"); a Han
  * clause after a space ("1234号 附近有个广场") is kept. The
- * named-building branch can still swallow a clause that happens to end
- * in 城/大厦/广场/花园/中心/府 when it is written directly against the
- * number; that over-consumption is recorded as deviation 642.
+ * named-building branch is the one that needed a clause guard: an
+ * ordinary clause glued to the number ("1234号附近有个广场") ends in the
+ * same words as a building name. A negative lookahead over the ten Han
+ * characters before the suffix rejects the branch when they carry a
+ * clause word ("附近", "有个", "旁边", "市中心", …), so the address is
+ * still taken out but the sentence after it stays. Deviation 642 shrinks
+ * to the rare building whose *real* name contains one of those words; it
+ * then redacts only up to the house number, which is the safe direction.
  */
 /** A numbered room/floor/building segment inside the tail. */
 const ADDRESS_TAIL_NUMBER = /[ \t]*\d+[ \t]*(?:号楼(?![下上里外前后边])|号|弄|栋|幢|座|单元|室|楼|层)/u.source;
 /** A lettered building segment inside the tail ("A座", "B栋"). */
 const ADDRESS_TAIL_LETTER = /[ \t]*[A-Za-z][A-Za-z0-9]{0,3}[ \t]*(?:号楼|号|弄|栋|幢|座|单元|室|楼|层)/u.source;
 /** A named building written against the number ("SOHO现代城"). */
-const ADDRESS_TAIL_BUILDING = /(?:[A-Za-z][A-Za-z0-9]*[\u4e00-\u9fa5]{0,8}?|[\u4e00-\u9fa5]{2,10}?)(?:城|大厦|广场|花园|公寓|苑|中心|府)/u.source;
+const ADDRESS_TAIL_BUILDING = /(?:[A-Za-z][A-Za-z0-9]*[\u4e00-\u9fa5]{0,8}?|(?![\u4e00-\u9fa5]{0,10}?(?:附近|有个|一个|这座|那座|这个|那个|每个|整个|几个|周围|四周|对面|旁边|前面|后面|里面|外面|上面|下面|门口|楼下|楼上|市中心|那栋|这栋|一座|那家|这家))[\u4e00-\u9fa5]{2,10}?)(?:城|大厦|广场|花园|公寓|苑|中心|府)/u.source;
 /**
  * A Latin-led building name after a space ("1234号 SOHO现代城").
  * Only Latin-led names are allowed across the space: without this a

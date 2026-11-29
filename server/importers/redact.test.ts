@@ -192,26 +192,45 @@ describe("redactRecords", () => {
       .toBe("上海市徐汇区阳光花园");
   });
 
-  it("records the named-compound over-consumption as deviation 642", () => {
-    // Known limitation, recorded as deviation 642 instead of silencing
-    // it: the named-building tail cannot tell a building name from an
-    // ordinary clause that happens to end in 城/大厦/广场/花园/中心/府,
-    // so the clause after the house number goes with the address. The
-    // third re-acceptance called this out as "still swallowing the
-    // sentence after the address"; tightening it would drop real named
-    // buildings (万达广场, SOHO现代城) or require punctuation that people
-    // do not type. The ordinary sentence cases that can be separated
-    // are pinned above (楼下等我 in three forms), so this test documents
-    // the residue rather than claiming it was fixed.
-    expect(contentOf("淮海中路1234号附近有个广场", { addresses: true }))
-      .toBe("[address]");
-    expect(contentOf("淮海中路1234号市中心广场见", { addresses: true }))
-      .toBe("[address]见");
-    // A sentence whose end is not a building word is kept.
+  it("keeps an ordinary clause after a house number (deviation 642)", () => {
+    /**
+     * It used to swallow whatever clause happened to end in
+     * 城/大厦/广场/花园/公寓/苑/中心/府 when it was written against the
+     * number: "1234号附近有个广场" became one "[address]" and the
+     * sentence was lost. The branch now rejects itself when the ten Han
+     * characters before the suffix carry a clause word, so the address
+     * is still taken out and the sentence after it stays.
+     */
+    const kept: Array<[string, string]> = [
+      ["淮海中路1234号附近有个广场", "[address]附近有个广场"],
+      ["淮海中路1234号旁边的那个广场见", "[address]旁边的那个广场见"],
+      ["淮海中路1234号市中心广场见", "[address]市中心广场见"],
+      ["淮海中路1234号一个广场", "[address]一个广场"],
+      ["淮海中路1234号附近的广场", "[address]附近的广场"],
+      ["淮海中路1234号楼下的花园不错", "[address]楼下的花园不错"],
+    ];
+    for (const [text, expected] of kept) {
+      expect(contentOf(text, { addresses: true }), text).toBe(expected);
+    }
+    // A sentence whose end is not a building word is kept (same as before).
     expect(contentOf("淮海中路1234号我到了", { addresses: true }))
       .toBe("[address]我到了");
-  });
 
+    // A real building name written against the number is still eaten
+    // whole, including the number and the named building.
+    const real: string[] = [
+      "淮海中路1234号万达广场",
+      "淮海中路1234号阳光花园A栋",
+      "淮海中路1234号幸福苑",
+      "淮海中路1234号国际中心",
+      "建国路88号SOHO现代城A座",
+      "中关村大街1号海龙大厦",
+      "上海市徐汇区淮海中路1234号501室",
+    ];
+    for (const text of real) {
+      expect(contentOf(text, { addresses: true }), text).toBe("[address]");
+    }
+  });
   it("replaces a Luhn-valid card and leaves a long number that fails Luhn", () => {
     expect(contentOf("卡 4111111111111111", { cards: true })).toBe("卡 [card]");
     expect(contentOf("卡 1234567890123", { cards: true })).toBe("卡 1234567890123");
