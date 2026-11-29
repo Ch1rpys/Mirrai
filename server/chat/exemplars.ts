@@ -55,10 +55,37 @@ export interface ExemplarPeriod {
 }
 
 /**
+ * Where an unrelated pair lands (B2.3 calibration).
+ *
+ * bge-m3 is not calibrated to zero: on short Chinese chat lines a pair
+ * with no shared subject still scores cosine ≈ 0.505. The B2.3
+ * re-measurement took 66 unrelated pairs from the corpus and found
+ * mean 0.505, min 0.386, max 0.631. The old cut at a fixed 0.5 sat on
+ * that mean, and `(cosine − 0.5) × 2` scored an unrelated line above a
+ * literally matching one — which is why the measured "embedding ON" arm
+ * turned out to be semantic ordering rather than a better retrieval.
+ *
+ * The threshold is just above that observed band: the baseline plus
+ * `EMBED_SIM_MARGIN` of the remaining headroom:
+ *
+ *   0.505 + 0.30 × (1 − 0.505) = 0.6535
+ *
+ * which clears the highest unrelated cosine seen (0.631) with a small
+ * guard band for a 66-pair sample. Only cosine above it is treated as
+ * signal. Both numbers are parameters so a re-measurement on another
+ * embedder (or another language) can move the cut without touching the
+ * scoring formula.
+ */
+export const EMBED_SIM_BASELINE = 0.505;
+export const EMBED_SIM_MARGIN = 0.3;
+export const EMBED_SIM_THRESHOLD =
+  EMBED_SIM_BASELINE + EMBED_SIM_MARGIN * (1 - EMBED_SIM_BASELINE);
+
+/**
  * Cosine of the current user message against a previous user burst.
  *
- * Below 0.5 it contributes nothing. The first scoring term then takes
- * the max of the literal coverage and `(cosine − 0.5) × 2`.
+ * It is compared against `EMBED_SIM_THRESHOLD`, not a fixed 0.5; at or
+ * below the noise band it contributes nothing.
  */
 export type ExemplarEmbedFn = (
   previousUser: string,
@@ -69,13 +96,57 @@ export function bigramScore(queryTokens: Set<string>, previousUser: string): num
   return keywordCoverage(previousUser, queryTokens);
 }
 
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(1, Math.max(0, value));
+}
+
 /**
- * The first scoring term: literal coverage, optionally lifted by a
- * cosine that cleared 0.5.
+ * How much of the calibrated cosine counts as signal, in [0, 1].
+ *
+ * At or below the calibrated threshold it is 0 (the input is inside the
+ * noise band); above it the distance from the threshold is rescaled so
+ * the true ceiling (cosine 1) is 1. A `null` cosine — no local embedder,
+ * a missing vector, an error — is also 0.
+ */
+export function normalizedCosine(
+  cosine?: number | null,
+  threshold: number = EMBED_SIM_THRESHOLD,
+): number {
+  if (cosine == null || !Number.isFinite(cosine)) return 0;
+  const span = 1 - threshold;
+  if (!(span > 0)) return 0;
+  return clamp01((cosine - threshold) / span);
+}
+
+/** How much of the first term the calibrated cosine may ever add. */
+export const SEMANTIC_WEIGHT = 0.5;
+
+/**
+ * The first scoring term: literal coverage, lifted by calibrated cosine.
+ *
+ * The old term was `max(coverage, (cosine − 0.5) × 2)`: the cosine could
+ * replace the literal score outright, and on bge-m3's baseline it
+ * usually did. This one keeps the literal coverage as its floor and
+ * lets the calibrated semantic signal fill the remaining headroom:
+ *
+ *   coverage + SEMANTIC_WEIGHT × (1 − coverage) × normalizedCosine
+ *
+ * Properties of that formula:
+ *   · no term takeover — the cosine adds at most SEMANTIC_WEIGHT, while
+ *     literal coverage keeps its own value;
+ *   · a lexical hit is never pushed *below* the floor by an
+ *     uninformative embedding (normalizedCosine = 0 keeps the score);
+ *   · no embedder at all is exactly the old literal pass-through.
+ *
+ * `bigramScore` output is already in [0, 1]; it is clamped here so a
+ * caller feeding an unusual value cannot leave the first term.
  */
 export function firstTermScore(coverage: number, cosine?: number | null): number {
-  if (cosine == null || cosine < 0.5) return coverage;
-  return Math.max(coverage, (cosine - 0.5) * 2);
+  const literal = clamp01(coverage);
+  const semantic = normalizedCosine(cosine);
+  if (semantic === 0) return literal;
+  return literal + SEMANTIC_WEIGHT * (1 - literal) * semantic;
 }
 
 export function scoreExemplar(parts: {
