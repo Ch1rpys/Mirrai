@@ -55,6 +55,16 @@ export interface ContrastPair {
   b: string;
   /** When they happened, if the record had a timestamp. */
   at?: string;
+  /**
+   * Each side's own time.
+   *
+   * The two lines of a pair can come from different days, and a rule's
+   * evidence is usually one of the two. Storing only one timestamp made
+   * the printed manual date the second line with the first one's day —
+   * a quote from 2026-10-28 was attributed to 2026-09-04.
+   */
+  atA?: string;
+  atB?: string;
 }
 
 /** How the miner may behave. */
@@ -326,7 +336,13 @@ export function findContrastPairs(
       if (ratio > maxRatio) continue;
 
       scored.push({
-        pair: { a: a.content, b: b.content, ...(a.at || b.at ? { at: a.at ?? b.at } : {}) },
+        pair: {
+          a: a.content,
+          b: b.content,
+          ...(a.at || b.at ? { at: a.at ?? b.at } : {}),
+          ...(a.at ? { atA: a.at } : {}),
+          ...(b.at ? { atB: b.at } : {}),
+        },
         distance,
         ratio,
         aIndex: i,
@@ -553,10 +569,16 @@ function timeForSnippet(snippet: string, pairs: ContrastPair[]): string | undefi
   const needle = stripNoise(snippet);
   if (!needle) return undefined;
   for (const pair of pairs) {
-    if (!pair.at) continue;
-    if (stripNoise(pair.a).includes(needle) || stripNoise(pair.b).includes(needle)) {
-      return pair.at;
-    }
+    const inA = stripNoise(pair.a).includes(needle);
+    const inB = stripNoise(pair.b).includes(needle);
+    if (!inA && !inB) continue;
+    /**
+     * Quote the time of the line that was actually quoted. A pair that
+     * only carries one `at` keeps the old behaviour.
+     */
+    if (inA && pair.atA) return pair.atA;
+    if (inB && pair.atB) return pair.atB;
+    if (pair.at) return pair.at;
   }
   return undefined;
 }

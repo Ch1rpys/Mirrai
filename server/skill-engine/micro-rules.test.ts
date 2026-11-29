@@ -764,6 +764,40 @@ describe("mining the rules", () => {
     expect(rules[0].evidence[0].at).toBe("2024-03-01T10:00:00Z");
   });
 
+  it("gives each quoted line its own day when the pair spans two days", async () => {
+    // The two lines of a contrast pair can be days apart. The manual
+    // prints the date beside each quote, so the second line must not be
+    // dated to the first one's day.
+    miningInvoke.mockResolvedValue(
+      JSON.stringify({
+        rules: [
+          {
+            trigger: ["几"],
+            meaning: "说的是多张",
+            rendering: "把范围说成几张",
+            evidence: [
+              { snippet: "这张光线不错。" },
+              { snippet: "这几张光线不错。" },
+            ],
+          },
+        ],
+      }),
+    );
+    const rules = await mineMicroRules({
+      pairs: [{
+        a: "这张光线不错。",
+        b: "这几张光线不错。",
+        at: "2026-09-04T06:36:29Z",
+        atA: "2026-09-04T06:36:29Z",
+        atB: "2026-10-28T08:13:00Z",
+      }],
+      userId: 1,
+    });
+    const bySnippet = Object.fromEntries(rules[0].evidence.map((entry) => [entry.snippet, entry.at]));
+    expect(bySnippet["这张光线不错。"]).toBe("2026-09-04T06:36:29Z");
+    expect(bySnippet["这几张光线不错。"]).toBe("2026-10-28T08:13:00Z");
+  });
+
   it("gives every rule its own number", async () => {
     miningInvoke.mockResolvedValue(
       JSON.stringify({
