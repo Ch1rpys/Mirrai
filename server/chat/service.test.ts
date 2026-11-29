@@ -1856,7 +1856,8 @@ describe("runConversation", () => {
         },
       }),
       userId: 1,
-      message: "在吗",
+      // Closing is vetoed while the user is asking something, so this turn states it instead.
+      message: "还没睡",
       mode: "once",
       now,
     })) {
@@ -1895,7 +1896,7 @@ describe("runConversation", () => {
         },
       }),
       userId: 1,
-      message: "在吗",
+      message: "还没睡",
       mode: "once",
       now,
     })) {
@@ -1962,7 +1963,7 @@ describe("runConversation", () => {
     for await (const event of runConversation({
       persona: persona(closingHabit),
       userId: 1,
-      message: "在吗",
+      message: "还没睡",
       mode: "once",
       now: closingAt,
     })) {
@@ -2071,7 +2072,7 @@ describe("runConversation", () => {
     for await (const event of runConversation({
       persona: persona(closingHabit),
       userId: 1,
-      message: "在吗",
+      message: "还没睡",
       mode: "once",
       now: closingAt,
     })) {
