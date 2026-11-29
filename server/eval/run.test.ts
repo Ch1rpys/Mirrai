@@ -493,4 +493,48 @@ describe("running the cases", () => {
     expect(invokeWithProvider.mock.calls[0][0]).toMatchObject({ name: "planner-llm" });
     expect(invokeWithProvider.mock.calls[1][0]).toMatchObject({ name: "voice-llm" });
   });
+
+  it("takes the table's fixed reply for a held-out line it covers (B2.2 做法 5)", async () => {
+    // The manual asks the evaluation path to go through the same planner
+    // as the chat, so a held-out line the ritual table covers must be
+    // answered with one of the person's own replies, without a model
+    // call. Nothing covered that wiring before.
+    const ritualPersona = {
+      ...persona,
+      styleProfile: {
+        version: 1,
+        measuredAt: "2023-01-01T00:00:00.000Z",
+        recordsVersion: "40:40",
+        rituals: [
+          {
+            trigger: "晚安",
+            variants: ["晚安"],
+            n: 20,
+            replies: [
+              { text: "晚安呀", n: 15, recordId: 7 },
+              { text: "睡啦", n: 5, recordId: 8 },
+            ],
+            coverage: 0.9,
+          },
+        ],
+      },
+    };
+    const ritualCase = {
+      context: [{ role: "user" as const, content: "晚安", timestamp: null }],
+      expected: { role: "assistant" as const, content: "嗯嗯", timestamp: null },
+      expectedState: null,
+    };
+
+    const metrics = await runEval({
+      persona: ritualPersona,
+      userId: 1,
+      cases: [ritualCase],
+      trainingTexts: ["晚安呀"],
+      samplesPerCase: 1,
+    });
+
+    expect(invokeWithProvider).not.toHaveBeenCalled();
+    expect(metrics.cases).toBe(1);
+    expect(["晚安呀", "睡啦"]).toContain(metrics.scores[0]!.generatedText);
+  });
 });
