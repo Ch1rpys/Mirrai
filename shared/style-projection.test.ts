@@ -104,6 +104,42 @@ describe("strip_period", () => {
   });
 });
 
+describe("strip_question", () => {
+  const ready = core({ samples: 100, endings: { question: 0 } as StyleFingerprintCore["endings"] });
+
+  it("strips a trailing question mark, either width", () => {
+    expect(apply("真的吗？", ready).text).toBe("真的吗");
+    expect(apply("really?", ready).text).toBe("really");
+    expect(apply("真的吗？？", ready).text).toBe("真的吗");
+    expect(apply("真的吗？", ready).applied).toContain("strip_question");
+  });
+
+  it("does not fire when there are too few samples", () => {
+    const fp = core({ samples: 99, endings: { question: 0 } as StyleFingerprintCore["endings"] });
+    expect(apply("真的吗？", fp).applied).not.toContain("strip_question");
+    expect(apply("真的吗？", fp).text).toBe("真的吗？");
+  });
+
+  it("does not fire when the person does end lines on a question mark", () => {
+    // 林晚 ends about 9.9% of her lines on a question mark; the rule has to
+    // leave the model's question marks alone for a person like that.
+    const fp = core({ samples: 1000, endings: { question: 0.099 } as StyleFingerprintCore["endings"] });
+    expect(apply("真的吗？", fp).applied).not.toContain("strip_question");
+    expect(apply("真的吗？", fp).text).toBe("真的吗？");
+  });
+
+  it("leaves a question mark inside a bubble alone", () => {
+    // Only the mark that stops the bubble is punctuation; one the words
+    // flow through cannot be removed without changing the sentence.
+    expect(apply("真的？假的", ready).text).toBe("真的？假的");
+    expect(apply("真的？假的", ready).applied).not.toContain("strip_question");
+  });
+
+  it("settles with a period exposed by the removal", () => {
+    expect(apply("好的。？", ready).text).toBe("好的。");
+  });
+});
+
 describe("strip_tilde", () => {
   const ready = core({ samples: 100, endings: { tilde: 0 } as StyleFingerprintCore["endings"] });
 

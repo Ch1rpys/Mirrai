@@ -9,6 +9,7 @@ import type { StyleFingerprintCore } from "./style-fingerprint";
 export type ProjectionRule =
   | "strip_period"
   | "strip_tilde"
+  | "strip_question"
   | "laugh_runs"
   | "ellipsis_form"
   | "exclaim_runs"
@@ -29,11 +30,17 @@ export type ProjectionRule =
  * protects, `exclaim_runs` caps a length `punct_width` does not change,
  * and `comma_to_space` already reads both comma widths before
  * `punct_width` rewrites them.
+ *
+ * `strip_question` sits with the other bubble-final marks and before
+ * `punct_width`: it has to see both widths of the question mark before
+ * the width rule rewrites them, and it only ever removes the trailing
+ * run, so nothing later can re-create it.
  */
 export const PROJECTION_RULES: ProjectionRule[] = [
   "strip_emoji",
   "strip_period",
   "strip_tilde",
+  "strip_question",
   "laugh_runs",
   "ellipsis_form",
   "exclaim_runs",
@@ -168,6 +175,14 @@ function ruleApplies(rule: ProjectionRule, fp: StyleFingerprintCore): boolean {
       return fp.samples >= 100 && fp.endings.period < 0.03;
     case "strip_tilde":
       return fp.samples >= 100 && fp.endings.tilde < 0.01;
+    case "strip_question":
+      /**
+       * The share of lines that end on a question mark, counted on the
+       * person's own lines. A line ending on `？` is a habit like a final
+       * period is; when the count says the habit is not theirs, the model's
+       * question mark at the end of a bubble is noise, not voice.
+       */
+      return fp.samples >= 100 && fp.endings.question < 0.03;
     case "laugh_runs":
       return haRunCount(fp.laugh.haRuns) >= 10;
     case "ellipsis_form":
@@ -201,6 +216,11 @@ function applyRule(
       return stripPeriod(text);
     case "strip_tilde":
       return text.replace(/[～~]+$/u, "");
+    case "strip_question":
+      // Both widths, trailing run only: a question mark in the middle of a
+      // bubble is punctuation the words flow through, and stopping the mark
+      // needs the words to change.
+      return text.replace(/[？?]+$/u, "");
     case "laugh_runs":
       return text.replace(HA_RUN_RE, () =>
         LAUGH_CHAR.repeat(sampleRunLength(fp.laugh.haRuns, rng, 2)),
