@@ -44,10 +44,61 @@ export interface PersonCard {
 
 export type PersonRecordLine = RecordContentRow & {
   timestamp?: Date | string | null;
+  /** Who said the line; the side of a person is read from this. */
+  role?: string | null;
 };
 
 // i18n:allow-input — kinship/nickname prefixes in the records, not copy.
 const PREFIXES = ["我", "阿", "小"] as const;
+
+/**
+ * Names that are not people: pronouns, roles, species and relations.
+ *
+ * Distillation's person cards over-read the records. On the acceptance
+ * corpus the table for one persona held "我" as a person with 284
+ * mentions, the other persona got "猫", and both got "老板", "客户",
+ * "师傅", "阿姨". Those ARE how people are referred to, but they are
+ * not somebody the prompt can name, and injecting them made the blind
+ * judge prefer people-off 8:1 — the persona suddenly brought up "老板"
+ * where the record had no boss.
+ *
+ * A generic role is filtered; a name with a role in it ("张姐",
+ * "老刘", "周姐") is not.
+ */
+// i18n:allow-input — the words the records use, not copy for the product.
+const NOT_A_PERSON = new Set([
+  // Pronouns and references to the two people in the chat.
+  "我", "你", "他", "她", "它", "咱", "俺", "我们", "你们", "他们", "她们", "它们", "咱们",
+  "大家", "自己", "对方", "别人", "人家", "谁", "本人", "双方",
+  // Roles and titles with no name attached.
+  "老板", "老板娘", "客户", "师傅", "阿姨", "叔叔", "大伯", "大妈", "大哥", "大姐", "大爷",
+  "老师", "医生", "司机", "同事", "同学", "朋友", "邻居", "房东", "前台", "领导", "经理",
+  "服务员", "店员", "快递员", "外卖员", "客人", "网友", "群友", "路人", "保安", "警察",
+  "护士", "厨子", "室友", "舍友", "同事", "主任", "班长", "组长", "教练",
+  // Species and generic pets.
+  "猫", "狗", "猫咪", "小狗", "小猫", "狗子", "兔子", "仓鼠", "鸟", "鱼", "猪", "宠物",
+  // Relations rather than names.
+  "妈", "爸", "妈妈", "爸爸", "父母", "家人", "亲戚", "老婆", "老公", "女朋友", "男朋友",
+  "对象", "前任", "宝宝", "宝贝", "哥哥", "姐姐", "弟弟", "妹妹", "儿子", "女儿", "孩子",
+]);
+
+// i18n:allow-input — particles and punctuation do not appear in a name.
+const NOT_IN_A_NAME = /[。！？!?，,、；;：:\s的了呢吗吧啊呀哦嘛哈]/;
+
+/** Whether this card claim is a name a person could be called by. */
+export function isPersonName(value: string): boolean {
+  const name = value.trim();
+  if (!name) return false;
+  if (name.length > PERSON_NAME_MAX) return false;
+  if (NOT_A_PERSON.has(name)) return false;
+  if (NOT_IN_A_NAME.test(name)) return false;
+  /**
+   * "我妈"/"我爸" stay: they are a specific person referred to by a
+   * relation, which the prompt can use. The bare relation word ("妈")
+   * is filtered above, and so is the bare pronoun ("我").
+   */
+  return true;
+}
 
 function toText(value: unknown): string {
   if (typeof value === "string") return value.trim();
@@ -241,10 +292,43 @@ function evidenceFrom(hits: PersonRecordLine[], relation: string): PersonEvidenc
  * A name that appears twice is noise. Three times is a person they
  * actually talk about.
  */
-export function aggregatePeople(cards: PersonCard[], rows: PersonRecordLine[]): Person[] {
+function sideFromMentions(hits: PersonRecordLine[]): PersonSide {
+  /**
+   * Which side of the pair a person belongs to, read from who mentions
+   * them: the user's own lines mean the user's side ("张姐" is the
+   * user's boss), the persona's lines mean theirs ("老刘" is their
+   * coworker), and a name both of them use is "both" (the cat). The
+   * card's model-written side disagreed with the records often enough
+   * that it is not used.
+   */
+  let user = 0;
+  let assistant = 0;
+  for (const row of hits) {
+    if (row.role === "user") user += 1;
+    else if (row.role === "assistant") assistant += 1;
+  }
+  const total = user + assistant;
+  if (!total) return "both";
+  if (user / total >= 0.3 && assistant / total >= 0.3) return "both";
+  return user > assistant ? "me" : "them";
+}
+
+export function aggregatePeople(
+  cards: PersonCard[],
+  rows: PersonRecordLine[],
+  options?: {
+    /** The two people a person table must not list as somebody else. */
+    excludeNames?: string[];
+  },
+): Person[] {
+  const excluded = new Set(
+    (options?.excludeNames ?? [])
+      .map((name) => String(name ?? "").trim().toLowerCase())
+      .filter(Boolean),
+  );
   const named = cards
     .map((card) => toText(card.claim).slice(0, PERSON_NAME_MAX))
-    .filter(Boolean);
+    .filter((name) => Boolean(name) && isPersonName(name) && !excluded.has(name.toLowerCase()));
   if (!named.length) return [];
   const clusters = clusterNames(named);
   const people: Person[] = [];
@@ -264,7 +348,7 @@ export function aggregatePeople(cards: PersonCard[], rows: PersonRecordLine[]): 
     const relation = modeOf(
       clusterCards.map((card) => payloadField(card.payload, "relation")),
     ).slice(0, PERSON_RELATION_MAX);
-    const side = toSide(modeOf(clusterCards.map((card) => payloadField(card.payload, "side"))));
+    const side = sideFromMentions(hits);
     const last = hits
       .map((row) => stampOf(row.timestamp))
       .filter((value): value is string => Boolean(value))

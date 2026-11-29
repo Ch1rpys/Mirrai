@@ -2252,7 +2252,12 @@ async function runSkillPipelineOnce(
       if (!listCards) return [];
       try {
         const cards = await listCards(personaId, userId, { kind: "person" });
-        return aggregatePeople(cards ?? [], contentRows);
+        /**
+         * The persona's own name is not a person in their table: a
+         * model card for "阿哲" made the persona a third party in its
+         * own life, listed with a relation to the user.
+         */
+        return aggregatePeople(cards ?? [], contentRows, { excludeNames: [name] });
       } catch (e) {
         console.warn(
           "[SkillEngine] The people could not be aggregated:",

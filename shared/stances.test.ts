@@ -62,6 +62,30 @@ describe("counting stances off the fact cards", () => {
     ]);
   });
 
+  it("drops a stance whose only evidence is the other person's line (B6.2)", () => {
+    /**
+     * The extractor attributed the user's situation to the persona:
+     * "得知我胃不舒服后，阿哲建议吃清淡些" became a stance on food. A
+     * stance is evidenced by this person's own words, so a card citing
+     * the user's line cannot become one; a card citing their own line
+     * still can.
+     */
+    const cards = [
+      { claim: "用户胃不好", payload: { topic: "胃", polarity: "care", quote: 41 } },
+      { claim: "用户胃不好", payload: { topic: "胃", polarity: "care", quote: 42 } },
+      { claim: "不吃辣", payload: { topic: "辣", polarity: "dislike", quote: 43 } },
+      { claim: "不吃辣", payload: { topic: "辣", polarity: "dislike", quote: 44 } },
+    ];
+    const rows = [
+      { id: 41, role: "user", content: "我胃不舒服", kind: "text", timestamp: new Date("2022-03-01T04:00:00Z") },
+      { id: 42, role: "user", content: "我胃又疼了", kind: "text", timestamp: new Date("2022-03-02T04:00:00Z") },
+      { id: 43, role: "assistant", content: "我不吃辣", kind: "text", timestamp: new Date("2022-03-03T04:00:00Z") },
+      { id: 44, role: "assistant", content: "辣的算了", kind: "text", timestamp: new Date("2022-03-04T04:00:00Z") },
+    ];
+    const stances = aggregateStances(cards, rows);
+    expect(stances.map((row) => row.topic)).toEqual(["辣"]);
+  });
+
   it("does not count a quote that is not in the records", () => {
     const cards = [
       { claim: "讨厌香菜", payload: { topic: "香菜", polarity: "dislike", quote: 41 } },

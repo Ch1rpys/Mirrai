@@ -69,6 +69,76 @@ describe("counting the people in the records", () => {
   });
 });
 
+/**
+ * The table distillation used to deliver included the pronoun "我",
+ * the species "猫" and bare roles ("老板", "客户", "师傅", "阿姨"): the
+ * blind judge preferred people-off 8:1, and the reason named the
+ * misplaced names. A role is filtered; a name with a role in it is not.
+ */
+describe("names that are not people", () => {
+  function row(role: string, content: string, day: number) {
+    return {
+      role,
+      content,
+      kind: "text" as const,
+      timestamp: new Date(`2022-03-0${day}T04:00:00.000Z`),
+    };
+  }
+  const rows = [
+    row("user", "张姐今天又催报表", 1),
+    row("assistant", "张姐说的吧", 1),
+    row("assistant", "张姐那个人", 2),
+    row("user", "老板又画饼", 2),
+    row("user", "我受不了了", 3),
+    row("assistant", "我马上到", 3),
+    row("user", "猫又拆家", 4),
+    row("assistant", "猫在睡觉", 4),
+  ];
+
+  it("keeps a name with a role in it and drops the pronoun, the species and the bare role", () => {
+    const people = aggregatePeople(
+      [
+        card("张姐", "老板"),
+        card("老板", "上级"),
+        card("我", "伴侣"),
+        card("猫", "宠物"),
+      ],
+      rows,
+    );
+    expect(people.map((person) => person.name)).toEqual(["张姐"]);
+  });
+
+  it("does not list the persona itself as a person in its own life", () => {
+    const people = aggregatePeople(
+      [card("阿哲", "本人")],
+      [row("assistant", "阿哲到了", 1), row("assistant", "阿哲吃饭了", 2), row("user", "阿哲你人呢", 3)],
+      { excludeNames: ["阿哲"] },
+    );
+    expect(people).toEqual([]);
+  });
+
+  it("reads the side from who mentions the person", () => {
+    const people = aggregatePeople(
+      [card("张姐", "老板"), card("老刘", "同事"), card("吨吨", "猫")],
+      [
+        row("user", "张姐今天又催报表", 1),
+        row("user", "张姐说周五交", 2),
+        row("user", "张姐在吗", 3),
+        row("assistant", "老刘又摸鱼", 1),
+        row("assistant", "老刘今天没来", 2),
+        row("assistant", "老刘说的", 3),
+        row("user", "吨吨今天乖不乖", 1),
+        row("assistant", "吨吨在睡觉", 2),
+        row("assistant", "吨吨吃了", 3),
+      ],
+    );
+    const byName = new Map(people.map((person) => [person.name, person.side]));
+    expect(byName.get("张姐")).toBe("me");
+    expect(byName.get("老刘")).toBe("them");
+    expect(byName.get("吨吨")).toBe("both");
+  });
+});
+
 describe("normalising stored people", () => {
   it("drops a nameless row and clips the relation", () => {
     const people = normalizePeople([

@@ -42,6 +42,8 @@ export interface StanceCard {
 export type StanceRecordLine = RecordContentRow & {
   id?: number;
   timestamp?: Date | string | null;
+  /** A stance has to be evidenced by this person's own line. */
+  role?: string | null;
 };
 
 function stampOf(value: Date | string | null | undefined): string | undefined {
@@ -192,6 +194,18 @@ export function aggregateStances(
          */
         const cited = rowsById.get(quote);
         if (!cited) continue;
+        /**
+         * A stance is something this person holds, so the line it is
+         * evidenced by has to be their own line.
+         *
+         * The extractor read the records as one text and attributed the
+         * other person's situation to them: on the acceptance corpus 10
+         * of one persona's 15 stances were the user's preference or the
+         * persona's care *for* the user ("得知我胃不舒服后，阿哲建议吃
+         * 清淡些" as a stance on food). A card citing a user line is
+         * dropped here, before it can become a stance.
+         */
+        if (cited.role === "user") continue;
         snippet = recordText(cited).trim();
         at = stampOf(cited.timestamp);
         if (seenQuotes.has(quote)) continue;
