@@ -24,6 +24,21 @@ export default defineConfig({
   test: {
     environment: "node",
     /**
+     * Database tests share one database, so they cannot run side by side.
+     *
+     * Several DB test files truncate or clean the whole schema
+     * (`server/backup-db.test.ts` runs a real backup round trip), and with
+     * file parallelism on a file's cleanup could delete another file's
+     * fixture mid-test: CI reproduced "Persona not found" in db-search when
+     * backup-db's TRUNCATE landed inside it. The CLI's
+     * `--no-file-parallelism` did not reach the runner through `pnpm test`
+     * in CI, so the setting is derived from the environment instead: when a
+     * DATABASE_URL is present the database tests run one file at a time,
+     * and without it (the common local/CI gate path) the suite keeps its
+     * parallelism.
+     */
+    fileParallelism: !process.env.DATABASE_URL,
+    /**
      * How long one test may take.
      *
      * Some tests are CPU-heavy on purpose: they measure the 5126-line

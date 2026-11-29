@@ -1148,6 +1148,8 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 **状态变化（89 → 61 🟡）**：28 条 🟡 → ✅：B1.4、B1.5、B2.2、B2.7、B5.2、B5.4、B7.1、B7.2、B7.3、B7.4、B7.5、B7.6、B7.8、B7.9、B7.10、B7.11、B7.13、B7.15、C2.4、C2.5、C2.9、C3.1、C3.4、C8.6、C8.7、C8.13、C9.4、C10.2。其余 61 条保持 🟡 并写清「实测到哪、还缺什么」；没有任何一条被写成本轮已验证而实际没测。
 **已知未修的真实缺陷（本轮记录）**：eval 默认 maxTokens=200 对 reasoning 模型太小（影响 B1–B3 部分样本）、服务端 check-in 时间戳被当 UTC（C4.3）、B6.5 时期过滤不切自述散文、冲突/people 抽取质量（B4.4/B6.1 盲评变差）、B7.12 publicVoice、B7.14 无真麦克风、C2.8 真机地图、C8.9 无真实账单。
+**CI 修复**：`vitest.config.ts` 增加 `fileParallelism: !process.env.DATABASE_URL` —— 数据库测试共享同一个库（`server/backup-db.test.ts` 的备份往返会 `TRUNCATE` 全库），CI 里 `pnpm test -- --no-file-parallelism` 的参数没有真正传到 runner，导致 `backup-db` 的 TRUNCATE 与 `db-search` 抢跑、db-search 在 purge 时报「Persona not found」；现在只要有 DATABASE_URL 就强制一个文件一个文件跑（无库的日常闸门仍并行）。
+
 **验证**：`corepack pnpm gate`（HEAD，无 --fast、无 DATABASE_URL）exit 0、`all seven steps passed`，**782** 文件（`755 passed | 27 skipped`）/ **6917** 用例（`6771 passed | 146 skipped`）、doc-links 116 条/41 文件；带库 31 文件 / 158 用例 / 0 跳过（`--no-file-parallelism` 顺序跑）；迁移四步与 45 次整段回滚/装回 不变（push 63 表/174 索引/661 列 → migrate journal 86 → replay 86 → rollback 1 退 0088 → migrate 装回；45 次整段回滚/装回 34 表/72 索引/369 列/journal 41/file_type 5 值 ↔ 63/174/661/86/7）；未验证清单 67 行；临时库全部 `dropdb`、`mirrai_live` 未连接。
 
 **提交**：本轮 main 上共 36 个提交（不含本记录）：7f769c6f、f910a4a8、937a9650、6ce55bef、d4325be1、d8151691、ee3049da、736bbb92、8ee8b8c7、0d2f8d95、3c68c70e、55fa2da8、09e17626、9b9b46a8、20e30a5b、d3187893、050c0331、fd9d8942、a9223ebe、f1280e3f、f298fca7、a9708c5e、167eccc1、87c5a729、c4267e64、459b53e3、895749b5、40bfe726、2ef455be、15a9a621、2f5223d3、8108845a、99df5863、6d8316ca、2859b639 等（详见 `git log 92177da4..HEAD`）。
