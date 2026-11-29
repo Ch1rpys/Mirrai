@@ -613,6 +613,35 @@ export function buildSystemPromptParts(
     : "";
   const closingInstruction = options.closing ? copy(locale, "prompt.closingOverlay") : "";
 
+  /**
+   * What the user (and their family) described (C1.8).
+   *
+   * A persona with no records was not measured; it was told. Each
+   * sentence carries the words it was told with, so the persona knows
+   * how the people who remember it actually remember it — and the whole
+   * block is material, fenced like the rest.
+   */
+  const described = normalizeDescribedStatements(
+    (p as { described?: unknown }).described,
+  );
+  /**
+   * What a described persona is allowed to know (C1.8).
+   *
+   * The described sentences are material: this persona knows what people
+   * told about it. Everything else — a cat's name, a first date, a trip
+   * nobody mentioned — is not in there, and a persona with no records has
+   * nothing to check a "memory" against. The real model was asked
+   * 「还记得我们家那只猫叫什么吗」 and answered with an invented name.
+   * This instruction is the border: what is not in the description was
+   * never told, and saying so is the honest answer.
+   *
+   * Instruction, not material, so it stays outside the fence.
+   */
+  const describedGrounding =
+    described.length > 0
+      ? copy(locale, "prompt.describedGrounding", { name })
+      : "";
+
   if (options.promptMode === "planner") {
     const actLabel = options.sampledAct
       ? copy(locale, ACT_COPY_KEYS[options.sampledAct])
@@ -621,6 +650,7 @@ export function buildSystemPromptParts(
       copy(locale, "prompts.twoStage.planner", { act: actLabel }),
       identityRule,
       hardRules,
+      describedGrounding,
       harmInstruction,
       copy(locale, "prompt.materialIsData"),
       identitySection,
@@ -681,17 +711,6 @@ export function buildSystemPromptParts(
     ? asMaterial(imperfectionSection)
     : "";
 
-  /**
-   * What the user (and their family) described (C1.8).
-   *
-   * A persona with no records was not measured; it was told. Each
-   * sentence carries the words it was told with, so the persona knows
-   * how the people who remember it actually remember it — and the whole
-   * block is material, fenced like the rest.
-   */
-  const described = normalizeDescribedStatements(
-    (p as { described?: unknown }).described,
-  );
   const describedSection =
     described.length > 0
       ? asMaterial(
@@ -713,6 +732,7 @@ export function buildSystemPromptParts(
   const blocks: PromptBlock[] = [
     { kind: "stable", text: identityRule },
     { kind: "stable", text: hardRules },
+    { kind: "stable", text: describedGrounding },
     { kind: "stable", text: memorialGuard },
     { kind: "stable", text: options.guardInstruction || "" },
     { kind: "stable", text: options.groupOverlay || "" },

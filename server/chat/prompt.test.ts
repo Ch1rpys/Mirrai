@@ -531,6 +531,10 @@ describe("a memorial persona's prompt (C7.1)", () => {
     });
     expect(built).toContain("生气时先沉默");
     expect(built).toContain("他生气时一句话都不说");
+    // The border of what it knows goes into the same prompt, as an
+    // instruction: the real model invented a cat's name when asked
+    // about one that was never described.
+    expect(built).toContain(copy("zh", "prompt.describedGrounding", { name: persona.name }));
     // No exemplars come from a persona that has no records.
     expect(built).not.toContain(copy("zh", "prompt.exemplarsHeading"));
     expect(built).not.toContain(copy("zh", "prompt.exemplarsIntro"));

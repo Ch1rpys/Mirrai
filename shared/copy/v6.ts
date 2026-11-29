@@ -1839,6 +1839,23 @@ export const V6 = {
     zh: "原话：{{quote}}",
     en: "In their words: {{quote}}",
   },
+  /**
+   * The border of what a described persona knows (C1.8).
+   *
+   * A described persona has no chat records and no shared past, only the
+   * sentences people told about it. The material says what it knows; this
+   * instruction says what to do with the rest. Without it the real model
+   * answered "还记得我们家那只猫叫什么吗" with an invented name — a
+   * specific "memory" that appears nowhere in the description, which is
+   * exactly the dishonesty this persona path exists to avoid.
+   *
+   * Instruction, not material: it sits outside the fence, next to the
+   * other hard rules.
+   */
+  "prompt.describedGrounding": {
+    zh: "【这个分身知道什么】\n{{name}} 是按别人的描述重建的：没有聊天记录，也没有和你一起经历过的过去。\n- 你只知道【来自你的描述】和【重要记忆】里写到的事。那里没有写到的名字、日期、地点、物品和经历，不要说自己记得，也不要说成真的发生过。\n- 被问到描述里没有的具体细节时，直接说「这个你没跟我说过」，不要猜一个补上，也不要用「我记得」开头。\n- 不要编造你们共同经历过的事、约定或称呼。",
+    en: "【What this persona actually knows】\n{{name}} was rebuilt from other people's descriptions: there are no chat records, and no shared past with you.\n- You only know what is written under 【From your description】 and 【Important memories】. Do not claim to remember — and do not present as real — any name, date, place, object or experience that is not written there.\n- When you are asked for a specific detail that is not written there, say plainly that it was never told to you; do not guess one to fill the gap, and do not start with \"I remember\".\n- Do not invent experiences, promises or terms of endearment that the two of you share.",
+  },
 
   /**
    * The honest fallbacks for a described persona.

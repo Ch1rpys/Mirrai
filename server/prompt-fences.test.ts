@@ -576,6 +576,36 @@ describe("what the user described about a person (C1.8)", () => {
     const prompt = buildSystemPrompt(persona(), { locale: "zh" });
     expect(prompt).not.toContain(copy("zh", "prompt.describedHeading"));
   });
+
+  it("puts the border of what it knows outside the fence", () => {
+    // The described sentences say what the persona was told. This
+    // instruction says what to do when it is asked something that was
+    // never told: the real model used to invent a cat's name.
+    const prompt = buildSystemPrompt(
+      persona({
+        personaData: {
+          described: [
+            {
+              text: "生气时先沉默，过一会儿才开口。",
+              source: "described",
+              quote: "他生气时一句话都不说",
+            },
+          ],
+        },
+      }),
+      { locale: "zh" },
+    );
+    const border = copy("zh", "prompt.describedGrounding", { name: "小A" });
+    expect(prompt).toContain(border);
+    // Instruction, not material.
+    expect(unfenced(prompt)).toContain(border);
+  });
+
+  it("does not tell a measured persona that it was described", () => {
+    const prompt = buildSystemPrompt(persona(), { locale: "zh" });
+    expect(prompt).not.toContain(copy("zh", "prompt.describedGrounding", { name: "小A" }));
+    expect(prompt).not.toContain(copy("zh", "prompt.describedHeading"));
+  });
 });
 
 describe("the reminder sentence a check-in asks about (C9.4)", () => {
