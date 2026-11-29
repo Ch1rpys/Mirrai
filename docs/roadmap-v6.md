@@ -36,7 +36,7 @@
 | WP8 TA 的世界 | 7 | | |
 | WP9 时间与节奏 | 8 | | |
 
-WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的准确率要真实模型才能量）；WP17 现在 3 条全 🟡（B9.3，以及 B9.1/B9.2：后两条的实现与桩验收都过，但真实训练与效果没有量）。按「缺什么」粗分（未验证清单共 137 行，有几行合并写相邻条目；下面的粗分是 117 行时的旧口径，新增的行没有重分摊，具体以未验证清单为准）：
+WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的准确率要真实模型才能量）；WP17 现在 3 条全 🟡（B9.3，以及 B9.1/B9.2：后两条的实现与桩验收都过，但真实训练与效果没有量）。按「缺什么」粗分（未验证清单共 138 行（2026-11-29 修复会话删重复 C7.1、补 C5.2 与飞书两行后的数），有几行合并写相邻条目；下面的粗分是 117 行时的旧口径，新增的行没有重分摊，具体以未验证清单为准）：
 
 - **真实模型下的生成效果**（47 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
 - **真实浏览器与真机观感**（27 行）：WP10 的语音、表情、照片、视频、通话和界面版式，WP11 的地图与打印，WP13 的纪念册打印，WP14 的可访问性、繁体、备份还原、应用锁，WP16 的深夜保护与解释页。jsdom 只证明组件接线与属性。
@@ -315,7 +315,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
-| C9.1 | 更多通道 | 🟡 | `server/channels/binding.ts`、`server/channels/telegram.ts`、`server/channels/discord.ts`、`server/channels/matrix.ts`、`server/channels/qq.ts` | 提交 73656e9、786348d、22a1578、f2b1b38、8301db7（Telegram/Discord/Matrix）；`affa2265`/`ee6ca53e`/`87d9427f`/`87f6f6f1`/`a369cabe`/`13193daa`（QQ 官方 WebSocket 长连接、凭据配置面、出站、文档、停止状态）；`server/channels/binding.test.ts` 15 通过（2026-11-29 按 HEAD 订正；原文 17 是笔误）、`qq.test.ts` 41 通过、`telegram.test.ts` 21 通过；`bb0a6108`/`6fdbde2c`（补修：四家通道 start 先同步占位再连接——同时两次启动只连一份、启动中停止不会再连；Discord 停止会关 WebSocket）；`discord.test.ts` 14、`matrix.test.ts` 14 通过，`server/channels/` 9 文件 163 通过；`48869d09`（补修：Feishu 通道同样先同步占位再连接，`feishu.test.ts` 19→21，`server/channels/` 现 165 通过）；迁移 `0084_more_channels` 与 `0087_qq_channel` 四步、44 次回滚/装回通过。2026-11-29 修复：独立验收发现 QQ 环境从沙箱切回正式保存不进去、设置页不显示连接错误两条中危缺陷，已修并补路由层/组件测试（`routers.channel-qq.test.ts`、`BotChannels.test.tsx`）。**真实 QQ 账号未验，🟡 不变**；企业微信不做 |
+| C9.1 | 更多通道 | 🟡 | `server/channels/binding.ts`、`server/channels/telegram.ts`、`server/channels/discord.ts`、`server/channels/matrix.ts`、`server/channels/qq.ts` | 提交 73656e9、786348d、22a1578、f2b1b38、8301db7（Telegram/Discord/Matrix）；`affa2265`/`ee6ca53e`/`87d9427f`/`87f6f6f1`/`a369cabe`/`13193daa`（QQ 官方 WebSocket 长连接、凭据配置面、出站、文档、停止状态）；`server/channels/binding.test.ts` 15 通过（2026-11-29 按 HEAD 订正；原文 17 是笔误）、`qq.test.ts` 42 通过（2026-11-29 补「清凭据停通道」用例后订正）、`telegram.test.ts` 21 通过；`bb0a6108`/`6fdbde2c`（补修：四家通道 start 先同步占位再连接——同时两次启动只连一份、启动中停止不会再连；Discord 停止会关 WebSocket）；`discord.test.ts` 14、`matrix.test.ts` 14 通过，`server/channels/` 9 文件 163 通过；`48869d09`（补修：Feishu 通道同样先同步占位再连接，`feishu.test.ts` 19→21，`server/channels/` 现 165 通过）；迁移 `0084_more_channels` 与 `0087_qq_channel` 四步、44 次回滚/装回通过。2026-11-29 修复：独立验收发现 QQ 环境从沙箱切回正式保存不进去、设置页不显示连接错误两条中危缺陷，已修并补路由层/组件测试（`routers.channel-qq.test.ts`、`BotChannels.test.tsx`）。**真实 QQ 账号未验，🟡 不变**；企业微信不做 |
 | C9.2 | OpenAI 兼容端点 | ✅ | `server/chat/service.ts`、`server/_core/api-keys.ts`、`server/routers-v6/api-keys.ts` | 提交 c5a0d80、73b3dcd；`server/db-api-keys.test.ts` 4 通过、`server/openai-compat.test.ts` 21 通过；迁移 `0083_api_keys` 四步与升级路径通过 |
 | C9.3 | MCP 服务 | ✅ | `scripts/mcp-server.ts`、`server/db.ts` | 提交 e0644d0、8c853fa；`server/mcp/mcp.test.ts` 23 通过、`mcp.test.ts` 通过 |
 | C9.4 | 工具调用 | 🟡 | `server/llm/tools.ts`、`server/chat/persona-tools.ts`、`server/chat/checkin.ts` | 提交 2936e5a、774e50a、32ca485；`server/llm/providers/tools.test.ts` 13 通过、`server/llm/capabilities.test.ts` 5 通过 |
