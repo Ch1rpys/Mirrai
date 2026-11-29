@@ -1029,7 +1029,36 @@ function nicknameForPrompt(
     : [];
   const period = periodId ? periods.find((item) => item.id === periodId) : undefined;
   const fromHistory = pickThemToMeAddress(history, { period: period ?? null });
-  return fromHistory || stored || copy(locale, "prompt.noNickname");
+  /**
+   * A placeholder the distiller wrote is not a nickname.
+   *
+   * The pipeline asks the model to fill `nickname`, and when the records do
+   * not contain one the model has answered with its own placeholder
+   * ("材料不足" and friends) — so the prompt told the persona
+   * `称呼对方：材料不足`. Absence of an answer is not an answer: fall back to
+   * the default the way an empty nickname does.
+   */
+  const usableStored = isPlaceholderNickname(stored) ? "" : stored;
+  return fromHistory || usableStored || copy(locale, "prompt.noNickname");
+}
+
+/**
+ * The distiller's ways of saying "I did not find a nickname".
+ *
+ * Anything outside this list is kept as a real nickname: the guard must
+ * never eat a person's actual name.
+ */
+function isPlaceholderNickname(value: string): boolean {
+  const text = String(value ?? "").trim();
+  if (!text) return true;
+  if (/^[-—–_.。·]+$/.test(text)) return true;
+  if (/^(材料|信息|资料|记录)(不足|不够|有限|缺失)?$/.test(text)) return true;
+  if (/^(没有|暂无|无)(昵称|称呼)?$/.test(text)) return true;
+  if (/^(未知|不详|不清楚|未提及|未提到|无|暂无|没有)$/.test(text)) return true;
+  if (/^(unknown|none|null|n\/a|na|no nickname|not mentioned|not specified|not available)$/i.test(text)) {
+    return true;
+  }
+  return false;
 }
 
 const MATERIAL_TAG = /<\s*\/?\s*persona_data\s*>/gi;

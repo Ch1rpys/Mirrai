@@ -259,6 +259,22 @@ describe("the nickname line", () => {
     expect(prompt).not.toContain("称呼对方：陈树");
   });
 
+  it("does not put a distiller placeholder into the address line", () => {
+    // The v2 corpus has no nickname for 林晚; the distiller filled the field
+    // with its own "材料不足", and the prompt told the persona to address the
+    // user as "材料不足". A placeholder is the absence of an answer.
+    const prompt = buildSystemPrompt(
+      {
+        id: 1,
+        name: "林晚",
+        personaData: { ...speaking, nickname: "材料不足" },
+      },
+      { locale: "zh" },
+    );
+    expect(prompt).not.toContain("称呼对方：材料不足");
+    expect(prompt).toContain("称呼对方：宝贝");
+  });
+
   it("keeps the stored nickname when there is no address history", () => {
     const prompt = buildSystemPrompt(
       { id: 1, name: "小满", personaData: speaking },
