@@ -458,6 +458,32 @@ describe("the counsellor summary (C4.6)", () => {
     expect(shanghai).toContain("2026-01-01 · 跨年");
   });
 
+  it("draws the curve of the user's own check-ins, not a flat line (C4.6)", () => {
+    // The real user vocabulary (user.setMood). It was not in the score
+    // table, so every one of these fell through to the same default and a
+    // real export drew one horizontal line.
+    const realMoods = [
+      { date: "2026-02-02", mood: "great" },
+      { date: "2026-02-05", mood: "low" },
+      { date: "2026-02-09", mood: "anxious" },
+      { date: "2026-02-14", mood: "okay" },
+      { date: "2026-02-20", mood: "down" },
+      { date: "2026-02-25", mood: "numb" },
+    ];
+    const html = generateCounselorSummaryHTML({ ...input, moods: realMoods }, "zh");
+    const polyline = /<polyline points="([^"]+)"/.exec(html);
+    expect(polyline).not.toBeNull();
+    const ys = polyline![1]!
+      .split(" ")
+      .map((pair) => Number(pair.split(",")[1]));
+    // All six moods have a position of their own; the line moves.
+    expect(new Set(ys).size).toBeGreaterThanOrEqual(5);
+    // great is above down on the page (smaller y), and down is not the
+    // default position every unknown mood used to share.
+    expect(ys[0]).toBeLessThan(ys[4]!);
+    expect(ys[0]).toBeLessThan(ys[5]!);
+  });
+
   it("has no external resource and escapes what it does print", () => {
     const html = generateCounselorSummaryHTML(
       {

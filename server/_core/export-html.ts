@@ -791,7 +791,29 @@ export interface CounselorSummaryInput {
   journal: Array<{ entryDate: string; body: string }>;
 }
 
+/**
+ * Where a mood sits on the curve, high to low.
+ *
+ * Two vocabularies arrive here. The user's own check-ins are the closed
+ * set `user.setMood` accepts (great/okay/low/down/anxious/numb); the
+ * persona's states are the older emotion vocabulary. The first set was
+ * missing, so every real check-in fell through to the default and the
+ * curve of a real person was one flat line — the one defect the fixture
+ * (which used the persona's words) could not show.
+ *
+ * This is a position on a page, not a score of the person: the counsellor
+ * summary draws the check-ins so a reader can see the shape, and no
+ * number is printed.
+ */
 const MOOD_SCORE: Record<string, number> = {
+  // The user's own check-ins (shared/user-side.ts USER_MOODS).
+  great: 5,
+  okay: 4,
+  low: 2,
+  down: 1,
+  anxious: 2,
+  numb: 3,
+  // The persona's emotional states, kept for callers/tests that pass them.
   happy: 5,
   warm: 4,
   playful: 4,
