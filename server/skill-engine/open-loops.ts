@@ -113,11 +113,29 @@ export function isOpenLoopCandidate(row: OpenLoopMessage): boolean {
   return true;
 }
 
+/**
+ * The same promise said twice is one promise.
+ *
+ * One persona's pet phrase (“明天带你去看”) kept the corpus from growing
+ * an open loop per sentence: 69 candidates for 1,518 lines, most of them
+ * the same sentence with different punctuation. The key keeps the words,
+ * drops punctuation, emoji and spaces.
+ */
+function dedupeKey(content: string): string {
+  return content
+    .replace(/[\s。！？!?…～~,.、；;：:"""''（）()\[\]【】🌿☕️🌙📷😭😅🥺😡😂]/g, "")
+    .toLowerCase();
+}
+
 export function mineOpenLoops(params: { messages: OpenLoopMessage[] }): LifeEvent[] {
   const out: LifeEvent[] = [];
+  const seen = new Set<string>();
   params.messages.forEach((row, index) => {
     if (!isOpenLoopCandidate(row)) return;
     const content = String(row.content ?? "").trim();
+    const key = dedupeKey(content);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
     const at = row.timestamp ? normalizeLifeEventStamp(row.timestamp) : undefined;
     out.push({
       id: `open-loop-${index + 1}`,

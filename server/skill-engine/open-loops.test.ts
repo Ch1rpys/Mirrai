@@ -131,6 +131,20 @@ describe("corpus v2 precision fixtures", () => {
     expect(kept).toEqual([]);
   });
 
+  it("keeps one promise when the same sentence is said repeatedly", () => {
+    // A pet phrase repeated with different punctuation is one open loop,
+    // not one per line.
+    const mined = mineOpenLoops({
+      messages: [
+        { role: "assistant", content: "明天带你去看", timestamp: new Date("2026-01-01T08:00:00Z") },
+        { role: "assistant", content: "明天带你去看。", timestamp: new Date("2026-02-01T08:00:00Z") },
+        { role: "assistant", content: "明天带你去看 🌿", timestamp: new Date("2026-03-01T08:00:00Z") },
+        { role: "assistant", content: "明天带你去看夜景", timestamp: new Date("2026-03-02T08:00:00Z") },
+      ],
+    });
+    expect(mined.map((event) => event.title)).toEqual(["明天带你去看", "明天带你去看夜景"]);
+  });
+
   it("drops every one of those lines if the user said it", () => {
     const kept = [...POSITIVES, ...NEGATIVES].filter((line) =>
       isOpenLoopCandidate({ role: "user", content: line }),
