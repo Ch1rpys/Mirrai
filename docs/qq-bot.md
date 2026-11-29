@@ -49,7 +49,7 @@ QQ_BOT_TOKEN=
 1. 在 Mirrai 的 QQ 卡片上抄下六位口令（例如 `123456`）。
 2. 在 QQ 里给机器人发：`/bind 123456`（如果你改过命令前缀，用你自己的前缀）。
 3. 绑定成功后机器人回一句「我是用聊天记录重建的数字分身，不是本人」。之后就可以正常聊天了；命令（`/使用`、`/分身列表`、`/毕业` 等）与网页端共用。
-4. 口令连错三次作废；重新启动通道会得到新口令。
+4. 口令绑好你的账号或连错三次后作废；重新启动通道不会换新口令（同一个口令继续有效直到上述两种情况之一）。
 
 ## 四、长连接为什么不需公网回调
 
@@ -65,7 +65,7 @@ QQ_BOT_TOKEN=
 ## 五、沙箱与正式环境
 
 - **新版管理端（当前）**：官方 FAQ 写明不需要沙箱环境——管理员账号可直接测试，其他测试号用「内部体验号码」。正式上线的差别在「服务范围」与主体认证（个人主体不能公开使用；企业主体可以公开）。
-- **旧版频道机器人**：曾有一个独立的沙箱环境（`https://sandbox.api.sgroup.qq.com`），只收测试频道的事件。Mirrai 设置页的「环境」选择保留了这一项，选「沙箱」时请求会发往旧沙箱地址；**这条旧路径没有在真实账号上验证过**，新机器人请选「正式环境」。
+- **旧版频道机器人**：曾有一个独立的沙箱环境（`https://sandbox.api.sgroup.qq.com`），只收测试频道的事件。Mirrai 设置页的「环境」选择保留了这一项，选「沙箱」时网关与消息请求会发往旧沙箱地址，而换取 access_token 仍用生产域名 `api.bot.qq.com`（旧沙箱是否需要单独换 token，我们没有真实账号可核）；**这条旧路径没有在真实账号上验证过**，新机器人请选「正式环境」。
 - 正式环境可以配置 **IP 白名单**（机器人管理端「开发设置」），配了之后只有白名单 IP 能连 WebSocket、调 OpenAPI。把 Mirrai 所在机器的出口 IP 加进去即可；白名单不影响沙箱（旧版）。
 - 官方文档：[启动接入](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/getting-started.html)、[获取访问凭证](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/access-token.html)、[WebSocket 方式](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/websocket.html)、[事件订阅 Intents](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/event-emit/payload.html)、[单聊消息事件](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/c2c_message_create.html)、[发送单聊消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)、[常见问题](https://bot.q.qq.com/wiki/bot_FAQ/)。
 

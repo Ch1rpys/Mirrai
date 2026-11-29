@@ -3823,7 +3823,7 @@ export const en = {
     stop: "Stop",
     bindHeading: "In {{channel}}, send the bot: /bind {{code}}",
     bindHeadingRaw: "In {{channel}}, send the bot: {{command}}",
-    bindNote: "The code is shown once and stops working when it is used. Three wrong tries also use it up; restart the channel for a new one.",
+    bindNote: "The code binds your account: it stops working once bound or after three wrong tries, and restarting the channel keeps the same code.",
     personaLabel: "Default persona",
     personaSaved: "The default persona is saved.",
     noPersonas: "There is no persona that has finished analysis yet.",

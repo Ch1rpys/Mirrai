@@ -3843,7 +3843,7 @@ export const zh = {
     stop: "停止",
     bindHeading: "在 {{channel}} 里给机器人发送：/bind {{code}}",
     bindHeadingRaw: "在 {{channel}} 里给机器人发送：{{command}}",
-    bindNote: "口令只显示一次，绑好就作废。连错三次也作废，重新启动通道会得到新的。",
+    bindNote: "这个口令用来绑定你的账号：绑好或连续输错三次后作废，通道重新启动不会换新的。",
     personaLabel: "默认分身",
     personaSaved: "默认分身已保存。",
     noPersonas: "还没有解析完成的分身。",

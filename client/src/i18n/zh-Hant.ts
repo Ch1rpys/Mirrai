@@ -3713,7 +3713,7 @@ export const zhHant = {
     "stop": "停止",
     "bindHeading": "在 {{channel}} 裡給機器人發送：/bind {{code}}",
     "bindHeadingRaw": "在 {{channel}} 裡給機器人發送：{{command}}",
-    "bindNote": "口令只顯示一次，綁好就作廢。連錯三次也作廢，重新啟動通道會得到新的。",
+    "bindNote": "這個口令用來綁定你的帳號：綁好或連續輸錯三次後作廢，通道重新啟動也不會換新的。",
     "personaLabel": "默認分身",
     "personaSaved": "默認分身已保存。",
     "noPersonas": "還沒有解析完成的分身。",
