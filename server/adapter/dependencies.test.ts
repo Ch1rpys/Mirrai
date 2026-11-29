@@ -25,6 +25,8 @@ const ALL_MODULES: Record<string, boolean> = {
   mlx: true,
   transformers: true,
   peft: true,
+  accelerate: true,
+  safetensors: true,
   datasets: false,
   torch: true,
 };
@@ -54,9 +56,11 @@ describe("the dependency list", () => {
     expect(names).toContain("llama.cpp");
   });
 
-  it("splits the Apple Silicon route from the llama.cpp route", () => {
+  it("splits the Apple Silicon, PEFT and legacy llama.cpp routes", () => {
     const mlx = dependenciesForEngine("mlx").map((dependency) => dependency.name);
     expect(mlx).toEqual(["mlx-lm", "mlx", "transformers"]);
+    const peft = dependenciesForEngine("peft").map((dependency) => dependency.name);
+    expect(peft).toEqual(["transformers", "peft", "accelerate", "safetensors", "torch"]);
     const llama = dependenciesForEngine("llama.cpp").map((dependency) => dependency.name);
     expect(llama).toEqual(["transformers", "peft", "torch", "llama.cpp"]);
   });
@@ -99,8 +103,18 @@ describe("the environment probe", () => {
       binaryAvailable: () => false,
     });
     expect(engineReady(mlxOnly, "mlx")).toBe(true);
+    expect(engineReady(mlxOnly, "peft")).toBe(false);
     expect(engineReady(mlxOnly, "llama.cpp")).toBe(false);
     expect(mlxOnly.ready).toBe(true);
+
+    const peftOnly = detectTrainingEnvironment({
+      pythonVersion: () => "Python 3.12.4",
+      moduleAvailable: (name) => name === "transformers" || name === "peft" || name === "torch",
+      binaryAvailable: () => false,
+    });
+    expect(engineReady(peftOnly, "peft")).toBe(true);
+    expect(engineReady(peftOnly, "llama.cpp")).toBe(false);
+    expect(peftOnly.ready).toBe(true);
   });
 });
 

@@ -239,6 +239,9 @@ describe("the command helpers", () => {
     expect(commandAllowedForEngine("mlx", "llama-finetune")).toBe(false);
     expect(commandAllowedForEngine("llama.cpp", "llama-finetune")).toBe(true);
     expect(commandAllowedForEngine("llama.cpp", "python3")).toBe(false);
+    expect(commandAllowedForEngine("peft", "python3")).toBe(true);
+    expect(commandAllowedForEngine("peft", "python.exe")).toBe(true);
+    expect(commandAllowedForEngine("peft", "llama-finetune")).toBe(false);
   });
 
   it("suggests a command per engine without running it", () => {
@@ -258,6 +261,15 @@ describe("the command helpers", () => {
       steps: 120,
     });
     expect(llama[0]).toBe("llama-finetune");
+    const peft = suggestedTrainingCommand("peft", {
+      datasetPath: "/tmp/out/train.jsonl",
+      outputDir: "/tmp/out/adapter",
+      baseModel: "local-instruct",
+      steps: 120,
+      scriptsDir: "/runtime/scripts",
+    });
+    expect(peft[1]).toBe("/runtime/scripts/train_peft.py");
+    expect(peft).toContain("--config");
     expect(DEFAULT_TRAINING_TIMEOUT_MS).toBeGreaterThan(60 * 60 * 1000);
   });
 });

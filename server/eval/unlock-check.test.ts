@@ -262,6 +262,17 @@ describe("the training machinery is prepared but not installed", () => {
       "data.ts",
       "cli.ts",
       "types.ts",
+      "platform.ts",
+      "runtime.ts",
+      "hardware.ts",
+      "mirrors.ts",
+      "state.ts",
+      "model-registry.ts",
+      "model-download.ts",
+      "acceleration.ts",
+      "jobs.ts",
+      "training-runner.ts",
+      "training-service.ts",
     ]) {
       expect(existsSync(resolve(ROOT, "server/adapter", name))).toBe(true);
     }
@@ -306,12 +317,35 @@ describe("the training machinery is prepared but not installed", () => {
     expect(banned).toEqual([]);
   });
 
-  it("never installs or downloads anything from the adapter code", () => {
+  it("only downloads from the user-triggered downloader, never on import", () => {
+    const network: string[] = [];
     for (const name of readdirSync(resolve(ROOT, "server/adapter"))) {
       if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
       const source = readFileSync(resolve(ROOT, "server/adapter", name), "utf8");
-      expect(source).not.toMatch(/pip\s+install|npm\s+install|pnpm\s+add|brew\s+install/);
-      expect(source).not.toMatch(/\bfetch\s*\(/);
+      if (/\bfetch\s*\(/.test(source)) network.push(name);
+    }
+    // The model downloader is the only adapter module that opens an HTTP
+    // connection; everything else is local files or a spawned Python/uv
+    // process. (The GPU installer spawns uv, whose source is in the runtime.)
+    expect(network.sort()).toEqual(["model-download.ts", "server-manager.ts"]);
+    const downloader = readFileSync(resolve(ROOT, "server/adapter/model-download.ts"), "utf8");
+    expect(downloader).toContain("fetchImpl");
+    expect(downloader).toContain("AbortSignal");
+    // Nothing is downloaded or trained without the explicit approval the
+    // routes write after the user confirms.
+    const service = readFileSync(resolve(ROOT, "server/adapter/training-service.ts"), "utf8");
+    expect(service).toContain("readAdapterApproval");
+    expect(service).toContain("not-approved");
+  });
+
+  it("does not install a Python package behind the user's back", () => {
+    for (const name of readdirSync(resolve(ROOT, "server/adapter"))) {
+      if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
+      const source = readFileSync(resolve(ROOT, "server/adapter", name), "utf8");
+      // A shell install command would mean the app installs by itself; the
+      // GPU installer only builds a `uv pip install` argv for the route and
+      // never passes shell: true.
+      expect(source).not.toMatch(/npm\s+install|pnpm\s+add|brew\s+install|shell\s*:\s*true/);
     }
   });
 

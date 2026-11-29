@@ -102,8 +102,18 @@ export interface LocalizedText {
   en: string;
 }
 
-/** The engines the plans know how to talk about. */
-export type AdapterEngine = "mlx" | "llama.cpp";
+/**
+ * The engines the plans know how to talk about.
+ *
+ * - `mlx`: Apple Silicon, mlx-lm trains and serves.
+ * - `peft`: everyone else, HF PEFT (torch + transformers + peft) trains and
+ *   our own OpenAI-compatible `serve_peft.py` serves. This is the route the
+ *   Windows/Linux release runtime carries.
+ * - `llama.cpp`: the old non-Apple plan. Upstream removed `finetune` and
+ *   `train-text-from-scratch` (be6d7c07d, PR #8669), so this engine is kept
+ *   only for reading existing manifests; it is not offered for new plans.
+ */
+export type AdapterEngine = "mlx" | "peft" | "llama.cpp";
 
 /**
  * One package or binary the training needs.
@@ -125,13 +135,17 @@ export interface AdapterDependency {
 
 /** What the dependency probe found on this machine. */
 export interface AdapterEnvironmentReport {
-  /** The interpreter the probe used (the venv when one is installed). */
+  /** The interpreter the probe used (the bundled runtime or the venv). */
   pythonPath?: string;
   pythonVersion: string | null;
   modules: Record<string, boolean>;
   binaries: Record<string, boolean>;
   missing: string[];
   ready: boolean;
+  /** The platform the probe ran on, e.g. `win32-x64`. */
+  platform?: string;
+  /** The bundled adapter runtime the probe used, if a release package has one. */
+  runtime?: { root: string; python: string } | null;
 }
 
 /** Everything the plan knows, in a form a test can check line by line. */

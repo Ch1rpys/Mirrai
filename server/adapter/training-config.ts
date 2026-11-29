@@ -20,7 +20,9 @@
  */
 import path from "node:path";
 import type { AdapterEngine, AdapterTrainingEstimate } from "./types";
-import { PLAN_MAX_STEPS } from "./plan";
+import { PLAN_EPOCHS, PLAN_MAX_STEPS } from "./plan";
+import { defaultSystemPython } from "./platform";
+import { adapterScriptsDirectory } from "./runtime";
 import type { TrainingCommand } from "./train";
 
 /** The config file name, next to the exported JSONL. */
@@ -31,6 +33,12 @@ export const TRAINING_COMMAND_FILE = "train-command.json";
 export const MLX_ADAPTER_ARTIFACT = "adapters.safetensors";
 /** The weight file the llama.cpp route writes. */
 export const LLAMA_CPP_ADAPTER_ARTIFACT = "adapter.gguf";
+/** The PEFT route's adapter weights, as `PeftModel.save_pretrained` names them. */
+export const PEFT_ADAPTER_ARTIFACT = "adapter_model.safetensors";
+/** The PEFT adapter's own config file; the model cannot be loaded without it. */
+export const PEFT_ADAPTER_CONFIG_FILE = "adapter_config.json";
+/** The JSON config the PEFT training script reads. */
+export const PEFT_TRAINING_CONFIG_FILE = "peft_train_config.json";
 
 /**
  * The defaults this stage picked, with the reason.
@@ -47,6 +55,8 @@ export const MLX_LORA_PARAMETERS = { rank: 8, dropout: 0, scale: 20 } as const;
 
 export interface TrainingConfigInput {
   engine: AdapterEngine;
+  /** The directory the bundled Python scripts live in; tests pass one. */
+  scriptsDir?: string;
   baseModel: string;
   /** The directory the JSONL was written to (the command's `--data`). */
   datasetDir: string;
@@ -143,9 +153,11 @@ function scalar(value: string | number | boolean): string {
 /**
  * The command file `pnpm adapter train` runs.
  *
- * The mlx route runs `python -m mlx_lm.lora --config <yaml>`; the llama.cpp
- * route names the binary the plan lists. Both write their weights into
- * `adapterDir`, which `runAdapterTraining` then copies next to the manifest.
+ * The mlx route runs `python -m mlx_lm.lora --config <yaml>`; the peft route
+ * runs our bundled `train_peft.py` with its JSON config; the old llama.cpp
+ * route names the upstream binary (kept only for legacy plans). All write
+ * their weights into `adapterDir`, which `runAdapterTraining` then copies next
+ * to the manifest.
  */
 export function buildTrainingCommand(
   input: Omit<TrainingConfigInput, "estimate" | "seed" | "numLayers" | "learningRate" | "maxSeqLength"> & {
@@ -164,6 +176,14 @@ export function buildTrainingCommand(
       artifacts: [MLX_ADAPTER_ARTIFACT],
     };
   }
+  if (input.engine === "peft") {
+    const scriptsDir = input.scriptsDir ?? adapterScriptsDirectory();
+    return {
+      command: input.python ?? defaultSystemPython(),
+      args: [path.join(scriptsDir, "train_peft.py"), "--config", peftConfigPath(input.datasetDir)],
+      artifacts: [PEFT_ADAPTER_ARTIFACT, PEFT_ADAPTER_CONFIG_FILE],
+    };
+  }
   return {
     command: "llama-finetune",
     args: [
@@ -178,6 +198,52 @@ export function buildTrainingCommand(
     ],
     artifacts: [LLAMA_CPP_ADAPTER_ARTIFACT],
   };
+}
+
+/** One PEFT training config, in the shape `train_peft.py` reads. */
+export interface PeftTrainingConfig {
+  version: 1;
+  baseModel: string;
+  datasetDir: string;
+  outputDir: string;
+  epochs: number;
+  batchSize: number;
+  maxSteps: number;
+  maxSeqLength: number;
+  learningRate: number;
+  seed: number;
+  lora: { r: number; alpha: number; dropout: number };
+  device: "auto";
+  dtype: "auto";
+}
+
+/** The LoRA defaults for the PEFT route on a local 7B-class model. */
+export const PEFT_DEFAULT_LEARNING_RATE = 1e-4;
+export const PEFT_DEFAULT_MAX_SEQ_LENGTH = 2048;
+export const PEFT_DEFAULT_LORA = { r: 16, alpha: 32, dropout: 0.05 } as const;
+
+/** The JSON the bundled PEFT training script reads. */
+export function buildPeftTrainingConfig(input: TrainingConfigInput): PeftTrainingConfig {
+  return {
+    version: 1,
+    baseModel: requireBaseModel(input.baseModel),
+    datasetDir: input.datasetDir,
+    outputDir: input.adapterDir,
+    epochs: PLAN_EPOCHS,
+    batchSize: Math.max(1, Math.floor(input.estimate.batchSize || 1)),
+    maxSteps: clampTrainingSteps(input.estimate.steps),
+    maxSeqLength: PEFT_DEFAULT_MAX_SEQ_LENGTH,
+    learningRate: PEFT_DEFAULT_LEARNING_RATE,
+    seed: Math.floor(input.seed ?? MLX_DEFAULT_SEED),
+    lora: { ...PEFT_DEFAULT_LORA },
+    device: "auto",
+    dtype: "auto",
+  };
+}
+
+/** Where the PEFT training config sits for a dataset directory. */
+export function peftConfigPath(datasetDir: string): string {
+  return path.join(datasetDir, PEFT_TRAINING_CONFIG_FILE);
 }
 
 /** Where the YAML config sits for a dataset directory. */
@@ -195,5 +261,10 @@ export function describeTrainingConfig(engine: AdapterEngine, config: MlxLoraCon
   if (engine === "mlx") {
     return `iters ${String(config.iters)} / batch ${String(config.batch_size)} / ${String(config.num_layers)} layers / seq ${String(config.max_seq_length)}`;
   }
-  return "llama-finetune with the exported train.jsonl";
+  return `${engine} engine with the exported train.jsonl`;
+}
+
+/** A one-line description of the PEFT config, for the CLI. */
+export function describePeftTrainingConfig(config: PeftTrainingConfig): string {
+  return `${config.epochs} epochs / batch ${config.batchSize} / max ${config.maxSteps} steps / seq ${config.maxSeqLength} / LoRA r${config.lora.r}`;
 }

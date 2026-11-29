@@ -4,12 +4,17 @@ import {
   MLX_ADAPTER_ARTIFACT,
   MLX_DEFAULT_NUM_LAYERS,
   MLX_TRAINING_CONFIG_FILE,
+  PEFT_ADAPTER_ARTIFACT,
+  PEFT_ADAPTER_CONFIG_FILE,
   TRAINING_COMMAND_FILE,
   buildMlxLoraConfig,
+  buildPeftTrainingConfig,
   buildTrainingCommand,
   clampTrainingSteps,
   commandPath,
+  describePeftTrainingConfig,
   mlxLoraConfigYaml,
+  peftConfigPath,
   yamlPath,
 } from "./training-config";
 import { PLAN_MAX_STEPS } from "./plan";
@@ -146,7 +151,43 @@ describe("buildTrainingCommand", () => {
     expect(command.artifacts).toEqual([MLX_ADAPTER_ARTIFACT]);
   });
 
-  it("uses the llama.cpp entry point for the other route", () => {
+  it("runs the bundled PEFT training script on the Windows/Linux route", () => {
+    const command = buildTrainingCommand({
+      engine: "peft",
+      baseModel: "/models/instruct-7b",
+      datasetDir: "/tmp/data",
+      adapterDir: "/tmp/data/adapter",
+      steps: 400,
+      scriptsDir: "/runtime/scripts",
+      python: "/runtime/python/python.exe",
+    });
+    expect(command.command).toBe("/runtime/python/python.exe");
+    expect(command.args).toEqual([
+      "/runtime/scripts/train_peft.py",
+      "--config",
+      peftConfigPath("/tmp/data"),
+    ]);
+    expect(command.artifacts).toEqual([PEFT_ADAPTER_ARTIFACT, PEFT_ADAPTER_CONFIG_FILE]);
+    const config = buildPeftTrainingConfig({
+      engine: "peft",
+      baseModel: "/models/instruct-7b",
+      datasetDir: "/tmp/data",
+      adapterDir: "/tmp/data/adapter",
+      estimate: { steps: 400, batchSize: 2 },
+    });
+    expect(config).toMatchObject({
+      version: 1,
+      baseModel: "/models/instruct-7b",
+      datasetDir: "/tmp/data",
+      outputDir: "/tmp/data/adapter",
+      maxSteps: 400,
+      device: "auto",
+    });
+    expect(config.lora.r).toBeGreaterThan(0);
+    expect(describePeftTrainingConfig(config)).toContain("LoRA");
+  });
+
+  it("uses the llama.cpp entry point for the legacy route", () => {
     const command = buildTrainingCommand({
       engine: "llama.cpp",
       baseModel: "/models/instruct-7b",

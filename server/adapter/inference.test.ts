@@ -37,10 +37,11 @@ function tempRoot(): string {
 function writeAdapter(
   dataRoot: string,
   personaId = 7,
-  options: { engine?: "mlx" | "llama.cpp"; baseModel?: string; artifact?: string } = {},
+  options: { engine?: "mlx" | "peft" | "llama.cpp"; baseModel?: string; artifact?: string } = {},
 ): AdapterManifest {
   const engine = options.engine ?? "mlx";
-  const artifact = options.artifact ?? (engine === "mlx" ? "adapters.safetensors" : "adapter.gguf");
+  const artifact = options.artifact
+    ?? (engine === "mlx" ? "adapters.safetensors" : engine === "peft" ? "adapter_model.safetensors" : "adapter.gguf");
   const directory = adapterDirectory(personaId, dataRoot);
   mkdirSync(directory, { recursive: true });
   writeFileSync(path.join(directory, artifact), "fake weights");
@@ -203,6 +204,26 @@ describe("resolveAdapterInference", () => {
       "--port",
       "8080",
     ]);
+  });
+
+  it("starts the bundled PEFT server for that engine", () => {
+    const dataRoot = tempRoot();
+    writeAdapter(dataRoot, 7, { engine: "peft" });
+    const resolved = resolveAdapterInference(7, {
+      env: { [ADAPTER_INFERENCE_ENV]: "on", [ADAPTER_SERVER_URL_ENV]: "http://127.0.0.1:8091/v1" },
+      dataRoot,
+    }) as Extract<AdapterInference, { available: true }>;
+    expect(resolved.engine).toBe("peft");
+    const command = adapterServerCommand(resolved, {
+      python: "/runtime/python/python.exe",
+      scriptsDir: "/runtime/scripts",
+    });
+    expect(command[0]).toBe("/runtime/python/python.exe");
+    expect(command[1]).toBe("/runtime/scripts/serve_peft.py");
+    expect(command).toContain("--model");
+    expect(command).toContain("--adapter");
+    expect(command).toContain(adapterDirectory(7, dataRoot));
+    expect(adapterServerPort(resolved)).toBe(8091);
   });
 
   it("uses the llama.cpp server command for that engine", () => {

@@ -31,6 +31,7 @@ import {
   type AdapterInference,
 } from "./inference";
 import { createLocalAdapterProvider } from "./local-provider";
+import { adapterServerUrlForPersona, startAdapterServer } from "./server-manager";
 
 /** The switch lives on the persona settings (`settings.adapterVoice`). */
 /** How many recent text messages the local model is shown. */
@@ -165,6 +166,13 @@ export interface AdapterVoiceDeps {
   localProvider?: (inference: Extract<AdapterInference, { available: true }>) => LLMProvider;
   timeoutMs?: number;
   logger?: (line: string) => void;
+  /**
+   * The running server's address for this persona. Production defaults to the
+   * server manager; a test passes its own (or null for "not running").
+   */
+  serverUrl?: (personaId: number) => string | null;
+  /** Kicks a background start; production defaults to the server manager. */
+  startServer?: (personaId: number) => void;
 }
 
 /** Warn once per process unless a test supplies its own logger. */
@@ -189,9 +197,23 @@ export async function adapterVoiceSectionForTurn(params: {
   const deps = params.deps ?? {};
   const env = deps.env ?? process.env;
   if (!params.enabled) return null;
+  /**
+   * The sample needs a running local service. Starting one is a background
+   * action: this turn must not wait for a model to load (the sample itself has
+   * a 2.5 second budget), so the first turn after training skips the sample
+   * and the next one finds the server ready.
+   */
+  const managedServerUrl = deps.serverUrl
+    ? deps.serverUrl(params.persona.id)
+    : adapterServerUrlForPersona(params.persona.id);
+  if (!managedServerUrl) {
+    (deps.startServer ?? startAdapterServer)(params.persona.id);
+    return null;
+  }
   const inference = (deps.resolveAvailability ?? resolveAdapterAvailability)(params.persona.id, {
     env,
     ...(deps.dataRoot ? { dataRoot: deps.dataRoot } : {}),
+    serverUrl: managedServerUrl,
   });
   if (!inference.available) return null;
   const local = (deps.localProvider ?? createLocalAdapterProvider)(inference);

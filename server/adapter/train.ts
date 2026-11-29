@@ -20,12 +20,15 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
-import type { AdapterManifest, AdapterTrainingPlan } from "./types";
+import type { AdapterEngine, AdapterManifest, AdapterTrainingPlan } from "./types";
 import { adapterDirectory, describeArtifacts, writeAdapterManifest } from "./manifest";
+import { commandBasename, defaultSystemPython } from "./platform";
+import { adapterScriptsDirectory } from "./runtime";
 
 /** The commands an engine may be started with. */
-const ENGINE_COMMANDS: Record<"mlx" | "llama.cpp", Set<string>> = {
+const ENGINE_COMMANDS: Record<AdapterEngine, Set<string>> = {
   mlx: new Set(["python3", "python"]),
+  peft: new Set(["python3", "python"]),
   "llama.cpp": new Set(["llama-finetune"]),
 };
 
@@ -48,6 +51,10 @@ export interface TrainingRunner {
     cwd: string;
     env: NodeJS.ProcessEnv;
     timeoutMs: number;
+    /** Present when the caller supports cancellation (the settings page). */
+    signal?: AbortSignal;
+    /** Called for each stdout/stderr chunk; a streaming runner implements it. */
+    onOutput?: (stream: "stdout" | "stderr", chunk: string) => void;
   }): TrainingRunResult | Promise<TrainingRunResult>;
 }
 
@@ -101,6 +108,12 @@ export interface RunTrainingInput {
   datasetSha256: string;
   /** The data root the manifest is written under (tests inject a temp one). */
   dataRoot?: string;
+  /** Extra environment for the command (the bundled runtime's PYTHONPATH). */
+  env?: NodeJS.ProcessEnv;
+  /** Cancels the training; the streaming runner kills the child process. */
+  signal?: AbortSignal;
+  /** Receives the raw output as it happens (the job parses it). */
+  onOutput?: (stream: "stdout" | "stderr", chunk: string) => void;
 }
 
 /**
@@ -117,9 +130,17 @@ export async function runAdapterTraining(input: RunTrainingInput): Promise<Train
     return { started: false, refusal: "plan-not-ready", blockers: input.plan.blockers };
   }
   const allowed = ENGINE_COMMANDS[input.plan.engine];
-  const executable = path.basename(input.command.command);
+  const executable = commandBasename(input.command.command);
   if (!allowed.has(executable)) {
     return { started: false, refusal: "unknown-command" };
+  }
+  // The PEFT route runs our own script; a plan must not be started with an
+  // arbitrary Python file just because the interpreter is allowed.
+  if (input.plan.engine === "peft") {
+    const script = input.command.args[0] ?? "";
+    if (!/train_peft\.py$/i.test(script)) {
+      return { started: false, refusal: "unknown-command" };
+    }
   }
   if (!existsSync(input.datasetPath)) {
     return { started: false, refusal: "dataset-missing" };
@@ -129,8 +150,10 @@ export async function runAdapterTraining(input: RunTrainingInput): Promise<Train
   const runner = input.runner ?? createSpawnTrainingRunner();
   const result = await runner.run(input.command.command, input.command.args, {
     cwd: input.outputDir,
-    env: process.env,
+    env: { ...process.env, ...(input.env ?? {}) },
     timeoutMs: input.timeoutMs ?? DEFAULT_TRAINING_TIMEOUT_MS,
+    ...(input.signal ? { signal: input.signal } : {}),
+    ...(input.onOutput ? { onOutput: input.onOutput } : {}),
   });
   const output = `${result.stdout}${result.stderr}`.slice(-4_000);
   if (result.code !== 0) {
@@ -173,14 +196,14 @@ export async function runAdapterTraining(input: RunTrainingInput): Promise<Train
 }
 
 /** Whether the command looks like the engine's entry point, for the plan. */
-export function commandAllowedForEngine(engine: "mlx" | "llama.cpp", command: string): boolean {
-  return ENGINE_COMMANDS[engine].has(path.basename(command));
+export function commandAllowedForEngine(engine: AdapterEngine, command: string): boolean {
+  return ENGINE_COMMANDS[engine].has(commandBasename(command));
 }
 
 /** The suggested command, printed by the CLI; never run implicitly. */
 export function suggestedTrainingCommand(
-  engine: "mlx" | "llama.cpp",
-  options: { datasetPath: string; outputDir: string; baseModel: string; steps: number; python?: string },
+  engine: AdapterEngine,
+  options: { datasetPath: string; outputDir: string; baseModel: string; steps: number; python?: string; scriptsDir?: string },
 ): string[] {
   if (engine === "mlx") {
     return [
@@ -191,6 +214,15 @@ export function suggestedTrainingCommand(
       "--adapter-path", options.outputDir,
       "--iters", String(options.steps),
       "--batch-size", "2",
+    ];
+  }
+  if (engine === "peft") {
+    const scriptsDir = options.scriptsDir ?? adapterScriptsDirectory();
+    return [
+      options.python ?? defaultSystemPython(),
+      path.join(scriptsDir, "train_peft.py"),
+      "--config",
+      path.join(path.dirname(options.datasetPath), "peft_train_config.json"),
     ];
   }
   return [

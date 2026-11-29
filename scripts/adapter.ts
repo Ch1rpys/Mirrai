@@ -21,10 +21,10 @@
  *
  * Usage:
  *   pnpm adapter status [--persona <id>] [--json]
- *   pnpm adapter plan --persona <id> --user <id> [--engine mlx|llama.cpp]
+ *   pnpm adapter plan --persona <id> --user <id> [--engine mlx|peft|llama.cpp]
  *                     [--base-model <name>] [--json]
  *   pnpm adapter export --persona <id> --user <id> --out <dir>
- *                       [--engine mlx|llama.cpp] [--base-model <name>]
+ *                       [--engine mlx|peft|llama.cpp] [--base-model <name>]
  *   pnpm adapter train --persona <id> --user <id> --out <dir>
  *                      [--command <command.json>] [--json]
  */
@@ -45,12 +45,16 @@ import { planAdapterTraining, MIN_TA_TEXT_LINES } from "../server/adapter/plan";
 import { datasetToJsonl, preferencesToJsonl, planToFile } from "../server/adapter/export";
 import {
   MLX_TRAINING_CONFIG_FILE,
+  PEFT_TRAINING_CONFIG_FILE,
   TRAINING_COMMAND_FILE,
   buildMlxLoraConfig,
+  buildPeftTrainingConfig,
   buildTrainingCommand,
   commandPath,
+  describePeftTrainingConfig,
   describeTrainingConfig,
   mlxLoraConfigYaml,
+  peftConfigPath,
   yamlPath,
 } from "../server/adapter/training-config";
 import { adapterStatus, fileSha256, sha256 } from "../server/adapter/manifest";
@@ -63,12 +67,14 @@ import {
 } from "../server/adapter/inference";
 import { adapterFusionEnabled } from "../server/adapter/routing";
 import { runAdapterTraining, type TrainingCommand } from "../server/adapter/train";
-import type { AdapterDatasetStats, AdapterTrainingPlan } from "../server/adapter/types";
+import { adapterPlatform } from "../server/adapter/platform";
+import { resolveAdapterRuntime } from "../server/adapter/runtime";
+import type { AdapterDatasetStats, AdapterEngine, AdapterTrainingPlan } from "../server/adapter/types";
 
 const USAGE = `用法：
   pnpm adapter status [--persona <id>] [--json]
-  pnpm adapter plan --persona <id> --user <id> [--engine mlx|llama.cpp] [--base-model <名字>] [--json]
-  pnpm adapter export --persona <id> --user <id> --out <目录> [--engine mlx|llama.cpp] [--base-model <名字>]
+  pnpm adapter plan --persona <id> --user <id> [--engine mlx|peft|llama.cpp] [--base-model <名字>] [--json]
+  pnpm adapter export --persona <id> --user <id> --out <目录> [--engine mlx|peft|llama.cpp] [--base-model <名字>]
   pnpm adapter train --persona <id> --user <id> --out <目录> [--command <命令.json>] [--json]
 
 说明：
@@ -97,7 +103,7 @@ function printBlockers(plan: AdapterTrainingPlan): void {
   for (const blocker of plan.blockers) console.log(`  - ${names[blocker] ?? blocker}`);
 }
 
-function printDependencies(engine: "mlx" | "llama.cpp"): void {
+function printDependencies(engine: AdapterEngine): void {
   console.log(`训练依赖（${engine} 路线，都不在依赖白名单内，需要你批准）：`);
   for (const dependency of dependenciesForEngine(engine)) {
     const size = dependency.approxDownloadMb ? `，约 ${dependency.approxDownloadMb} MB` : "";
@@ -123,10 +129,13 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
   const fusion = adapterFusionEnabled();
   const report = {
     interpreter: resolvePythonInterpreter(),
+    platform: adapterPlatform(),
+    runtime: resolveAdapterRuntime()?.root ?? null,
     dependencies: {
       pythonVersion: environment.pythonVersion,
       missing: environment.missing,
       mlxReady: engineReady(environment, "mlx"),
+      peftReady: engineReady(environment, "peft"),
       llamaCppReady: engineReady(environment, "llama.cpp"),
     },
     approved,
@@ -172,16 +181,20 @@ async function commandStatus(args: ParsedAdapterArgs): Promise<void> {
     return;
   }
   const mlxModules = ["mlx-lm", "mlx", "transformers"];
+  const peftModules = ["transformers", "peft", "torch"];
   const llamaModules = ["transformers", "peft", "torch"];
   const mlxMissing = mlxModules.filter((name) => environment.modules[name] !== true);
+  const peftMissing = peftModules.filter((name) => environment.modules[name] !== true);
   const llamaMissing = [
     ...llamaModules.filter((name) => environment.modules[name] !== true),
     ...(environment.binaries["llama-finetune"] ? [] : ["llama-finetune"]),
   ];
   console.log("本机训练环境：");
+  console.log(`  平台：${report.platform}；随包运行时：${report.runtime ?? "没有（用系统 Python 或 ~/.mirrai-adapter）"}`);
   console.log(`  Python：${environment.pythonVersion ?? "没有找到解释器"}（${report.interpreter}）`);
-  console.log(`  MLX 路线：${report.dependencies.mlxReady ? "可以" : `还不行（缺 ${mlxMissing.join("、") || "未知"}）`}`);
-  console.log(`  llama.cpp 路线：${report.dependencies.llamaCppReady ? "可以" : `还不行（缺 ${llamaMissing.join("、") || "未知"}）`}`);
+  console.log(`  MLX 路线（Apple Silicon）：${report.dependencies.mlxReady ? "可以" : `还不行（缺 ${mlxMissing.join("、") || "未知"}）`}`);
+  console.log(`  PEFT 路线（Windows/Linux，随包运行时）：${report.dependencies.peftReady ? "可以" : `还不行（缺 ${peftMissing.join("、") || "未知"}）`}`);
+  console.log(`  llama.cpp 旧路线：${report.dependencies.llamaCppReady ? "可以" : `还不行（缺 ${llamaMissing.join("、") || "未知"}，上游已移除 finetune）`}`);
   console.log(`  训练依赖批准（${ADAPTER_APPROVAL_ENV}）：${approved ? "已批准" : "未批准"}`);
   console.log(`推理开关（${"MIRRAI_ADAPTER_INFERENCE"}）：${inferenceSwitch.enabled ? `已打开${inferenceSwitch.serverUrl ? `，服务 ${inferenceSwitch.serverUrl}` : "，但地址不可用"}` : "关着（默认）"}`);
   console.log(`浅融合开关（MIRRAI_ADAPTER_FUSION）：${fusion ? "已打开" : "关着（默认）"}`);
@@ -301,6 +314,17 @@ async function commandExport(args: ParsedAdapterArgs): Promise<void> {
       });
       writeFileSync(yamlPath(outDir), mlxLoraConfigYaml(config), { mode: 0o600 });
       console.log(`  ${MLX_TRAINING_CONFIG_FILE}  ${describeTrainingConfig(args.engine, config)}`);
+    } else if (args.engine === "peft") {
+      const config = buildPeftTrainingConfig({
+        engine: args.engine,
+        baseModel: plan.baseModel,
+        datasetDir: outDir,
+        adapterDir: path.join(outDir, "adapter"),
+        estimate: plan.estimate,
+        python: resolvePythonInterpreter(),
+      });
+      writeFileSync(peftConfigPath(outDir), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+      console.log(`  ${PEFT_TRAINING_CONFIG_FILE}  ${describePeftTrainingConfig(config)}`);
     }
   } else {
     console.log("没有给 --base-model，所以没有写训练配置与命令文件；加 --base-model <本机模型路径> 再导出一次。");

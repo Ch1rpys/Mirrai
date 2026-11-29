@@ -93,7 +93,7 @@ export function readAdapterManifest(
   const row = parsed as Record<string, unknown>;
   if (row.version !== ADAPTER_MANIFEST_VERSION) return null;
   if (row.personaId !== personaId) return null;
-  if (row.engine !== "mlx" && row.engine !== "llama.cpp") return null;
+  if (row.engine !== "mlx" && row.engine !== "peft" && row.engine !== "llama.cpp") return null;
   if (typeof row.baseModel !== "string" || !row.baseModel) return null;
   if (typeof row.datasetSha256 !== "string" || !/^[0-9a-f]{64}$/.test(row.datasetSha256)) return null;
   if (!Array.isArray(row.artifacts)) return null;

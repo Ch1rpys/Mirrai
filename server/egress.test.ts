@@ -25,6 +25,7 @@ const CALL_SITES: Array<{ file: string; purpose: string }> = [
   { file: "server/llm/providers/xunfei.ts", purpose: "iFlytek Spark WebSocket" },
   { file: "server/wechat/ilink/client.ts", purpose: "WeChat iLink HTTP" },
   { file: "server/routers-v6/ldr.ts", purpose: "Open-Meteo geocoding and forecast (C5.2)" },
+  { file: "server/adapter/server-manager.ts", purpose: "The adapter's own loopback /health check and local inference URL (B9.1)" },
   { file: "server/_core/mail.ts", purpose: "The user's own SMTP server for letter replies (C5.5)" },
   { file: "server/_core/native-push.ts", purpose: "Apple APNs and Google FCM for the native phone shells (C8.8)" },
   { file: "server/backup/targets.ts", purpose: "The user's own WebDAV or S3-compatible backup destination (C8.3)" },

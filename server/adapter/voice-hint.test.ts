@@ -187,6 +187,7 @@ describe("adapterVoiceSectionForTurn", () => {
       enabled: true,
       deps: {
         env: {},
+        serverUrl: () => "http://127.0.0.1:8080/v1",
         resolveAvailability: () => available,
         localProvider: () => local,
         timeoutMs: 1_000,
@@ -214,6 +215,7 @@ describe("adapterVoiceSectionForTurn", () => {
       enabled: true,
       deps: {
         env: {},
+        serverUrl: () => "http://127.0.0.1:8080/v1",
         resolveAvailability: () => available,
         localProvider: () => failing,
         logger: log,
@@ -223,12 +225,30 @@ describe("adapterVoiceSectionForTurn", () => {
     expect(String(log.mock.calls[0]![0])).toContain("style reference failed");
   });
 
+  it("starts the local service in the background instead of waiting for it", async () => {
+    const startServer = vi.fn();
+    const resolve = vi.fn(() => available);
+    await expect(adapterVoiceSectionForTurn({
+      ...turn,
+      enabled: true,
+      deps: {
+        env: {},
+        serverUrl: () => null,
+        startServer,
+        resolveAvailability: resolve,
+      },
+    })).resolves.toBeNull();
+    expect(startServer).toHaveBeenCalledWith(turn.persona.id);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it("answers without a section when the sample is empty", async () => {
     await expect(adapterVoiceSectionForTurn({
       ...turn,
       enabled: true,
       deps: {
         env: {},
+        serverUrl: () => "http://127.0.0.1:8080/v1",
         resolveAvailability: () => available,
         localProvider: () => stubLocal("   "),
       },

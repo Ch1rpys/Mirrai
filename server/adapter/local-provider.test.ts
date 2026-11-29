@@ -84,6 +84,15 @@ describe("LocalAdapterProvider", () => {
     expect(invokes[0]!.options?.extraBody).toEqual({ top_k: 40, adapters: "/data/adapters/7" });
   });
 
+  it("does not send the mlx-only adapter field to the other backends", async () => {
+    const { inner, invokes } = stubInner();
+    const provider = new LocalAdapterProvider(inner, "/data/adapters/7", "peft");
+    await provider.invoke([{ role: "user", content: "hi" }], { extraBody: { top_k: 40 } });
+    // The PEFT/llama.cpp server loads its adapter at start-up; the request
+    // must not pretend otherwise.
+    expect(invokes[0]!.options?.extraBody).toEqual({ top_k: 40 });
+  });
+
   it("adopts the inner provider's usage and tool calls", async () => {
     const { inner, usage } = stubInner();
     const provider = new LocalAdapterProvider(inner, "/data/adapters/7");

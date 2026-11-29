@@ -20,7 +20,14 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import type { AdapterDependency, AdapterEnvironmentReport } from "./types";
+import type { AdapterDependency, AdapterEngine, AdapterEnvironmentReport } from "./types";
+import {
+  adapterPlatform,
+  defaultSystemPython,
+  findBinaryOnPath,
+  venvPythonPath,
+} from "./platform";
+import { adapterRuntimeEnvironment, resolveAdapterRuntime } from "./runtime";
 
 /**
  * The environment variable that records the user's approval.
@@ -48,7 +55,7 @@ export const ADAPTER_APPROVAL_VALUE = "yes";
  * Nothing is imported or executed at module load: this only resolves a path.
  */
 export const ADAPTER_PYTHON_ENV = "MIRRAI_ADAPTER_PYTHON";
-export const ADAPTER_VENV_PYTHON = path.join(os.homedir(), ".mirrai-adapter", "bin", "python3");
+export const ADAPTER_VENV_PYTHON = venvPythonPath();
 
 export function resolvePythonInterpreter(options: {
   env?: NodeJS.ProcessEnv;
@@ -58,9 +65,14 @@ export function resolvePythonInterpreter(options: {
   const env = options.env ?? process.env;
   const explicit = env[ADAPTER_PYTHON_ENV]?.trim();
   if (explicit) return explicit;
+  // A release package brings its own interpreter; prefer it over anything
+  // installed on the machine so "one-click" really is one click.
+  const runtime = resolveAdapterRuntime({ env, exists: options.exists });
+  if (runtime) return runtime.python;
   const venvPython = options.venvPython ?? ADAPTER_VENV_PYTHON;
   const exists = options.exists ?? existsSync;
-  return exists(venvPython) ? venvPython : "python3";
+  if (exists(venvPython)) return venvPython;
+  return defaultSystemPython();
 }
 
 /** The packages and tools a training machine needs. */
@@ -116,6 +128,28 @@ export const ADAPTER_TRAINING_DEPENDENCIES: AdapterDependency[] = [
     approxDownloadMb: 40,
   },
   {
+    name: "accelerate",
+    kind: "python-module",
+    purpose: {
+      zh: "PEFT 训练时的设备放置与混合精度（Windows/Linux 路线）",
+      en: "Device placement and mixed precision for the PEFT route (Windows/Linux)",
+    },
+    license: { zh: "Apache-2.0", en: "Apache-2.0" },
+    approxDownloadMb: 20,
+    note: { zh: "随发布运行时一起打包，不需要用户单独安装。", en: "Shipped in the release runtime; the user does not install it." },
+  },
+  {
+    name: "safetensors",
+    kind: "python-module",
+    purpose: {
+      zh: "读写本地 instruct 模型的权重与 LoRA 适配器文件",
+      en: "Reads and writes the local instruct model weights and the LoRA adapter files",
+    },
+    license: { zh: "Apache-2.0", en: "Apache-2.0" },
+    approxDownloadMb: 10,
+    note: { zh: "随发布运行时一起打包。", en: "Shipped in the release runtime." },
+  },
+  {
     name: "datasets",
     kind: "python-module",
     purpose: {
@@ -141,22 +175,28 @@ export const ADAPTER_TRAINING_DEPENDENCIES: AdapterDependency[] = [
     name: "llama.cpp",
     kind: "binary",
     purpose: {
-      zh: "非 Apple 平台的 QLoRA 训练与本地推理；浅融合（B9.2）还要求它能导出 logits",
-      en: "QLoRA training and local inference on non-Apple platforms; the shallow fusion (B9.2) also needs it to expose logits",
+      zh: "旧的非 Apple 训练路线；上游已移除 finetune（PR #8669），只保留用来读已有清单",
+      en: "The old non-Apple training route; upstream removed finetune (PR #8669), kept only for reading existing manifests",
     },
     license: { zh: "MIT", en: "MIT" },
     note: {
-      zh: "需要自行编译或使用官方 release（llama-finetune / llama-server）；本机没有安装。",
-      en: "Must be built or taken from an official release (llama-finetune / llama-server); not installed here.",
+      zh: "上游提交 be6d7c07d 移除了 finetune，新的非 Apple 计划改用 peft 路线；本机没有安装 llama.cpp。",
+      en: "Upstream commit be6d7c07d removed finetune; new non-Apple plans use the peft route. llama.cpp is not installed here.",
     },
   },
 ];
 
 /** The dependencies for one engine, in the order they are needed. */
-export function dependenciesForEngine(engine: "mlx" | "llama.cpp"): AdapterDependency[] {
-  const wanted = engine === "mlx"
-    ? new Set(["mlx-lm", "mlx", "transformers"])
-    : new Set(["transformers", "peft", "torch", "llama.cpp"]);
+export function dependenciesForEngine(engine: AdapterEngine): AdapterDependency[] {
+  if (engine === "mlx") {
+    const wanted = new Set(["mlx-lm", "mlx", "transformers"]);
+    return ADAPTER_TRAINING_DEPENDENCIES.filter((dependency) => wanted.has(dependency.name));
+  }
+  if (engine === "peft") {
+    const wanted = new Set(["torch", "transformers", "peft", "accelerate", "safetensors"]);
+    return ADAPTER_TRAINING_DEPENDENCIES.filter((dependency) => wanted.has(dependency.name));
+  }
+  const wanted = new Set(["transformers", "peft", "torch", "llama.cpp"]);
   return ADAPTER_TRAINING_DEPENDENCIES.filter((dependency) => wanted.has(dependency.name));
 }
 
@@ -182,6 +222,14 @@ function defaultPythonVersion(python = resolvePythonInterpreter()): string | nul
   }
 }
 
+/** The environment a probe of the bundled runtime's Python needs. */
+function probeEnvironment(python: string): NodeJS.ProcessEnv {
+  const runtime = resolveAdapterRuntime();
+  const base: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: "1" };
+  if (runtime && runtime.python === python) Object.assign(base, adapterRuntimeEnvironment(runtime));
+  return base;
+}
+
 /** Whether a Python module imports. Read-only; no install. */
 function defaultModuleAvailable(name: string, python = resolvePythonInterpreter()): boolean {
   // A binary dependency's name is not a module name.
@@ -190,7 +238,7 @@ function defaultModuleAvailable(name: string, python = resolvePythonInterpreter(
     const result = spawnSync(python, ["-c", `import ${name}`], {
       encoding: "utf8",
       timeout: 30_000,
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+      env: probeEnvironment(python),
     });
     return result.status === 0;
   } catch {
@@ -198,10 +246,9 @@ function defaultModuleAvailable(name: string, python = resolvePythonInterpreter(
   }
 }
 
-/** Whether a binary is on PATH. */
+/** Whether a binary is on PATH, looking for `.exe` on Windows. */
 function defaultBinaryAvailable(name: string): boolean {
-  const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  return dirs.some((dir) => existsSync(path.join(dir, name)));
+  return findBinaryOnPath(name) !== null;
 }
 
 /**
@@ -232,6 +279,7 @@ export function detectTrainingEnvironment(probe: DependencyProbe = {}): AdapterE
     else modules[dependency.name] = available;
     if (!available) missing.push(dependency.name);
   }
+  const runtime = resolveAdapterRuntime();
   const report: AdapterEnvironmentReport = {
     pythonPath,
     pythonVersion,
@@ -239,11 +287,13 @@ export function detectTrainingEnvironment(probe: DependencyProbe = {}): AdapterE
     binaries,
     missing,
     ready: false,
+    platform: adapterPlatform(),
+    runtime: runtime ? { root: runtime.root, python: runtime.python } : null,
   };
-  // Ready means "at least one of the two engines has its whole stack"; a
-  // machine with MLX is not required to have torch, and the other way round.
+  // Ready means "at least one of the engines has its whole stack"; a machine
+  // with MLX is not required to have torch, and the other way round.
   report.ready = Boolean(pythonVersion)
-    && (engineReady(report, "mlx") || engineReady(report, "llama.cpp"));
+    && (engineReady(report, "mlx") || engineReady(report, "peft") || engineReady(report, "llama.cpp"));
   return report;
 }
 
@@ -256,12 +306,18 @@ export function detectTrainingEnvironment(probe: DependencyProbe = {}): AdapterE
  */
 export function engineReady(
   environment: Pick<AdapterEnvironmentReport, "pythonVersion" | "modules" | "binaries">,
-  engine: "mlx" | "llama.cpp",
+  engine: AdapterEngine,
 ): boolean {
   if (!environment.pythonVersion) return false;
   if (engine === "mlx") {
     return ["mlx-lm", "mlx", "transformers"].every((name) => environment.modules[name] === true);
   }
+  if (engine === "peft") {
+    // The PEFT route needs the three packages and a working interpreter; the
+    // release runtime supplies all of them.
+    return ["transformers", "peft", "torch"].every((name) => environment.modules[name] === true);
+  }
+  // Legacy llama.cpp plans also needed the (now removed) finetune binary.
   return ["transformers", "peft", "torch"].every((name) => environment.modules[name] === true)
     && environment.binaries["llama-finetune"] === true;
 }

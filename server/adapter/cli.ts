@@ -1,3 +1,4 @@
+import { recommendedAdapterEngine } from "./platform";
 /**
  * The argument parser for `pnpm adapter` (B9.1 / B9.2).
  *
@@ -36,7 +37,7 @@ export type AdapterParseError =
   | "missing-out";
 
 const COMMANDS = new Set<AdapterCommand>(["status", "plan", "export", "train"]);
-const ENGINES = new Set<AdapterEngine>(["mlx", "llama.cpp"]);
+const ENGINES = new Set<AdapterEngine>(["mlx", "peft", "llama.cpp"]);
 
 function positiveInteger(value: string | undefined): number | null {
   if (!value || !/^\d+$/.test(value)) return null;
@@ -56,7 +57,7 @@ export function parseAdapterArgs(argv: string[]): AdapterParseResult {
     command: "status",
     personaId: null,
     userId: null,
-    engine: "mlx",
+    engine: recommendedAdapterEngine(),
     baseModel: null,
     outDir: null,
     commandFile: null,

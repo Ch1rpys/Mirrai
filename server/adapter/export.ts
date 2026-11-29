@@ -11,7 +11,7 @@
  * SHA-256 in the adapter manifest is stable and `plan` can be re-run to prove
  * the data did not change.
  */
-import type { AdapterDataset, AdapterTrainingPlan } from "./types";
+import type { AdapterDataset, AdapterEngine, AdapterTrainingPlan } from "./types";
 
 /** One supervised line, in the shape a chat trainer reads. */
 export interface AdapterJsonlLine {
@@ -58,7 +58,7 @@ export function preferencesToJsonl(dataset: AdapterDataset): string {
 export interface AdapterPlanFile {
   version: 1;
   personaId: number;
-  engine: "mlx" | "llama.cpp";
+  engine: AdapterEngine;
   baseModel: string | null;
   ready: boolean;
   blockers: string[];

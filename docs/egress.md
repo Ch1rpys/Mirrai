@@ -36,3 +36,5 @@
 | channel-qq | QQ 开放平台（api.bot.qq.com：/gateway、/app/getAppAccessToken 与 /v2/users 消息接口） | 获取 access_token 的请求（AppID 与 AppSecret）；WebSocket 长连接（心跳与事件）；收到的和发出的单聊文本；access_token 在 Authorization 头与鉴权负载里 | 用户自己启动 QQ 通道之后，持续发生 | 关 | 在设置里停止这个通道，或清除它的凭据 | server |
 | backup-webdav | 用户自己填的 WebDAV 服务器 | 加密后的备份文件本身，以及它的文件名。Basic 认证的用户名和密码在请求头里 | 用户打开了定时备份、目标是 WebDAV，并且到了那天 | 关 | 关掉定时备份，或把目标改成本机的一个文件夹 | server |
 | backup-s3 | 用户自己填的 S3 兼容存储端点 | 加密后的备份文件本身，以及对象名。SigV4 签名的请求头和访问密钥标识在请求里，密钥本身不外发 | 用户打开了定时备份、目标是 S3 兼容存储，并且到了那天 | 关 | 关掉定时备份，或把目标改成本机的一个文件夹 | server |
+| adapter-model-download | Hugging Face 官方，或用户在中国大陆线路下选择的镜像 hf-mirror.com | 本地 instruct 模型的权重与配置文件（只下载，不上传）；不含任何记录内容 | 用户在设置 → 本地适配器里点「下载模型」并确认之后 | 关 | 不下载模型，继续用云端模型；发布包不自带权重 | server |
+| adapter-gpu-install | PyPI 或中国大陆 PyPI 镜像、PyTorch CUDA 轮子源（download.pytorch.org 或 mirrors.aliyun.com/pytorch-wheels）；AMD 走 AMD 官方 repo.radeon.com | 只下载 CUDA/ROCm 版 PyTorch 与 ROCm SDK 包，不发送任何对话或记录数据 | 用户在设置 → 本地适配器里确认安装「显卡加速」之后 | 关 | 不安装，继续用随包的 CPU 运行时 | server |

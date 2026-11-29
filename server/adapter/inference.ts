@@ -26,7 +26,9 @@
 import path from "node:path";
 import { adapterDirectory, adapterStatus, type AdapterStatus } from "./manifest";
 import { resolveDataRoot } from "../bootstrap/bootstrap";
-import type { AdapterManifest } from "./types";
+import { defaultSystemPython } from "./platform";
+import { adapterScriptsDirectory } from "./runtime";
+import type { AdapterEngine, AdapterManifest } from "./types";
 
 /** The switch. Anything but `on` means off — a typo must not enable it. */
 export const ADAPTER_INFERENCE_ENV = "MIRRAI_ADAPTER_INFERENCE";
@@ -111,7 +113,7 @@ export type AdapterInference =
   | {
       available: true;
       personaId: number;
-      engine: "mlx" | "llama.cpp";
+      engine: AdapterEngine;
       baseModel: string;
       /** The directory the manifest and the weights live in. */
       adapterPath: string;
@@ -127,6 +129,11 @@ export interface ResolveAdapterInferenceOptions {
   dataRoot?: string;
   /** Injectable for tests; production reads the manifest from disk. */
   status?: (personaId: number, dataRoot?: string) => AdapterStatus;
+  /**
+   * A server address the caller already manages (the voice-reference mode's
+   * server manager); it goes through the same loopback check as the env one.
+   */
+  serverUrl?: string;
 }
 
 /** The manifest and directory, once the address is known. */
@@ -183,11 +190,30 @@ export function resolveAdapterAvailability(
   options: ResolveAdapterInferenceOptions = {},
 ): AdapterInference {
   const env = options.env ?? process.env;
-  const address = adapterServerAddress(env);
-  if (address.serverUrl === null) {
-    return { available: false, reason: address.reason ?? "invalid-server-url" };
+  let serverUrl: string | null = null;
+  let reason: "invalid-server-url" | "remote-server-not-allowed" | null = null;
+  if (options.serverUrl !== undefined) {
+    try {
+      const url = new URL(options.serverUrl);
+      if (url.protocol !== "http:" && url.protocol !== "https:") {
+        reason = "invalid-server-url";
+      } else if (!isLoopbackHost(url.hostname)) {
+        reason = "remote-server-not-allowed";
+      } else {
+        serverUrl = url.toString().replace(/\/+$/, "");
+      }
+    } catch {
+      reason = "invalid-server-url";
+    }
+  } else {
+    const address = adapterServerAddress(env);
+    serverUrl = address.serverUrl;
+    reason = address.reason;
   }
-  return loadAdapter(personaId, address.serverUrl, options);
+  if (serverUrl === null) {
+    return { available: false, reason: reason ?? "invalid-server-url" };
+  }
+  return loadAdapter(personaId, serverUrl, options);
 }
 
 /** The port the resolved server URL points at. */
@@ -207,7 +233,7 @@ export function adapterServerPort(inference: Extract<AdapterInference, { availab
  */
 export function adapterServerCommand(
   inference: Extract<AdapterInference, { available: true }>,
-  options: { python?: string; host?: string } = {},
+  options: { python?: string; host?: string; scriptsDir?: string } = {},
 ): string[] {
   const host = options.host ?? "127.0.0.1";
   const port = String(adapterServerPort(inference));
@@ -219,6 +245,23 @@ export function adapterServerCommand(
       "--model",
       inference.baseModel,
       "--adapter-path",
+      inference.adapterPath,
+      "--host",
+      host,
+      "--port",
+      port,
+    ];
+  }
+  if (inference.engine === "peft") {
+    // The Windows/Linux route: our own OpenAI-compatible server, because the
+    // trained adapter is a PEFT directory, not a GGUF file.
+    const scriptsDir = options.scriptsDir ?? adapterScriptsDirectory();
+    return [
+      options.python ?? defaultSystemPython(),
+      path.join(scriptsDir, "serve_peft.py"),
+      "--model",
+      inference.baseModel,
+      "--adapter",
       inference.adapterPath,
       "--host",
       host,

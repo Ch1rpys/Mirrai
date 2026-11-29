@@ -109,6 +109,48 @@ export const EGRESS_ITEMS: EgressItem[] = [
     },
   },
   {
+    id: "adapter-model-download",
+    side: "server",
+    destination: {
+      zh: "Hugging Face 官方，或用户在中国大陆线路下选择的镜像 hf-mirror.com",
+      en: "Hugging Face, or hf-mirror.com when the user chose the mainland route",
+    },
+    payload: {
+      zh: "本地 instruct 模型的权重与配置文件（只下载，不上传）；不含任何记录内容",
+      en: "The local instruct model's weights and config files (download only, nothing uploaded); no record content",
+    },
+    when: {
+      zh: "用户在设置 → 本地适配器里点「下载模型」并确认之后",
+      en: "After the user confirms a model download in Settings → Local adapter",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "不下载模型，继续用云端模型；发布包不自带权重",
+      en: "Do not download a model and keep using the cloud model; the release does not ship weights",
+    },
+  },
+  {
+    id: "adapter-gpu-install",
+    side: "server",
+    destination: {
+      zh: "PyPI 或中国大陆 PyPI 镜像、PyTorch CUDA 轮子源（download.pytorch.org 或 mirrors.aliyun.com/pytorch-wheels）；AMD 走 AMD 官方 repo.radeon.com",
+      en: "PyPI or its mainland mirrors and the PyTorch CUDA wheel index (download.pytorch.org or mirrors.aliyun.com/pytorch-wheels); AMD uses AMD's repo.radeon.com",
+    },
+    payload: {
+      zh: "只下载 CUDA/ROCm 版 PyTorch 与 ROCm SDK 包，不发送任何对话或记录数据",
+      en: "Only the CUDA/ROCm PyTorch and ROCm SDK packages are downloaded; no chat or record data is sent",
+    },
+    when: {
+      zh: "用户在设置 → 本地适配器里确认安装「显卡加速」之后",
+      en: "After the user confirms the GPU acceleration install in Settings → Local adapter",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "不安装，继续用随包的 CPU 运行时",
+      en: "Do not install it and keep the bundled CPU runtime",
+    },
+  },
+  {
     id: "adapter-local",
     side: "server",
     destination: {

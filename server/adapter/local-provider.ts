@@ -23,6 +23,7 @@ import type {
   LLMUsage,
 } from "../llm/types";
 import type { AdapterInference } from "./inference";
+import type { AdapterEngine } from "./types";
 
 /** The dependencies a test replaces; production builds the real provider. */
 export interface LocalAdapterProviderDeps {
@@ -47,6 +48,14 @@ export class LocalAdapterProvider implements LLMProvider {
     private readonly inner: LLMProvider,
     /** The verified directory the manifest and weights live in. */
     private readonly adapterPath: string,
+    /**
+     * How the local service was started.
+     *
+     * mlx-lm reads the `adapters` request field; the llama.cpp server and the
+     * PEFT server load their adapter at start-up, so sending the field there
+     * would at best be ignored and at worst be rejected.
+     */
+    private readonly engine: AdapterEngine = "mlx",
   ) {}
 
   get name(): string {
@@ -76,6 +85,7 @@ export class LocalAdapterProvider implements LLMProvider {
    * fields; merging instead of replacing keeps a user's own fields.
    */
   private withAdapter(options?: LLMOptions): LLMOptions {
+    if (this.engine !== "mlx") return { ...options };
     return {
       ...options,
       extraBody: { ...(options?.extraBody ?? {}), adapters: this.adapterPath },
@@ -119,5 +129,5 @@ export function createLocalAdapterProvider(
     undefined,
     1,
   );
-  return new LocalAdapterProvider(inner, inference.adapterPath);
+  return new LocalAdapterProvider(inner, inference.adapterPath, inference.engine);
 }

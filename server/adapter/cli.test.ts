@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseAdapterArgs } from "./cli";
+import { recommendedAdapterEngine } from "./platform";
 
 /**
  * The `pnpm adapter` argument parser (B9.1 / B9.2).
@@ -18,7 +19,7 @@ describe("parseAdapterArgs", () => {
     expect(status.ok).toBe(true);
     if (status.ok) {
       expect(status.args.command).toBe("status");
-      expect(status.args.engine).toBe("mlx");
+      expect(status.args.engine).toBe(recommendedAdapterEngine());
       expect(status.args.json).toBe(false);
       expect(status.args.help).toBe(false);
     }

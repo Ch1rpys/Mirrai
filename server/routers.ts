@@ -184,6 +184,8 @@ import { personaVersionRouter } from "./routers-v6/persona-version";
 import { blindRouter } from "./routers-v6/blind";
 import { materialRouter } from "./routers-v6/material";
 import { pushRouter } from "./routers-v6/push";
+import { adapterRouter } from "./routers-v6/adapter";
+import { startAdapterServer } from "./adapter/server-manager";
 import { rehearsalRouter } from "./routers-v6/rehearsal";
 import { checkinRouter } from "./routers-v6/checkin";
 import { journalRouter } from "./routers-v6/journal";
@@ -1693,6 +1695,13 @@ export const appRouter = router({
               userId: ctx.user.id,
               locale: ctx.locale,
             });
+            /**
+             * Voice-reference mode needs a loaded adapter; start the local
+             * service in the background when the switch is turned on. The
+             * first turn may still arrive before the model is loaded and just
+             * skip the sample, exactly like a cold start.
+             */
+            void startAdapterServer(input.id);
           }
           return next;
         });
@@ -8559,6 +8568,7 @@ export const appRouter = router({
   blind: blindRouter,
   material: materialRouter,
   push: pushRouter,
+  adapter: adapterRouter,
   rehearsal: rehearsalRouter,
   checkin: checkinRouter,
   journal: journalRouter,
