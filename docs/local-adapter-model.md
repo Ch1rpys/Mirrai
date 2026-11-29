@@ -2,19 +2,19 @@
 
 ## 1. 决定：固定两个硬件档，按机器自动选
 
-不再让用户挑模型，而是按显存自动选一个**固定档**（每个档只有一个 revision、一个许可证、固定地址）：
+不再让用户挑模型，而是按显存自动选一个**固定档**（每个档只有一个 revision、一个许可证、固定地址）；**训练和推理都走 4-bit QLoRA**（NF4，CPU 和 GPU 都一样）：
 
 | 档位 | 模型 | revision | 许可证 | 下载体积 | 参数量 / 上下文 | 给谁 |
 |---|---|---|---|---|---|---|
-| 小档 | `Qwen/Qwen3-1.7B` | `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` | Apache-2.0 | 约 4.08 GB | 1.7B / 40,960 | **8 GB 显存**的显卡、纯 CPU、AMD（显存读不准）、Intel |
-| 大档 | `Qwen/Qwen3-4B-Instruct-2507` | `cdbee75f17c01a7cc42f958dc650907174af0554` | Apache-2.0 | 约 8.06 GB | 4B / 262,144 | **16 GB 以上显存**、Apple Silicon ≥ 24 GB 统一内存 |
+| 小档 | `Qwen/Qwen3-1.7B` | `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` | Apache-2.0 | 约 4.08 GB | 1.7B / 40,960 | 小于 8 GB 显存的 NVIDIA、纯 CPU、AMD（显存读不准）、Intel |
+| 大档 | `Qwen/Qwen3-4B-Instruct-2507` | `cdbee75f17c01a7cc42f958dc650907174af0554` | Apache-2.0 | 约 8.06 GB | 4B / 262,144 | **8 GB 以上显存的 NVIDIA**、Apple Silicon ≥ 16 GB 统一内存 |
 
 **自动选择规则**（`server/adapter/model-registry.ts` 的 `recommendedAdapterModel`）：
 
-- NVIDIA：读 `nvidia-smi` 的显存；≥ 16 GB → 4B，否则 1.7B；
-- Apple Silicon：统一内存 ≥ 24 GB → 4B，否则 1.7B；
-- AMD：Windows 驱动报告的显存经常被截到 4 GB，不可信 → 一律 1.7B（至少保证能训练）；
-- CPU / Intel：一律 1.7B（4B 在 CPU 上能塞进内存，但要跑几天，不作为推荐）。
+- NVIDIA：读 `nvidia-smi` 的显存；≥ 8 GB → 4B（4-bit 权重约 2.3 GB，batch1/seq512），否则 1.7B；
+- Apple Silicon：统一内存 ≥ 16 GB → 4B（MLX 4-bit），否则 1.7B；
+- AMD：Windows 驱动报告的显存经常被截到 4 GB，且 bitsandbytes 的 ROCm Windows 4-bit 路径未验证 → 一律 1.7B；
+- CPU / Intel：一律 1.7B（4-bit CPU 训练由 bitsandbytes 的 CPU 后端支持，但速度是小时到天级）。
 
 大档在装不下的机器上不会被推荐；`startTraining` 也会拒绝（防止旧客户端或手改请求在 8 GB 卡上启动 4B 训练）。
 
@@ -27,26 +27,24 @@
 
 不打包权重：发布包带运行时（Python/torch/脚本），模型按硬件选一个、用户确认后下载。
 
-## 2. 显存 / 内存估算（全精度 LoRA，未实测）
+## 2. 显存 / 内存估算（4-bit QLoRA，未实测）
 
-假设：基座权重 bf16 且冻结；LoRA 参数 + AdamW；启用 gradient checkpointing；PyTorch SDPA（高效注意力）；不含 4-bit 量化。值为**估算区间**，真实值受 CUDA/ROCm 版本、分配器、Windows WDDM 驱动预留影响；Windows 上可用显存通常比标称少 0.7–1 GB。
+假设：基座权重冻结并以 **4-bit NF4（双重量化）**存放，LoRA 参数 bf16/fp32，启用 gradient checkpointing，PyTorch SDPA / MLX 量化内核；CPU 走 bitsandbytes 的 CPU 后端。值为**估算区间**，真实值受 CUDA/ROCm 版本、分配器、Windows WDDM 预留影响；Windows 上可用显存通常比标称少 0.7–1 GB。
 
-| 模型 | 场景 | 显存/内存估算 | 结论 |
-|---|---|---|---|
-| **1.7B**（权重约 3.4 GB） | batch 1 × seq 1024 | 约 5.0–5.8 GB 显存 | 8 GB 卡稳 |
-| | batch 1 × seq 1536（小档默认） | 约 5.5–6.5 GB 显存 | 8 GB 卡可用，推荐 |
-| | batch 2 × seq 2048 | 约 7.5–8.5 GB | 8 GB 卡有 OOM 风险，不默认 |
-| | 纯 CPU 训练 | 约 6–8 GB 内存 | 能跑，速度是小时到天级 |
-| | 推理 | 约 4–5 GB 显存/内存 | 8 GB 卡轻松 |
-| **4B**（权重约 7.4–8.0 GB） | batch 1 × seq 512 | 约 9.5–11 GB 显存 | 8 GB 卡**不可能**；12 GB 勉强但风险高 |
-| | batch 1 × seq 1024（大档默认） | 约 10–12 GB 显存 | 16 GB 卡可用，Windows 上别贴边 |
-| | batch 2 × seq 2048 | 约 14–17 GB 显存 | 16 GB 可能紧，24 GB 稳 |
-| | 纯 CPU 训练 | 约 16–20 GB 内存 | 内存能塞，但要几天，不推荐 |
-| | 推理 | 约 9–10 GB | 8 GB 卡放不下 |
+| 模型 | 场景 | 4-bit 权重 | 估算 | 结论 |
+|---|---|---|---|---|
+| **1.7B** | GPU 训练 batch 1 × seq 1536 | 约 1.0 GB | 约 4–5 GB 显存 | 6–8 GB 卡可用 |
+| | GPU 训练 batch 2 × seq 2048 | 约 1.0 GB | 约 6–8 GB | 8 GB 卡紧，不默认 |
+| | CPU 训练 | 约 1.0 GB | 约 4–6 GB 内存 | 能跑，很慢（小时到天级） |
+| | 4-bit 推理 | 约 1.0 GB | 约 2–3 GB（2k–4k 上下文） | 8 GB 卡轻松 |
+| **4B** | GPU 训练 batch 1 × seq 512（大档默认） | 约 2.3 GB | 约 5–6.5 GB 显存 | 8 GB 卡可用但很紧（Windows 更紧） |
+| | GPU 训练 batch 1 × seq 1024 | 约 2.3 GB | 约 6.5–8 GB | 8 GB 有 OOM 风险；16 GB 稳 |
+| | CPU 训练 | 约 2.3 GB | 约 8–12 GB 内存 | 内存能塞，但要跑几天 |
+| | 4-bit 推理 | 约 2.3 GB | 约 4–5 GB（2k–4k 上下文） | 8 GB 卡可用 |
 
-**8 GB 显卡用户的结论**：只能用 **Qwen3-1.7B**，batch 1、seq 1536；4B 的权重本身就把 8 GB 占满，训练一定 OOM。**纯 CPU 用户**：只能用 1.7B，可以训练但很慢；建议先用小记录量试，或直接用云端模型、不训练本地适配器。
+**结论**：8 GB NVIDIA 显卡可以用 **4B QLoRA**（训练 batch1/seq512，推理 4-bit 很轻松）；8 GB 以下、AMD、Intel 和纯 CPU 用 **1.7B QLoRA**。CPU 训练能跑但速度是小时到天级，界面会提示。所有数字仍是估算，没有在真实 8 GB/16 GB/CPU 机器上实测。
 
-**可选优化（本次没做）**：4-bit QLoRA 会把 4B 权重降到约 2.2–2.5 GB，8 GB 卡理论能训练，但需要 bitsandbytes（Windows CUDA / ROCm 支持情况复杂）、量化后的 PEFT 保存/加载与推理链路也要改；这是下一版的事，不是改个参数。
+**可选优化（本次没做）**：更激进的 seq 长度/梯度累积、4-bit 推理缓存（KV cache 4-bit）、或把 4B CPU 训练列为可选项；这些等真机数字再定。
 
 ## 3. 下载与询问流程（设计）
 

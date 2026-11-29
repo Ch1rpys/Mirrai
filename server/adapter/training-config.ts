@@ -200,9 +200,32 @@ export function buildTrainingCommand(
   };
 }
 
+/**
+ * The 4-bit QLoRA settings.
+ *
+ * The base model is frozen in 4-bit NF4; only the LoRA parameters train. This
+ * is what the app ships: it is the difference between "4B needs 16 GB" and
+ * "4B might fit on 8 GB" and it also gives CPU training a memory budget.
+ * `computeDtype` auto picks bf16 on a capable CUDA card and fp32 on CPU.
+ */
+export interface PeftQuantizationConfig {
+  loadIn4bit: boolean;
+  quantType: "nf4" | "fp4";
+  doubleQuant: boolean;
+  computeDtype: "auto" | "bfloat16" | "float16" | "float32";
+}
+
+export const PEFT_QUANTIZATION: PeftQuantizationConfig = {
+  loadIn4bit: true,
+  quantType: "nf4",
+  doubleQuant: true,
+  computeDtype: "auto",
+};
+
 /** One PEFT training config, in the shape `train_peft.py` reads. */
 export interface PeftTrainingConfig {
   version: 1;
+  quantization: PeftQuantizationConfig;
   baseModel: string;
   datasetDir: string;
   outputDir: string;
@@ -226,6 +249,7 @@ export const PEFT_DEFAULT_LORA = { r: 16, alpha: 32, dropout: 0.05 } as const;
 export function buildPeftTrainingConfig(input: TrainingConfigInput): PeftTrainingConfig {
   return {
     version: 1,
+    quantization: { ...PEFT_QUANTIZATION },
     baseModel: requireBaseModel(input.baseModel),
     datasetDir: input.datasetDir,
     outputDir: input.adapterDir,
@@ -266,5 +290,6 @@ export function describeTrainingConfig(engine: AdapterEngine, config: MlxLoraCon
 
 /** A one-line description of the PEFT config, for the CLI. */
 export function describePeftTrainingConfig(config: PeftTrainingConfig): string {
-  return `${config.epochs} epochs / batch ${config.batchSize} / max ${config.maxSteps} steps / seq ${config.maxSeqLength} / LoRA r${config.lora.r}`;
+  const quant = config.quantization.loadIn4bit ? `4-bit ${config.quantization.quantType}` : "full precision";
+  return `${config.epochs} epochs / batch ${config.batchSize} / max ${config.maxSteps} steps / seq ${config.maxSeqLength} / LoRA r${config.lora.r} / ${quant}`;
 }

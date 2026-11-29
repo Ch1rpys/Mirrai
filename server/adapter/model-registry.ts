@@ -75,8 +75,8 @@ export const ADAPTER_MODELS: AdapterModelSpec[] = [
       en: "Qwen3-1.7B (for 8 GB VRAM or CPU)",
     },
     note: {
-      zh: "约 4.08 GB；纯文本 Qwen3 因果 LM，Apache-2.0。8 GB 显存可以训练（batch 1、seq 1536）；纯 CPU 能跑但很慢。",
-      en: "About 4.08 GB; a plain-text Qwen3 causal LM under Apache-2.0. Trains on 8 GB VRAM (batch 1, seq 1536); CPU works but is slow.",
+      zh: "约 4.08 GB；纯文本 Qwen3 因果 LM，Apache-2.0。4-bit QLoRA 下 8 GB 显存余量很大（batch 1、seq 1536）；纯 CPU 也能 4-bit 训练，但很慢。",
+      en: "About 4.08 GB; a plain-text Qwen3 causal LM under Apache-2.0. Under 4-bit QLoRA an 8 GB card has plenty of room (batch 1, seq 1536); CPU can train in 4-bit too, slowly.",
     },
     huggingFaceUrl: "https://huggingface.co/Qwen/Qwen3-1.7B",
     mirrorUrls: {
@@ -91,19 +91,19 @@ export const ADAPTER_MODELS: AdapterModelSpec[] = [
     license: "Apache-2.0",
     approxDownloadMb: 8_061,
     minRamMb: 16 * 1024,
-    minVramMb: 16 * 1024,
-    recommendedVramMb: 16 * 1024,
+    minVramMb: 8 * 1024,
+    recommendedVramMb: 8 * 1024,
     paramsB: 4,
     contextTokens: 262_144,
     recommendedFor: "gpu",
-    training: { batchSize: 1, maxSeqLength: 1_024, gradientCheckpointing: true },
+    training: { batchSize: 1, maxSeqLength: 512, gradientCheckpointing: true },
     label: {
       zh: "Qwen3-4B-Instruct-2507（16 GB 以上显存用）",
       en: "Qwen3-4B-Instruct-2507 (for 16 GB+ VRAM)",
     },
     note: {
-      zh: "约 8.06 GB；纯文本 Qwen3 因果 LM，Apache-2.0。全精度 LoRA 训练建议 16 GB 以上显存；8 GB 显卡请用 1.7B。",
-      en: "About 8.06 GB; a plain-text Qwen3 causal LM under Apache-2.0. Full-precision LoRA training wants 16 GB+ VRAM; on an 8 GB card use the 1.7B.",
+      zh: "约 8.06 GB；纯文本 Qwen3 因果 LM，Apache-2.0。4-bit QLoRA 让 8 GB 显卡也能训练（batch 1、seq 512，显存很紧）和推理；16 GB 以上更宽裕。",
+      en: "About 8.06 GB; a plain-text Qwen3 causal LM under Apache-2.0. 4-bit QLoRA lets even an 8 GB card train (batch 1, seq 512, tight) and run it; 16 GB+ is comfortable.",
     },
     huggingFaceUrl: "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
     mirrorUrls: {
@@ -144,10 +144,14 @@ export function recommendedAdapterModel(
   const large = adapterModelById("qwen3-4b-instruct-2507")!;
   const small = adapterModelById("qwen3-1.7b")!;
   if (hardware.accelerator === "nvidia-cuda") {
-    return reportedVramMb(hardware) >= 16 * 1024 ? large : small;
+    // 4-bit QLoRA: the 4B weights are ~2.3 GB, so an 8 GB card can train it
+    // with batch 1 / seq 512. Less than 8 GB goes to the small tier.
+    return reportedVramMb(hardware) >= 8 * 1024 ? large : small;
   }
   if (hardware.accelerator === "apple-mlx") {
-    return hardware.totalMemoryMb >= 24 * 1024 ? large : small;
+    // MLX 4-bit: the converted 4B is ~2.3 GB, but training activations need
+    // more unified memory than that; 16 GB is the honest floor.
+    return hardware.totalMemoryMb >= 16 * 1024 ? large : small;
   }
   // AMD's Windows video-controller memory is often capped far below the real
   // VRAM, and CPU/Intel machines have no usable accelerator: keep the small

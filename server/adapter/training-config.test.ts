@@ -177,6 +177,12 @@ describe("buildTrainingCommand", () => {
     });
     expect(config).toMatchObject({
       version: 1,
+      quantization: {
+        loadIn4bit: true,
+        quantType: "nf4",
+        doubleQuant: true,
+        computeDtype: "auto",
+      },
       baseModel: "/models/instruct-7b",
       datasetDir: "/tmp/data",
       outputDir: "/tmp/data/adapter",
@@ -198,6 +204,7 @@ describe("buildTrainingCommand", () => {
     expect(small.batchSize).toBe(1);
     expect(config.maxSeqLength).toBe(2_048);
     expect(describePeftTrainingConfig(config)).toContain("LoRA");
+    expect(describePeftTrainingConfig(config)).toContain("4-bit nf4");
   });
 
   it("uses the llama.cpp entry point for the legacy route", () => {

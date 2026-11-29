@@ -56,18 +56,19 @@ describe("the catalogue", () => {
     expect(small.approxDownloadMb).toBeLessThan(5_000);
     expect(large.approxDownloadMb).toBeGreaterThan(7_000);
     expect(small.minVramMb).toBe(6 * 1024);
-    expect(large.minVramMb).toBe(16 * 1024);
+    expect(large.minVramMb).toBe(8 * 1024);
     expect(adapterModelById("not-a-model")).toBeNull();
   });
 
-  it("picks the 1.7B for 8 GB cards and CPUs, the 4B for 16 GB+ GPUs", () => {
+  it("picks the 4B for 8 GB+ GPUs under QLoRA, the 1.7B for smaller cards and CPUs", () => {
     const gpu = (memoryMb: number) => ({
       accelerator: "nvidia-cuda" as const,
       totalMemoryMb: 64 * 1024,
       gpus: [{ vendor: "nvidia" as const, name: "NVIDIA GPU", memoryMb, driverVersion: "1", cudaVersion: "12.7" }],
     });
-    expect(recommendedAdapterModel(gpu(8 * 1024)).id).toBe("qwen3-1.7b");
-    expect(recommendedAdapterModel(gpu(12 * 1024)).id).toBe("qwen3-1.7b");
+    expect(recommendedAdapterModel(gpu(4 * 1024)).id).toBe("qwen3-1.7b");
+    expect(recommendedAdapterModel(gpu(8 * 1024)).id).toBe("qwen3-4b-instruct-2507");
+    expect(recommendedAdapterModel(gpu(12 * 1024)).id).toBe("qwen3-4b-instruct-2507");
     expect(recommendedAdapterModel(gpu(16 * 1024)).id).toBe("qwen3-4b-instruct-2507");
     expect(recommendedAdapterModel(gpu(24 * 1024)).id).toBe("qwen3-4b-instruct-2507");
     expect(recommendedAdapterModel({
@@ -79,10 +80,10 @@ describe("the catalogue", () => {
       accelerator: "apple-mlx",
       totalMemoryMb: 16 * 1024,
       gpus: [{ vendor: "apple", name: "Apple Silicon (MLX)", memoryMb: null, driverVersion: null, cudaVersion: null }],
-    }).id).toBe("qwen3-1.7b");
+    }).id).toBe("qwen3-4b-instruct-2507");
     expect(recommendedAdapterModel({
       accelerator: "apple-mlx",
-      totalMemoryMb: 32 * 1024,
+      totalMemoryMb: 24 * 1024,
       gpus: [{ vendor: "apple", name: "Apple Silicon (MLX)", memoryMb: null, driverVersion: null, cudaVersion: null }],
     }).id).toBe("qwen3-4b-instruct-2507");
     expect(recommendedAdapterModel({
@@ -101,7 +102,7 @@ describe("the catalogue", () => {
     const small = adapterModelById("qwen3-1.7b")!;
     const large = adapterModelById("qwen3-4b-instruct-2507")!;
     expect(modelFitsHardware(small, nvidia(8 * 1024))).toBe(true);
-    expect(modelFitsHardware(large, nvidia(8 * 1024))).toBe(false);
+    expect(modelFitsHardware(large, nvidia(8 * 1024))).toBe(true);
     expect(modelFitsHardware(large, nvidia(16 * 1024))).toBe(true);
     // CPU/Intel only gets the small tier; the 4B would take days.
     expect(modelFitsHardware(large, { accelerator: "cpu", totalMemoryMb: 64 * 1024, gpus: [] })).toBe(false);

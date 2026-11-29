@@ -61,7 +61,7 @@ v5 的计划是「Apple Silicon 用 MLX，其他平台用 llama.cpp 系」。202
 adapter-runtime/
   uv(.exe)              # 固定 0.13.10，带 SHA-256 校验
   python/               # uv 安装的独立 Python 3.12.10（可搬移）
-  site/                 # CPU 训练/推理包（Windows/Linux: torch 2.9.1 + transformers/peft/accelerate/...；macOS: mlx-lm/mlx）
+  site/                 # CPU 训练/推理包（Windows/Linux: torch 2.9.1 + transformers/peft/accelerate/bitsandbytes（4-bit QLoRA）等；macOS: mlx-lm/mlx）
   site-gpu/             # 可选加速层，用户确认后由应用写入（不覆盖 site/）
   scripts/              # train_peft.py + serve_peft.py
   runtime.json          # 版本、平台、pythonRelPath、siteDir、accelSiteDir、包版本、镜像、builtAt
@@ -77,8 +77,8 @@ adapter-runtime/
 
 `client/src/components/v6/AdapterSettings.tsx` 挂在「设置 → 本地适配器」，对应 `server/routers-v6/adapter.ts`：
 
-1. **下载模型**：按硬件自动选**两个固定档之一**——8 GB 显存/CPU/AMD 用 **`Qwen/Qwen3-1.7B`**（约 4.08 GB），16 GB 以上显存与 Apple Silicon ≥24 GB 用 **`Qwen/Qwen3-4B-Instruct-2507`**（约 8.06 GB）；两者都 Apache-2.0、revision 固定、纯文本 `Qwen3ForCausalLM`。目录表、官方地址、`hf-mirror.com` 镜像与 ModelScope 备用页在 `server/adapter/model-registry.ts`；显存估算、档位规则、为什么不是 Qwen3.5/14B、下载询问流程与进度条设计见 [本地适配器模型设计](local-adapter-model.md)。模型目录在数据根 `models/<id>/`。下载器是 Node 实现（`server/adapter/model-download.ts`）：按 region 选 Hugging Face 官方或 `hf-mirror.com`，逐文件下载、`Range` 断点续传、LFS SHA-256 校验、`.part` 清理，完成才写 `model.json`；只下载、不上传，不发送任何记录。打开设置页时若没有模型会自动弹出确认框（显示体积、许可证、来源、磁盘空间），用户确认后显示总进度条（字节/百分比/速度/预计剩余），可取消并续传。
-2. **训练**：用户选分身与模型，确认后写 `approval.json`（记录 engine/modelId/时间），后台 job 调 `trainAdapterForPersona`：确认批准 → 读记录切训练集 → 在 `adapter-work/<personaId>/` 写 JSONL 与配置 → 用随包 Python 跑训练、逐行解析进度 → 成功后把权重与 `adapter.json` 放进数据目录；**训练集在 finally 里删除**，取消/失败不留半套适配器。CLI 的 `MIRRAI_ADAPTER_TRAINING_APPROVED=yes` 仍然有效（两条批准路径都算用户批准）。
+1. **下载模型**：按硬件自动选**两个固定档之一**——8 GB 以上显存的 NVIDIA 与 Apple Silicon ≥16 GB 用 **`Qwen/Qwen3-4B-Instruct-2507`**（约 8.06 GB），小于 8 GB 的显卡、AMD、Intel 和纯 CPU 用 **`Qwen/Qwen3-1.7B`**（约 4.08 GB）；两者都 Apache-2.0、revision 固定、纯文本 `Qwen3ForCausalLM`。**训练与推理都使用 4-bit QLoRA**：Windows/Linux 由 bitsandbytes 在加载时做 NF4 量化，Apple Silicon 先用 `mlx_lm convert -q --q-bits 4` 转成 4-bit MLX 模型再训练/推理。目录表、官方地址、`hf-mirror.com` 镜像与 ModelScope 备用页在 `server/adapter/model-registry.ts`；显存估算、档位规则、为什么不是 Qwen3.5/14B、下载询问流程与进度条设计见 [本地适配器模型设计](local-adapter-model.md)。模型目录在数据根 `models/<id>/`。下载器是 Node 实现（`server/adapter/model-download.ts`）：按 region 选 Hugging Face 官方或 `hf-mirror.com`，逐文件下载、`Range` 断点续传、LFS SHA-256 校验、`.part` 清理，完成才写 `model.json`；只下载、不上传，不发送任何记录。打开设置页时若没有模型会自动弹出确认框（显示体积、许可证、来源、磁盘空间），用户确认后显示总进度条（字节/百分比/速度/预计剩余），可取消并续传。
+2. **训练**：用户选分身，确认后写 `approval.json`（记录 engine/modelId/时间），后台 job 调 `trainAdapterForPersona`：确认批准 →（MLX 路线先做一次 4-bit 转换）→ 读记录切训练集 → 在 `adapter-work/<personaId>/` 写 JSONL 与 4-bit QLoRA 配置（NF4、双量化、compute dtype 自动）→ 用随包 Python 跑训练、逐行解析进度 → 成功后把权重与 `adapter.json` 放进数据目录；**训练集在 finally 里删除**，取消/失败不留半套适配器。CLI 的 `MIRRAI_ADAPTER_TRAINING_APPROVED=yes` 仍然有效（两条批准路径都算用户批准）。
 3. **启用**：回到分身设置打开「让本地适配器只参考语气」。设置页说明了这一点，并给出跳转链接。
 
 **下载线路**：`server/adapter/mirrors.ts` + `state.ts` 的 `region.json`；首次打开按系统时区猜（大陆时区 → 中国大陆），用户可随时切换。中国大陆线路：PyPI 用阿里云 → 清华 → 交大；PyTorch CUDA 轮子用 `mirrors.aliyun.com/pytorch-wheels/<cuXXX>` → 交大 → 官方；模型用 `hf-mirror.com`。海外线路：PyPI / `download.pytorch.org` / `huggingface.co`。
@@ -89,8 +89,8 @@ adapter-runtime/
 
 ### 2.5.4 这一块的验证边界
 
-- 已验：`prepare-runtime.mjs` 的 dry-run 与真实 uv 下载/校验/解包、桩 Python 下完整编排（runtime.json 被 `server/adapter/runtime.ts` 读取）、构建脚本语法（`bash -n`）、Windows/macOS 打包脚本结构测试；模型下载器用本地 HTTP fixture 验了断点续传/哈希校验/断线重试；加速计划与安装（注入进程 runner）验了验证失败回退；设置页组件与 i18n 测试。
-- 未验：**Windows 实机上的构建、PowerShell 语法解析、smoke test、安装包体积与 ZIP64**；macOS 真实 dmg 构建与嵌套 Python 的签名/公证；真实的模型下载（网络/镜像速度）；真实 GPU 安装（CUDA/ROCm 驱动与轮子）；真实训练（仍然没有模型/权重/训练）。这些都在第六节。
+- 已验：`prepare-runtime.mjs` 的 dry-run 与真实 uv 下载/校验/解包、桩 Python 下完整编排（runtime.json 被 `server/adapter/runtime.ts` 读取）、构建脚本语法（`bash -n`）、Windows/macOS 打包脚本结构测试；4-bit 配置/MLX 转换命令与训练/推理脚本的 `py_compile`、quantize 单测；模型下载器用本地 HTTP fixture 验了断点续传/哈希校验/断线重试；加速计划与安装（注入进程 runner）验了验证失败回退；设置页组件与 i18n 测试。
+- 未验：**Windows 实机上的构建、PowerShell 语法解析、smoke test、安装包体积与 ZIP64**；macOS 真实 dmg 构建与嵌套 Python 的签名/公证；真实的模型下载（网络/镜像速度）；真实 GPU 安装（CUDA/ROCm 驱动与轮子）；**bitsandbytes 4-bit QLoRA 在 Windows CPU/CUDA/ROCm 与 MLX 上的真实训练/推理**（脚本只过了语法检查，4-bit 数字是估算）；真实训练（仍然没有模型/权重/训练）。这些都在第六节。
 
 ## 三、依赖、许可证与资源
 
@@ -205,7 +205,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 
 ## 五、测试与机器验收
 
-### 5.1 单元/结构测试（HEAD 实测 **248 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
+### 5.1 单元/结构测试（HEAD 实测 **257 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
 
 | 文件 | 通过数 | 覆盖 |
 |---|---|---|
@@ -228,6 +228,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 | `server/adapter/acceleration.test.ts` | 8 | CUDA/AMD 计划、无 runtime/无 uv/无 GPU 的拒绝、临时层验证后提升、验证失败回退、卸载 |
 | `server/adapter/jobs.test.ts` | 5 | 进度/日志/成功/失败/取消、重启后 running 快照变 failed、列表顺序 |
 | `server/adapter/training-service.test.ts` | 4 | 未下载模型、未批准、未知模型、已移除 llama.cpp 路线的拒绝 |
+| `server/adapter/quantize.test.ts` | 8 | MLX `mlx_lm convert -q --q-bits 4` 命令、缓存命中、转换成功校验、失败清理、无 config 拒绝、4-bit 配置同时出现在训练与推理脚本、bitsandbytes 只进 Windows/Linux 运行时 |
 | `server/adapter/server-manager.test.ts` | 5 | 后台启动/健康检查后 running、同一分身不重复启动、换分身停旧服务、没有适配器/子进程早退的失败、停止 |
 | `client/src/components/v6/AdapterSettings.test.tsx` | 3 | 三步说明与机器摘要、下载线路切换、GPU 安装确认 |
 | `server/llm/fallback-provider.test.ts` | 11 | 主用成功/失败/双失败、流式「发出前才回退」、用量归属、转录、`skipPrimary`（带图请求直接走原模型，不算失败） |

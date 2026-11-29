@@ -114,7 +114,8 @@ const PLATFORMS = {
 /**
  * The base packages, in the order they are written into requirements.txt.
  *
- * Windows/Linux use the HF PEFT route with the CPU torch wheel from PyPI
+ * Windows/Linux use the HF PEFT route with the CPU torch wheel from PyPI and
+ * bitsandbytes for 4-bit QLoRA
  * (no +cu suffix; GPU wheels are a later in-app download into site-gpu).
  * macOS uses MLX; it does not need torch at all.
  *
@@ -139,6 +140,9 @@ const PACKAGES = {
     ["transformers", "5.24.1"],
     ["peft", "0.17.1"],
     ["accelerate", "1.11.0"],
+    // 4-bit QLoRA training and inference: NF4 quantization on CUDA, and the
+    // CPU backend in the same 0.50.x wheel when there is no GPU.
+    ["bitsandbytes", "0.50.2"],
     ["safetensors", "0.8.0"],
     ["tokenizers", "0.23.3"],
     ["huggingface-hub", "2.5.0"],
@@ -152,6 +156,7 @@ const PACKAGES = {
     ["transformers", "5.24.1"],
     ["peft", "0.17.1"],
     ["accelerate", "1.11.0"],
+    ["bitsandbytes", "0.50.2"],
     ["safetensors", "0.8.0"],
     ["tokenizers", "0.23.3"],
     ["huggingface-hub", "2.5.0"],

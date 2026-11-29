@@ -859,7 +859,7 @@ export const zhHant = {
       "serverStopped": "本地推理服務未啟動",
       "serverFailed": "本地推理服務啟動失敗",
       "startServer": "啟動本地服務",
-      "modelAutoTier": "模型按你的硬件自動選擇：8 GB 顯存或純 CPU 用 Qwen3-1.7B（4.08 GB）；16 GB 以上顯存用 Qwen3-4B（8.06 GB）。不會在裝不下的機器上推薦大模型。",
+      "modelAutoTier": "模型按你的硬件自動選擇，訓練和推理都走 4-bit QLoRA：NVIDIA 8 GB 以上顯存用 Qwen3-4B（4-bit，約 2.3 GB 權重）；更小的顯卡、AMD、Intel 和純 CPU 用 Qwen3-1.7B（4-bit）。",
       "modelDialogTitle": "下載本地模型？",
       "modelDialogBody": "訓練本地適配器需要一個本機 instruct 模型。發佈包不自帶權重，需要現在下載一次；不下載不會開始，也可以稍後再來。",
       "modelDoneTitle": "模型下載完成",

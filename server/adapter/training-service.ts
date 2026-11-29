@@ -37,6 +37,7 @@ import {
 } from "./runtime";
 import { detectTrainingEnvironment, resolvePythonInterpreter } from "./dependencies";
 import { recommendedAdapterEngine } from "./platform";
+import { ensureMlxQuantizedModel } from "./quantize";
 import { sha256 } from "./manifest";
 import { readAdapterApproval } from "./state";
 import type { AdapterJobReporter } from "./jobs";
@@ -124,13 +125,28 @@ export async function trainAdapterForPersona(input: TrainingRequest): Promise<Tr
     );
   }
 
-  reporter?.log(`[Training] persona ${input.personaId}, ${engine}, ${model.repo}`);
+  reporter?.log(`[Training] persona ${input.personaId}, ${engine}, ${model.repo}, 4-bit QLoRA`);
+  /**
+   * The MLX route trains on a converted 4-bit model directory (QLoRA through
+   * `mlx_lm convert -q`); the Hugging Face route quantizes on load through
+   * bitsandbytes, so only the MLX path needs a conversion step here.
+   */
+  let baseModelPath = modelPath;
+  if (engine === "mlx") {
+    const converted = await ensureMlxQuantizedModel({
+      python: resolvePythonInterpreter(),
+      modelDirectory: modelPath,
+      ...(input.signal ? { deps: { signal: input.signal, onLog: (line) => reporter?.log(line) } } : { deps: { onLog: (line) => reporter?.log(line) } }),
+    });
+    baseModelPath = converted.directory;
+    reporter?.log(`[Training] 4-bit MLX model: ${baseModelPath}`);
+  }
   const { dataset } = await loadAdapterDataset(input.personaId, input.userId);
   const environment = detectTrainingEnvironment();
   const plan = planAdapterTraining({
     stats: dataset.stats,
     engine,
-    baseModel: modelPath,
+    baseModel: baseModelPath,
     approved: true,
     environment,
     // The model's defaults keep the run inside the memory budget the settings
@@ -168,7 +184,7 @@ export async function trainAdapterForPersona(input: TrainingRequest): Promise<Tr
 
     const command = buildTrainingCommand({
       engine,
-      baseModel: modelPath,
+      baseModel: baseModelPath,
       datasetDir: workDir,
       adapterDir: outputDir,
       steps: plan.estimate.steps,
@@ -179,7 +195,7 @@ export async function trainAdapterForPersona(input: TrainingRequest): Promise<Tr
     if (engine === "mlx") {
       const config = buildMlxLoraConfig({
         engine,
-        baseModel: modelPath,
+        baseModel: baseModelPath,
         datasetDir: workDir,
         adapterDir: outputDir,
         estimate: plan.estimate,
@@ -189,7 +205,7 @@ export async function trainAdapterForPersona(input: TrainingRequest): Promise<Tr
     } else if (engine === "peft") {
       const config = buildPeftTrainingConfig({
         engine,
-        baseModel: modelPath,
+        baseModel: baseModelPath,
         datasetDir: workDir,
         adapterDir: outputDir,
         estimate: plan.estimate,

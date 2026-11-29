@@ -114,6 +114,24 @@ def resolve_inference_dtype(torch, device):
     return torch.float32
 
 
+def resolve_quant_compute_dtype(torch, device):
+    """The dtype the dequantized 4-bit weights are multiplied in.
+
+    CUDA prefers bf16 when the card supports it; CPU uses fp32 because the CPU
+    backend of bitsandbytes does not implement every half-precision kernel.
+    """
+    if device.startswith("cuda"):
+        checker = getattr(torch.cuda, "is_bf16_supported", None)
+        if callable(checker):
+            try:
+                if bool(checker()):
+                    return torch.bfloat16
+            except Exception:  # noqa: BLE001 - a probe must not abort startup
+                pass
+        return torch.float16
+    return torch.float32
+
+
 # ---------------------------------------------------------------------------
 # JSON helpers
 # ---------------------------------------------------------------------------
@@ -543,11 +561,39 @@ def run_server(args):
         tokenizer.pad_token = tokenizer.eos_token
     if tokenizer.eos_token_id is None:
         raise ValueError("tokenizer has no eos token")
-    base_model = AutoModelForCausalLM.from_pretrained(model_dir, torch_dtype=dtype)
-    model = PeftModel.from_pretrained(base_model, adapter_dir)
-    model.to(device)
-    model.eval()
-    model.config.use_cache = True
+    load_in_4bit = bool(getattr(args, "load_in_4bit", True))
+    if load_in_4bit:
+        from transformers import BitsAndBytesConfig
+
+        try:
+            import bitsandbytes  # noqa: F401 - the capability check
+        except Exception as exc:  # noqa: BLE001 - report the real import error
+            raise ValueError(
+                "4-bit inference needs the bitsandbytes package, which is not "
+                "available for this interpreter: %s" % exc
+            )
+        compute_dtype = resolve_quant_compute_dtype(torch, device)
+        bnb_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_compute_dtype=compute_dtype,
+        )
+        base_model = AutoModelForCausalLM.from_pretrained(
+            model_dir,
+            quantization_config=bnb_config,
+            device_map={"": device},
+            torch_dtype=compute_dtype,
+        )
+        model = PeftModel.from_pretrained(base_model, adapter_dir)
+        model.eval()
+        model.config.use_cache = True
+    else:
+        base_model = AutoModelForCausalLM.from_pretrained(model_dir, torch_dtype=dtype)
+        model = PeftModel.from_pretrained(base_model, adapter_dir)
+        model.to(device)
+        model.eval()
+        model.config.use_cache = True
 
     server_class = _server_class(host)
     server = server_class((host, args.port), AdapterRequestHandler)
@@ -565,6 +611,7 @@ def run_server(args):
             "model": model_dir,
             "adapter": adapter_dir,
             "device": device,
+            "fourBit": load_in_4bit,
             "port": args.port,
         }
     )
@@ -609,6 +656,17 @@ def build_parser():
         default=512,
         help="Hard upper bound for generated tokens per request.",
     )
+    parser.add_argument(
+        "--no-4bit",
+        dest="load_in_4bit",
+        action="store_false",
+        help=(
+            "Load the base model in full precision. The app never uses this: "
+            "the settings page and the training presets always ask for 4-bit; "
+            "it exists only for debugging on a machine with more memory."
+        ),
+    )
+    parser.set_defaults(load_in_4bit=True)
     return parser
 
 

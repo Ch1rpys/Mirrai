@@ -200,6 +200,34 @@ def load_train_config(path):
     if not isinstance(dtype, str) or not dtype.strip():
         raise ConfigError("config value 'dtype' must be a string")
 
+    # QLoRA: the base model is loaded in 4-bit and stays frozen; only the LoRA
+    # parameters train. The default is on — the app asks for it explicitly,
+    # and the CPU backend of bitsandbytes supports 4-bit training too. A
+    # config may set loadIn4bit=false only for a deliberate full-precision
+    # debugging run.
+    quantization_raw = raw.get("quantization", {})
+    if quantization_raw is None:
+        quantization_raw = {}
+    if not isinstance(quantization_raw, dict):
+        raise ConfigError("config value 'quantization' must be an object")
+
+    def quant_bool(key, default):
+        value = quantization_raw.get(key, default)
+        if not isinstance(value, bool):
+            raise ConfigError("config value 'quantization.%s' must be a boolean" % key)
+        return value
+
+    load_in_4bit = quant_bool("loadIn4bit", True)
+    quant_type = quantization_raw.get("quantType", "nf4")
+    if quant_type not in ("nf4", "fp4"):
+        raise ConfigError("config value 'quantization.quantType' must be nf4 or fp4")
+    double_quant = quant_bool("doubleQuant", True)
+    compute_dtype = quantization_raw.get("computeDtype", "auto")
+    if compute_dtype not in ("auto", "bfloat16", "float16", "float32"):
+        raise ConfigError(
+            "config value 'quantization.computeDtype' must be auto, bfloat16, float16 or float32"
+        )
+
     lora_raw = raw.get("lora", {})
     if lora_raw is None:
         lora_raw = {}
@@ -242,6 +270,12 @@ def load_train_config(path):
         "dtype": dtype,
         "lora": lora,
         "gradientCheckpointing": gradient_checkpointing,
+        "quantization": {
+            "loadIn4bit": load_in_4bit,
+            "quantType": quant_type,
+            "doubleQuant": double_quant,
+            "computeDtype": compute_dtype,
+        },
     }
 
 
@@ -337,6 +371,26 @@ def resolve_dtype(torch, requested, device):
     return dtype
 
 
+
+
+def resolve_quant_compute_dtype(torch, device, requested):
+    """The dtype the dequantized 4-bit weights are multiplied in.
+
+    CUDA prefers bf16 when the card supports it; CPU uses fp32 because the
+    CPU backend of bitsandbytes does not implement every half-precision
+    kernel. A config can pin one of them explicitly.
+    """
+    if requested == "bfloat16":
+        return torch.bfloat16
+    if requested == "float16":
+        return torch.float16
+    if requested == "float32":
+        return torch.float32
+    if device.startswith("cuda"):
+        if _cuda_bf16_supported(torch):
+            return torch.bfloat16
+        return torch.float16
+    return torch.float32
 # ---------------------------------------------------------------------------
 # Dataset
 # ---------------------------------------------------------------------------
@@ -528,9 +582,9 @@ def run(config_path):
     """Does the whole job; heavy imports live here so errors are JSON lines."""
     import torch
     import transformers
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
     import peft
-    from peft import LoraConfig, get_peft_model
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
     started = time.time()
     started_at = _now_iso()
@@ -568,21 +622,68 @@ def run(config_path):
         )
     )
 
-    emit_log("loading base model from %s" % cfg["baseModel"])
-    model = AutoModelForCausalLM.from_pretrained(
-        cfg["baseModel"], torch_dtype=dtype
-    )
-    model.to(device)
-    model.config.use_cache = False
-
+    quantization = cfg["quantization"]
     gradient_checkpointing = cfg["gradientCheckpointing"]
     if gradient_checkpointing is None:
-        gradient_checkpointing = device.startswith("cuda")
-    if gradient_checkpointing:
-        if hasattr(model, "gradient_checkpointing_enable"):
-            model.gradient_checkpointing_enable()
-        if hasattr(model, "enable_input_require_grads"):
-            model.enable_input_require_grads()
+        # QLoRA without checkpointing does not fit a small GPU; ordinary LoRA
+        # only needs it on CUDA (where the activation cost is highest).
+        gradient_checkpointing = quantization["loadIn4bit"] or device.startswith("cuda")
+
+    emit_log("loading base model from %s" % cfg["baseModel"])
+    if quantization["loadIn4bit"]:
+        if device == "mps":
+            raise ConfigError(
+                "4-bit QLoRA on this machine runs through MLX; the PyTorch "
+                "bitsandbytes backend does not support MPS."
+            )
+        try:
+            import bitsandbytes  # noqa: F401 - the import is the capability check
+        except Exception as exc:  # noqa: BLE001 - report the real import error
+            raise ConfigError(
+                "4-bit QLoRA needs the bitsandbytes package, which is not "
+                "available for this interpreter: %s" % exc
+            )
+        compute_dtype = resolve_quant_compute_dtype(
+            torch, device, quantization["computeDtype"]
+        )
+        emit_log(
+            "4-bit QLoRA: quantType=%s doubleQuant=%s computeDtype=%s device=%s"
+            % (
+                quantization["quantType"],
+                quantization["doubleQuant"],
+                _dtype_name(compute_dtype),
+                device,
+            )
+        )
+        bnb_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type=quantization["quantType"],
+            bnb_4bit_use_double_quant=quantization["doubleQuant"],
+            bnb_4bit_compute_dtype=compute_dtype,
+        )
+        # device_map is how bitsandbytes places the quantized modules; a
+        # plain .to(device) is not valid for a 4-bit model.
+        model = AutoModelForCausalLM.from_pretrained(
+            cfg["baseModel"],
+            quantization_config=bnb_config,
+            device_map={"": device},
+            torch_dtype=compute_dtype,
+        )
+        model.config.use_cache = False
+        model = prepare_model_for_kbit_training(
+            model, use_gradient_checkpointing=bool(gradient_checkpointing)
+        )
+    else:
+        model = AutoModelForCausalLM.from_pretrained(
+            cfg["baseModel"], torch_dtype=dtype
+        )
+        model.to(device)
+        model.config.use_cache = False
+        if gradient_checkpointing:
+            if hasattr(model, "gradient_checkpointing_enable"):
+                model.gradient_checkpointing_enable()
+            if hasattr(model, "enable_input_require_grads"):
+                model.enable_input_require_grads()
 
     lora = cfg["lora"]
     lora_config = LoraConfig(
@@ -678,11 +779,14 @@ def run(config_path):
             "dtype": cfg["dtype"],
             "lora": cfg["lora"],
             "gradientCheckpointing": cfg["gradientCheckpointing"],
+            "quantization": cfg["quantization"],
         },
+        "quantization": cfg["quantization"],
         "steps": step,
         "finalLoss": final_loss,
         "device": device,
         "dtype": _dtype_name(dtype),
+        "computeDtype": _dtype_name(resolve_quant_compute_dtype(torch, device, quantization["computeDtype"])) if quantization["loadIn4bit"] else _dtype_name(dtype),
         "examples": stats["examples"],
         "totalLines": stats["totalLines"],
         "skippedMalformed": stats["skippedMalformed"],
