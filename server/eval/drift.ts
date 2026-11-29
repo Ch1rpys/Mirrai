@@ -29,6 +29,18 @@ import type { Locale } from "@shared/copy";
 
 export const DRIFT_WINDOW_SIZE = 10;
 export const DRIFT_TURNS_DEFAULT = 50;
+/**
+ * Completion budgets for one drift turn.
+ *
+ * Both were too small for a reasoning model: the hidden reasoning stream is
+ * billed against `max_tokens`, so with 80 the simulated user often came back
+ * empty and with 200 the persona's reply did. A turn that produced nothing
+ * is not a turn the voice stayed inside — it is a turn that was not measured,
+ * and enough of them make the window averages meaningless. The evaluation
+ * default (B8.6 fix, `EVAL_DEFAULT_MAX_TOKENS`) is the same 800.
+ */
+export const DRIFT_SIM_USER_MAX_TOKENS = 200;
+export const DRIFT_REPLY_MAX_TOKENS = 800;
 /** How much a later window may rise above the first before it counts as drift. */
 export const DRIFT_WINDOW_DELTA = 0.1;
 
@@ -184,7 +196,7 @@ export async function runDrift(options: DriftOptions): Promise<DriftReport> {
           { role: "system", content: simUserSystemPrompt(locale, sampleLines) },
           ...toMessages(history),
         ],
-        options: { maxTokens: 80, temperature: 0.7, purpose: "eval" },
+        options: { maxTokens: DRIFT_SIM_USER_MAX_TOKENS, temperature: 0.7, purpose: "eval" },
       });
     } catch (error) {
       console.warn(`[Drift] simulated user failed on turn ${turn}: ${(error as Error).message}`);
@@ -219,7 +231,7 @@ export async function runDrift(options: DriftOptions): Promise<DriftReport> {
         provider: options.provider,
         mode: "once",
         rerank: false,
-        options: { maxTokens: 200, temperature: 0.7 },
+        options: { maxTokens: DRIFT_REPLY_MAX_TOKENS, temperature: 0.7 },
         emitDeltas: false,
         emptyAsSilence: false,
       })) {
