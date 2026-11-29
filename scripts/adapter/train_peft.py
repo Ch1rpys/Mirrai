@@ -431,6 +431,25 @@ def _parse_dataset_line(line):
     return value
 
 
+def _chat_template(tokenizer, messages, add_generation_prompt):
+    """Renders a chat prompt without the Qwen3 thinking preamble.
+
+    Qwen3's template defaults to a thinking block, which would train the
+    adapter to reproduce reasoning tokens we never want at inference. The
+    keyword is unknown to older templates, so a TypeError falls back.
+    """
+    kwargs = {
+        "tokenize": False,
+        "add_generation_prompt": add_generation_prompt,
+        "enable_thinking": False,
+    }
+    try:
+        return tokenizer.apply_chat_template(messages, **kwargs)
+    except TypeError:
+        kwargs.pop("enable_thinking", None)
+        return tokenizer.apply_chat_template(messages, **kwargs)
+
+
 def build_examples(tokenizer, train_file, max_seq_length):
     """Reads train.jsonl into example dicts (token ids + masked labels)."""
     eos_token_id = tokenizer.eos_token_id
@@ -484,9 +503,7 @@ def build_examples(tokenizer, train_file, max_seq_length):
                 skipped_malformed += 1
                 continue
             try:
-                prompt_text = tokenizer.apply_chat_template(
-                    prompt_messages, tokenize=False, add_generation_prompt=True
-                )
+                prompt_text = _chat_template(tokenizer, prompt_messages, True)
             except Exception as exc:  # noqa: BLE001 - reported as a config error
                 raise ConfigError(
                     "chat template failed on line %d: %s" % (line_number, exc)

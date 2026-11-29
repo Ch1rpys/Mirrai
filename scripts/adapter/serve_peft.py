@@ -114,6 +114,24 @@ def resolve_inference_dtype(torch, device):
     return torch.float32
 
 
+def render_chat_prompt(tokenizer, messages):
+    """Renders a prompt without the Qwen3 thinking preamble.
+
+    The adapter is trained without thinking (the training script does the
+    same); the keyword is ignored by templates that do not use it.
+    """
+    kwargs = {
+        "tokenize": False,
+        "add_generation_prompt": True,
+        "enable_thinking": False,
+    }
+    try:
+        return tokenizer.apply_chat_template(messages, **kwargs)
+    except TypeError:
+        kwargs.pop("enable_thinking", None)
+        return tokenizer.apply_chat_template(messages, **kwargs)
+
+
 def resolve_quant_compute_dtype(torch, device):
     """The dtype the dequantized 4-bit weights are multiplied in.
 
@@ -375,9 +393,7 @@ class AdapterRequestHandler(BaseHTTPRequestHandler):
         settings = self._generation_settings(body)
         tokenizer = self.server.tokenizer
         try:
-            prompt_text = tokenizer.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True
-            )
+            prompt_text = render_chat_prompt(tokenizer, messages)
         except Exception as exc:  # noqa: BLE001 - client-visible 400
             raise RequestError(400, "could not render the chat template: %s" % exc)
         if not isinstance(prompt_text, str) or not prompt_text.strip():

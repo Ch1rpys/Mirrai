@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MLX_QUANTIZED_DIR,
+  NON_THINKING_TEMPLATE_PREFIX,
+  disableThinkingInChatTemplate,
   buildMlxQuantizeCommand,
   ensureMlxQuantizedModel,
   isMlxQuantizedModel,
@@ -125,11 +127,15 @@ describe("the 4-bit MLX conversion", () => {
 describe("4-bit everywhere", () => {
   it("ships 4-bit loading in both the training and the serving script", () => {
     const train = readFileSync(new URL("../../scripts/adapter/train_peft.py", import.meta.url), "utf8");
+    expect(train).toContain("enable_thinking");
+    expect(train).toContain("_chat_template");
     expect(train).toContain("BitsAndBytesConfig");
     expect(train).toContain("load_in_4bit=True");
     expect(train).toContain("prepare_model_for_kbit_training");
     expect(train).toContain("bnb_4bit_quant_type");
     const serve = readFileSync(new URL("../../scripts/adapter/serve_peft.py", import.meta.url), "utf8");
+    expect(serve).toContain("enable_thinking");
+    expect(serve).toContain("render_chat_prompt");
     expect(serve).toContain("BitsAndBytesConfig");
     expect(serve).toContain("load_in_4bit=True");
     // The app always asks for 4-bit; the escape hatch is debug-only.
@@ -144,5 +150,28 @@ describe("4-bit everywhere", () => {
     expect(winBlock).toContain('["bitsandbytes", "0.50.2"]');
     expect(linuxBlock).toContain('["bitsandbytes", "0.50.2"]');
     expect(macBlock).not.toContain("bitsandbytes");
+  });
+});
+
+describe("the thinking template", () => {
+  it("makes the converted tokenizer default to no thinking, once", () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, "chat_template.jinja"), "{%- if enable_thinking %}...{%- endif %}");
+    expect(disableThinkingInChatTemplate(dir)).toBe(true);
+    const patched = readFileSync(path.join(dir, "chat_template.jinja"), "utf8");
+    expect(patched.startsWith(NON_THINKING_TEMPLATE_PREFIX)).toBe(true);
+    // Cached conversions patch once and are not patched again.
+    expect(disableThinkingInChatTemplate(dir)).toBe(false);
+  });
+
+  it("patches the older tokenizer_config.json form too", () => {
+    const dir = tempDir();
+    writeFileSync(path.join(dir, "tokenizer_config.json"), JSON.stringify({
+      chat_template: "{%- if enable_thinking %}think{%- endif %}",
+    }));
+    expect(disableThinkingInChatTemplate(dir)).toBe(true);
+    const config = JSON.parse(readFileSync(path.join(dir, "tokenizer_config.json"), "utf8"));
+    expect(String(config.chat_template).startsWith(NON_THINKING_TEMPLATE_PREFIX)).toBe(true);
+    expect(disableThinkingInChatTemplate(dir)).toBe(false);
   });
 });

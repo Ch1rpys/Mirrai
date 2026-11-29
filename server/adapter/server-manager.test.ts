@@ -1,8 +1,10 @@
 import { EventEmitter } from "node:events";
-import { describe, expect, it, vi } from "vitest";
+import { createServer, type Server } from "node:http";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChildProcess } from "node:child_process";
 import {
   adapterServerStatus,
+  defaultAdapterServerHealthCheck,
   adapterServerUrlForPersona,
   resetAdapterServerManager,
   startAdapterServer,
@@ -144,5 +146,46 @@ describe("the adapter server manager", () => {
     child.emit("exit", 2);
     await waitFor(() => adapterServerStatus(7).state === "failed");
     expect(adapterServerStatus(7).error).toContain("exited with code 2");
+  });
+});
+
+describe("the health check", () => {
+  const servers: Server[] = [];
+  afterEach(async () => {
+    while (servers.length) {
+      const server = servers.pop()!;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  function start(routes: Record<string, number>): Promise<string> {
+    return new Promise((resolve) => {
+      const server = createServer((request, response) => {
+        const status = routes[request.url ?? "/"] ?? 404;
+        response.writeHead(status, { "content-type": "application/json" }).end("{}");
+      });
+      servers.push(server);
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        if (!address || typeof address === "string") throw new Error("no address");
+        resolve(`http://127.0.0.1:${address.port}/v1`);
+      });
+    });
+  }
+
+  it("accepts our PEFT server's root /health", async () => {
+    const url = await start({ "/health": 200 });
+    expect(await defaultAdapterServerHealthCheck(url)).toBe(true);
+  });
+
+  it("also accepts the MLX server's OpenAI model list", async () => {
+    // mlx_lm.server has no /health but answers /v1/models.
+    const url = await start({ "/v1/models": 200 });
+    expect(await defaultAdapterServerHealthCheck(url)).toBe(true);
+  });
+
+  it("reports a server that is not answering as not ready", async () => {
+    const url = await start({});
+    expect(await defaultAdapterServerHealthCheck(url)).toBe(false);
   });
 });

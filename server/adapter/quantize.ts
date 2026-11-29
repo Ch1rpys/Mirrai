@@ -9,7 +9,7 @@
  * few minutes; the result is cached next to the downloaded model and the
  * original bf16 files stay in place so the user can delete/redownload later.
  */
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
@@ -18,6 +18,17 @@ export const MLX_QUANTIZED_DIR = "mlx-4bit";
 
 /** The 4-bit bits per weight used for QLoRA. */
 export const MLX_QUANT_BITS = 4;
+/**
+ * The template line that makes Qwen3 answer directly instead of "thinking".
+ *
+ * Qwen3's chat template defaults to a thinking block; serving the adapter
+ * with that default makes a small max-tokens budget fill with reasoning and
+ * leaves `content` empty (observed end-to-end on the 1.7B model). The local
+ * adapter only needs the tone sample/reply, so the template is pinned to
+ * non-thinking for the whole route (training and inference both use this
+ * converted directory).
+ */
+export const NON_THINKING_TEMPLATE_PREFIX = "{%- set enable_thinking = false %}\n";
 
 export interface QuantizeCommand {
   command: string;
@@ -70,6 +81,39 @@ export function isMlxQuantizedModel(directory: string): boolean {
 export interface QuantizeRunResult {
   code: number;
   output: string;
+}
+
+/**
+ * Makes the tokenizer template default to no thinking.
+ *
+ * The MLX conversion copies the tokenizer; newer tokenizer helpers keep the
+ * Jinja template in `chat_template.jinja`, older ones in
+ * `tokenizer_config.json`. Either form is patched once, idempotently.
+ */
+export function disableThinkingInChatTemplate(directory: string): boolean {
+  const jinja = path.join(directory, "chat_template.jinja");
+  if (existsSync(jinja)) {
+    const text = readFileSync(jinja, "utf8");
+    if (text.includes("enable_thinking") && !text.includes("set enable_thinking")) {
+      writeFileSync(jinja, NON_THINKING_TEMPLATE_PREFIX + text, "utf8");
+      return true;
+    }
+    return false;
+  }
+  const configPath = path.join(directory, "tokenizer_config.json");
+  if (!existsSync(configPath)) return false;
+  try {
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    const template = config.chat_template;
+    if (typeof template !== "string" || !template.includes("enable_thinking") || template.includes("set enable_thinking")) {
+      return false;
+    }
+    config.chat_template = NON_THINKING_TEMPLATE_PREFIX + template;
+    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface QuantizeDeps {
@@ -145,7 +189,10 @@ export async function ensureMlxQuantizedModel(input: {
     throw new Error(`The downloaded model has no config.json: ${input.modelDirectory}`);
   }
   const directory = mlxQuantizedModelDirectory(input.modelDirectory);
-  if (isMlxQuantizedModel(directory)) return { directory, converted: false };
+  if (isMlxQuantizedModel(directory)) {
+    disableThinkingInChatTemplate(directory);
+    return { directory, converted: false };
+  }
 
   const log = deps.onLog ?? (() => undefined);
   log("[MLX] converting the model to 4-bit (one time, a few minutes)...");
@@ -164,5 +211,6 @@ export async function ensureMlxQuantizedModel(input: {
     rmSync(directory, { recursive: true, force: true });
     throw new Error("The 4-bit MLX conversion finished but wrote no model files.");
   }
+  disableThinkingInChatTemplate(directory);
   return { directory, converted: true };
 }

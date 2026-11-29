@@ -78,15 +78,21 @@ function freePort(): Promise<number> {
   });
 }
 
-async function defaultHealthCheck(url: string): Promise<boolean> {
-  try {
-    const response = await fetch(`${url.replace(/\/+$/, "")}/health`, {
-      signal: AbortSignal.timeout(1_500),
-    });
-    return response.ok;
-  } catch {
-    return false;
+export async function defaultAdapterServerHealthCheck(url: string): Promise<boolean> {
+  const trimmed = url.replace(/\/+$/, "");
+  // Our PEFT server exposes /health at the root; mlx_lm.server has no /health
+  // but answers the OpenAI /v1/models list. The URL handed in is the /v1 base
+  // the provider uses, so try the root first and the OpenAI list second.
+  const root = trimmed.replace(/\/v1$/, "");
+  for (const candidate of [`${root}/health`, `${root}/v1/models`]) {
+    try {
+      const response = await fetch(candidate, { signal: AbortSignal.timeout(1_500) });
+      if (response.ok) return true;
+    } catch {
+      // Try the next endpoint.
+    }
   }
+  return false;
 }
 
 function buildFromRuntime(personaId: number, port: number): { command: string; args: string[]; env: NodeJS.ProcessEnv; url: string } | null {
@@ -173,7 +179,7 @@ export function startAdapterServer(personaId: number, deps: AdapterServerDeps = 
     // Wait for /health without blocking the caller.
     const timeoutMs = deps.startupTimeoutMs ?? 180_000;
     const intervalMs = deps.pollIntervalMs ?? 500;
-    const health = deps.healthCheck ?? defaultHealthCheck;
+    const health = deps.healthCheck ?? defaultAdapterServerHealthCheck;
     const deadline = Date.now() + timeoutMs;
     void (async () => {
       while (Date.now() < deadline) {
