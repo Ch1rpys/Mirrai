@@ -73,8 +73,8 @@ export default {
 `server/channels/bridge.ts` 的 `handleChannelChat`，并在参数里带上 `pluginId`
 （注册后的完整 id，也就是 `plugin:<插件名>:<通道 id>`）。
 
-消息表能存的通道名是固定的那几个（`web`、`wechat`、`feishu`、`telegram`、
-`discord`、`matrix`），插件消息复用其中一个已有通道名落库。所以
+消息表能存的通道名是固定的那几个（`web`、`wechat`、`feishu`、`api`、
+`telegram`、`discord`、`matrix`、`qq`），插件消息复用其中一个已有通道名落库。所以
 `messages.channel` 只说明「走的哪条通道」；是哪个插件送来的，看这条消息的
 `messages.metadata.pluginId`（这一轮里用户那条消息和分身回的几条都会带上）。
 **不加新的 `channel` 枚举值，也不需要迁移。**

@@ -6,9 +6,9 @@
 
 | 部分 | 在哪 | 状态 |
 |---|---|---|
-| PWA：分享进来、快捷入口 | `client/public/manifest.webmanifest`、`client/public/sw.js`、`client/src/pages/ShareInbox.tsx` | ✅ 网页侧可验（真机分享未验） |
+| PWA：分享进来、快捷入口 | `client/public/manifest.webmanifest`、`client/public/sw.js`、`client/src/pages/ShareInbox.tsx` | ✅ 网页侧可验（真机分享未验；**iOS 的 Safari 不支持 Web Share Target**，iPhone 上要从「文件」App 选文件，导入向导会提示） |
 | macOS 菜单栏外壳 | `scripts/macos/MirraiMenu.swift`、`scripts/build-macos-app.sh` | ✅ 本机编译过，实际菜单/快捷键见未验证清单 |
-| Windows 托盘启动器 | `scripts/windows/launcher/MainForm.cs` | 🟡 本机编不了 Windows |
+| Windows 托盘启动器 | `scripts/windows/launcher/MainForm.cs` | 🟡 本机可用 `-p:EnableWindowsTargeting=true` 交叉编译，未在 Windows 上运行 |
 | **iPhone 外壳（源码）** | `mobile/ios/`（WKWebView + APNs） | 🟡 未构建、未签名、未上真机 |
 | **Android 外壳（源码）** | `mobile/android/`（WebView + Firebase Messaging） | 🟡 未构建、未签名、未上真机 |
 | **服务端系统推送** | `server/_core/native-push.ts`、`server/_core/push.ts`、`server/routers-v6/push.ts`、表 `native_push_devices` | ✅ 机器验收（假 APNs/FCM 对端），真实投递未验 |

@@ -50,6 +50,22 @@ There are two independent implementations, with no shared code:
   payload described below. This repository's shell only carries the token and
   displays the notification.
 
+## Native dependencies and licences
+
+The shells are platform projects, not npm packages, so the npm dependency
+whitelist in the handbook does not cover them. The user's 2026-11-28 decision
+to ship the thin shells covers exactly these; anything new needs the same kind
+of decision first.
+
+| Project | Dependency | Version | Licence | Why |
+|---|---|---|---|---|
+| iOS | none | — | — | Apple system frameworks only (UIKit, WebKit, UserNotifications) |
+| Android | `androidx.appcompat:appcompat` | 1.7.0 | Apache-2.0 | activity/theme base |
+| Android | `androidx.core:core-ktx` | 1.13.1 | Apache-2.0 | Kotlin extensions |
+| Android | `com.google.firebase:firebase-messaging` | 24.1.0 | Apache-2.0 | FCM delivery (Android has no system push channel without it) |
+| Android | `com.google.gms.google-services` Gradle plugin | 4.4.2 | Apache-2.0 | reads the Firebase config file |
+| Android | Android Gradle Plugin | 8.7.3 | Apache-2.0 | build only |
+
 ## The bridge between the web page and the shell
 
 The web client and the server side use this contract; the shell implements the

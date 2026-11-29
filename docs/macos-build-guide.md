@@ -38,7 +38,7 @@ bash scripts/build-macos-app.sh
 ```
 Mirrai.app/Contents/
 ├── MacOS/
-│   └── Mirrai                  # 薄启动器（AppleScript 打开 Terminal）
+│   └── Mirrai                  # 菜单栏代理（MirraiMenu.swift；不再用 AppleScript 开 Terminal）
 ├── Resources/
 │   ├── start.sh                # 真正的启动脚本
 │   ├── node/bin/node           # Node.js v24.22.1 arm64

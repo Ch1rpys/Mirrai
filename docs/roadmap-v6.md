@@ -6,7 +6,7 @@
 >
 > **盘点时间**：2026-11-27 · 盘点对象 `/Users/ch1rpy/Desktop/Mirrai`（分支 `exec/v6`，没有推送、没有合并）
 >
-> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」、阶段 2「C9.1 QQ」、阶段 3「C8.8 手机原生外壳与推送」与阶段 4「B9.1/B9.2 适配器准备」后各再同步一次；2026-11-28 C8.8 三处缺陷补修、2026-11-28 C9.1 机器人通道 start 竞态与 Feishu 补修后再同步；2026-11-28 阶段 4 第三轮 B9.1/B9.2 完整实现与机器验收后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
+> **复盘时间**：2026-11-27（2026-11-28 按第三轮收尾修复同步计数；2026-11-28 阶段 1「用户决定第一批」、阶段 2「C9.1 QQ」、阶段 3「C8.8 手机原生外壳与推送」与阶段 4「B9.1/B9.2 适配器准备」后各再同步一次；2026-11-28 C8.8 三处缺陷补修、2026-11-28 C9.1 机器人通道 start 竞态与 Feishu 补修后再同步；2026-11-28 阶段 4 第三轮 B9.1/B9.2 完整实现与机器验收后再同步；2026-11-29 修复后独立验收发现的 C9.1 两条缺陷修复、各测试数字按 HEAD 订正后再同步） · 本文件随 WP18 收尾整理，状态、提交号、测试数与验收证据都引用自 [`exec-v6-progress.md`](exec-v6-progress.md)。WP18 的 P18.1–P18.5 已在 2026-11-27 完成：**P18.4（独立抽查）由另一个不带实施上下文的验收会话做完**（每包抽 3 条 + 14 条必查，去重 66 条全部重跑通过，名单与逐条证据见进度文件批次日志）。
 >
 > **它和前几份的关系**
 >
@@ -213,11 +213,11 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
 | B7.1 | 表情包 | 🟡 | `server/importers/stickers.ts`、`server/routers-v6/sticker.ts`、`shared/sticker-stats.ts` | 提交 986044c、6f2f193、5eec6f1；`db-isolation.test.ts` 13 通过、`db-delete-coverage.test.ts` 9 通过；迁移 `0056_stickers` 四步与升级路径通过 |
-| B7.2 | 本地语音转写 | 🟡 | `server/_core/local-endpoint.ts`、`server/_core/ffmpeg.ts`、`server/_core/stt.ts` | 提交 e8e3485；`server/_core/local-endpoint.test.ts` 5 通过、`server/_core/ffmpeg.test.ts` 9 通过 |
-| B7.3 | 原声带 | 🟡 | `server/media/transcribe.ts`、`shared/records.ts`、`client/src/pages/Voices.tsx` | 提交 24ec246、5e26738、7fd3a9f；`importers/media.test.ts` 5 通过、`db-media.test.ts` 3 通过；迁移 `0057_media` 四步与升级路径通过 |
+| B7.2 | 本地语音转写 | 🟡 | `server/_core/local-endpoint.ts`、`server/_core/ffmpeg.ts`、`server/_core/stt.ts` | 提交 e8e3485；`server/_core/local-endpoint.test.ts` 5 通过、`server/_core/ffmpeg.test.ts` 12 通过（2026-11-29 按 HEAD 订正） |
+| B7.3 | 原声带 | 🟡 | `server/media/transcribe.ts`、`shared/records.ts`、`client/src/pages/Voices.tsx` | 提交 24ec246、5e26738、7fd3a9f；`importers/media.test.ts` 9 通过、`db-media.test.ts` 7 通过（2026-11-29 按 HEAD 订正）；迁移 `0057_media` 四步与升级路径通过 |
 | B7.4 | 语音条习惯 | 🟡 | `shared/voice-stats.ts`、`server/_core/style-profile.ts`、`server/chat/voice-note.ts` | 提交 9f6fa4c；`shared/voice-stats.test.ts` 6 通过、`server/_core/style-profile.test.ts` 通过 |
 | B7.5 | 韵律参数 | 🟡 | `shared/prosody.ts`、`server/_core/prosody.ts`、`client/src/components/v6/ProsodyView.tsx` | 提交 36a6c0f；`shared/prosody.test.ts` 8 通过、`server/_core/prosody.test.ts` 4 通过 |
-| B7.6 | 本地 TTS | 🟡 | `server/_core/tts.ts`、`client/src/components/v6/TtsNote.tsx`、`client/src/components/MessageBubble.tsx` | 提交 69848c3；`server/_core/tts.test.ts` 19 通过、`TtsNote.test.tsx` 4 通过 |
+| B7.6 | 本地 TTS | 🟡 | `server/_core/tts.ts`、`client/src/components/v6/TtsNote.tsx`、`client/src/components/MessageBubble.tsx` | 提交 69848c3；`server/_core/tts.test.ts` 18 通过（2026-11-29 按 HEAD 订正；原文 19 是高报 1 条）、`TtsNote.test.tsx` 4 通过 |
 | B7.7 | 音色克隆 | ⛔ | — | 用户决定不做（手册 §1.2）；由 B7.3 原声带与 B7.5 韵律参数代替 |
 | B7.8 | 照片 | 🟡 | `server/_core/image-exif.ts`、`server/_core/persona-image.ts`、`server/_core/face-models.ts` | 提交 0eac981、d53a429、3e080e2；`db-memory-media.test.ts` 3 通过、`image-exif.test.ts` 4 通过；迁移 `0058_memory_media` 四步与升级路径通过 |
 | B7.9 | TA 发来一张照片 | 🟡 | `shared/photo-stats.ts`、`server/chat/photo-turn.ts`、`server/chat/service.ts` | 提交 36fd07f；`shared/photo-stats.test.ts` 3 通过、`server/chat/photo-turn.test.ts` 6 通过 |
@@ -239,13 +239,13 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 | C2.3 | 这句是原话吗 | ✅ | `server/records/nearest.ts`、`client/src/components/v6/SaidBefore.tsx`、`client/src/components/MessageBubble.tsx` | 提交 dd11cd4；`server/records/nearest.test.ts` 6 通过、`client/src/components/v6/SaidBefore.test.tsx` 3 通过 |
 | C2.4 | 关系年报 | 🟡 | `server/records/report.ts`、`client/src/pages/Report.tsx`、`client/src/pages/Analytics.tsx` | 提交 b7ef9d4、c7249e2；`server/records/report.test.ts` 7 通过、`server/routers.record-report.test.ts` 4 通过；临时库四步与升级路径通过 |
 | C2.5 | 关系心电图 | 🟡 | `server/records/timeline.ts`、`server/chat/prompt.ts`、`client/src/components/v6/TimelineChart.tsx` | 提交 b7ef9d4、c7249e2；`server/records/timeline.test.ts` 5 通过、`server/routers.turning-point.test.ts` 3 通过 |
-| C2.6 | 第一次与最后一次 | ✅ | `server/records/firsts.ts`、`client/src/components/v6/FirstsList.tsx` | 提交 b7ef9d4、c7249e2；`server/records/firsts.test.ts` 3 通过、`FirstsList.test.tsx` 2 通过 |
+| C2.6 | 第一次与最后一次 | ✅ | `server/records/firsts.ts`、`client/src/components/v6/FirstsList.tsx` | 提交 b7ef9d4、c7249e2；`server/records/firsts.test.ts` 4 通过、`FirstsList.test.tsx` 3 通过（2026-11-29 按 HEAD 订正） |
 | C2.7 | 我们的词典 | ✅ | `client/src/components/v6/OurDictionary.tsx` | 提交 c7249e2；`client/src/components/v6/OurDictionary.test.tsx` 4 通过 |
 | C2.8 | 地图与歌单 | 🟡 | `server/records/places.ts`、`server/records/songs.ts`、`client/src/components/v6/PlacesSongs.tsx` | 提交 662e4da、b7ef9d4、c7249e2；`server/records/places.test.ts` 3 通过、`songs.test.ts` 2 通过 |
 | C2.9 | TA 的说明书 | 🟡 | `server/_core/export-html.ts`、`shared/fingerprint-prose.ts` | 提交 b7ef9d4、c7249e2；`server/export-html.test.ts` 9 通过、`shared/fingerprint-prose.test.ts` 4 通过 |
 | C2.10 | 时间线阅读器 | ✅ | `client/src/pages/Records.tsx`、`server/routers-v6/record.ts`、`server/db.ts` | 提交 14ea90d、66f2d6e；`server/db-record-page.test.ts` 4 通过、`server/routers.record.test.ts` 7 通过；临时库四步与升级路径通过 |
 | C8.6 | 全文检索与语义检索 | 🟡 | `shared/search-tokens.ts`、`server/chat/embeddings.ts`、`server/db.ts` | 提交 fa12604；`shared/search-tokens.test.ts` 6 通过、`server/db-search.test.ts` 5 通过；临时库四步与升级路径通过 |
-| C8.7 | 示范检索改成查询 | 🟡 | `server/chat/exemplar-query.ts`、`server/chat/service.ts`、`server/chat/prompt.ts` | 提交 d100c62；`server/chat/exemplar-query.test.ts` 5 通过、`server/chat/service.test.ts` 84 通过 |
+| C8.7 | 示范检索改成查询 | 🟡 | `server/chat/exemplar-query.ts`、`server/chat/service.ts`、`server/chat/prompt.ts` | 提交 d100c62；`server/chat/exemplar-query.test.ts` 5 通过、`server/chat/service.test.ts` 113 通过（2026-11-29 按 HEAD 订正） |
 
 ## WP12 把话带回真人、「我」这一侧
 
@@ -315,7 +315,7 @@ WP0–WP2 全部 ✅；WP3 只剩 B1.4/B1.5 两条 🟡（动作/情绪标注的
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
-| C9.1 | 更多通道 | 🟡 | `server/channels/binding.ts`、`server/channels/telegram.ts`、`server/channels/discord.ts`、`server/channels/matrix.ts`、`server/channels/qq.ts` | 提交 73656e9、786348d、22a1578、f2b1b38、8301db7（Telegram/Discord/Matrix）；`affa2265`/`ee6ca53e`/`87d9427f`/`87f6f6f1`/`a369cabe`/`13193daa`（QQ 官方 WebSocket 长连接、凭据配置面、出站、文档、停止状态）；`server/channels/binding.test.ts` 17 通过、`qq.test.ts` 41 通过、`telegram.test.ts` 21 通过；`bb0a6108`/`6fdbde2c`（补修：四家通道 start 先同步占位再连接——同时两次启动只连一份、启动中停止不会再连；Discord 停止会关 WebSocket）；`discord.test.ts` 14、`matrix.test.ts` 14 通过，`server/channels/` 9 文件 163 通过；`48869d09`（补修：Feishu 通道同样先同步占位再连接，`feishu.test.ts` 19→21，`server/channels/` 现 165 通过）；迁移 `0084_more_channels` 与 `0087_qq_channel` 四步、44 次回滚/装回通过。**真实 QQ 账号未验，🟡 不变**；企业微信不做 |
+| C9.1 | 更多通道 | 🟡 | `server/channels/binding.ts`、`server/channels/telegram.ts`、`server/channels/discord.ts`、`server/channels/matrix.ts`、`server/channels/qq.ts` | 提交 73656e9、786348d、22a1578、f2b1b38、8301db7（Telegram/Discord/Matrix）；`affa2265`/`ee6ca53e`/`87d9427f`/`87f6f6f1`/`a369cabe`/`13193daa`（QQ 官方 WebSocket 长连接、凭据配置面、出站、文档、停止状态）；`server/channels/binding.test.ts` 15 通过（2026-11-29 按 HEAD 订正；原文 17 是笔误）、`qq.test.ts` 41 通过、`telegram.test.ts` 21 通过；`bb0a6108`/`6fdbde2c`（补修：四家通道 start 先同步占位再连接——同时两次启动只连一份、启动中停止不会再连；Discord 停止会关 WebSocket）；`discord.test.ts` 14、`matrix.test.ts` 14 通过，`server/channels/` 9 文件 163 通过；`48869d09`（补修：Feishu 通道同样先同步占位再连接，`feishu.test.ts` 19→21，`server/channels/` 现 165 通过）；迁移 `0084_more_channels` 与 `0087_qq_channel` 四步、44 次回滚/装回通过。2026-11-29 修复：独立验收发现 QQ 环境从沙箱切回正式保存不进去、设置页不显示连接错误两条中危缺陷，已修并补路由层/组件测试（`routers.channel-qq.test.ts`、`BotChannels.test.tsx`）。**真实 QQ 账号未验，🟡 不变**；企业微信不做 |
 | C9.2 | OpenAI 兼容端点 | ✅ | `server/chat/service.ts`、`server/_core/api-keys.ts`、`server/routers-v6/api-keys.ts` | 提交 c5a0d80、73b3dcd；`server/db-api-keys.test.ts` 4 通过、`server/openai-compat.test.ts` 21 通过；迁移 `0083_api_keys` 四步与升级路径通过 |
 | C9.3 | MCP 服务 | ✅ | `scripts/mcp-server.ts`、`server/db.ts` | 提交 e0644d0、8c853fa；`server/mcp/mcp.test.ts` 23 通过、`mcp.test.ts` 通过 |
 | C9.4 | 工具调用 | 🟡 | `server/llm/tools.ts`、`server/chat/persona-tools.ts`、`server/chat/checkin.ts` | 提交 2936e5a、774e50a、32ca485；`server/llm/providers/tools.test.ts` 13 通过、`server/llm/capabilities.test.ts` 5 通过 |
