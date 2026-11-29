@@ -903,6 +903,8 @@ export const zh = {
         connected: "已连接",
         configured: "已配置",
         stopped: "未连接",
+        running: "运行中",
+        reconnecting: "重新连接中",
         error: "出错",
         unconfigured: "未配置",
         scanning: "等待扫码",

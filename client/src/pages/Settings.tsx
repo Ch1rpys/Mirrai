@@ -1623,7 +1623,7 @@ export function DataManagementTab() {
 
 // ─── CHANNELS TAB ────────────────────────────────────────────────────────────
 
-const CHANNEL_STATUS_LABELS: Record<string, "settings.channels.status.connected" | "settings.channels.status.configured" | "settings.channels.status.stopped" | "settings.channels.status.unconfigured" | "settings.channels.status.error" | "settings.channels.status.scanning" | "settings.channels.status.scaned" | "settings.channels.status.needVerifycode"> = {
+const CHANNEL_STATUS_LABELS: Record<string, "settings.channels.status.connected" | "settings.channels.status.configured" | "settings.channels.status.stopped" | "settings.channels.status.unconfigured" | "settings.channels.status.error" | "settings.channels.status.scanning" | "settings.channels.status.scaned" | "settings.channels.status.needVerifycode" | "settings.channels.status.running" | "settings.channels.status.reconnecting"> = {
   connected: "settings.channels.status.connected",
   logged_in: "settings.channels.status.connected",
   configured: "settings.channels.status.configured",
@@ -1633,6 +1633,8 @@ const CHANNEL_STATUS_LABELS: Record<string, "settings.channels.status.connected"
   scanning: "settings.channels.status.scanning",
   scaned: "settings.channels.status.scaned",
   need_verifycode: "settings.channels.status.needVerifycode",
+  running: "settings.channels.status.running",
+  reconnecting: "settings.channels.status.reconnecting",
 };
 
 function ChannelStatusChip({ connected, status }: { connected: boolean; status: string }) {

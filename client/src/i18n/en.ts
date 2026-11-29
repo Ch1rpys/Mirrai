@@ -902,6 +902,8 @@ export const en = {
         connected: "Connected",
         configured: "Configured",
         stopped: "Not connected",
+        running: "Running",
+        reconnecting: "Reconnecting",
         error: "Error",
         unconfigured: "Not configured",
         scanning: "Waiting for the scan",

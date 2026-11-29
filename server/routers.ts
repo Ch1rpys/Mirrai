@@ -4487,7 +4487,21 @@ export const appRouter = router({
               appId: input.credentials.appId,
               appSecret: input.credentials.appSecret,
               token: input.credentials.token,
-              environment: input.credentials.environment === "sandbox" ? "sandbox" : undefined,
+              /**
+               * Both documented values are passed through.
+               *
+               * Mapping anything that was not "sandbox" to `undefined`
+               * made the merge drop the field, so a user who had saved
+               * "sandbox" could never switch back to "production": the
+               * stored value stayed "sandbox" while the form said
+               * "production". A missing field still means "keep the
+               * stored value", which is what the partial update wants.
+               */
+              environment:
+                input.credentials.environment === "sandbox"
+                || input.credentials.environment === "production"
+                  ? input.credentials.environment
+                  : undefined,
               intents: input.credentials.intents
                 ? Number(input.credentials.intents)
                 : undefined,

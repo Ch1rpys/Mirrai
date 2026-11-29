@@ -307,6 +307,22 @@ function QQChannelCard() {
         <span className="text-xs text-muted-foreground whitespace-nowrap">{statusLabel}</span>
       </div>
 
+      {/**
+        * The server keeps the last connection failure on the channel row
+        * (a refused AppID / AppSecret, a gateway close code). The card
+        * used to declare that field and never render it, while the docs
+        * asked the reader to check "the error shown on the settings
+        * page" — so the failure was invisible. Show it as its own line.
+        */}
+      {detail?.error ? (
+        <p
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive leading-relaxed"
+          data-testid="qq-connection-error"
+        >
+          {detail.error}
+        </p>
+      ) : null}
+
       <div className="space-y-2.5">
         <label className="flex flex-wrap items-center gap-2 text-sm">
           <span className="min-w-[9rem]">{t("channelsBot.qqAppIdLabel")}</span>

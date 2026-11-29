@@ -1008,6 +1008,8 @@ export const zhHant = {
         "connected": "已連接",
         "configured": "已配置",
         "stopped": "未連接",
+        "running": "執行中",
+        "reconnecting": "重新連線中",
         "error": "出錯",
         "unconfigured": "未配置",
         "scanning": "等待掃碼",

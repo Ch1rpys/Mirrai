@@ -319,3 +319,36 @@ describe("the bot channels on the settings page (C9.1)", () => {
     expect(within(card).getByTestId("bind-code-qq").textContent).toContain("!bind 654321");
   });
 });
+
+describe("the QQ connection error (C9.1)", () => {
+  beforeEach(() => {
+    state.qqDetail = {
+      configured: false,
+      environment: "production",
+      intents: 33554432,
+      commandPrefix: "/",
+      bindCode: "123456",
+    };
+  });
+
+  it("shows the error the server kept on the channel row", () => {
+    state.qqDetail = {
+      configured: true,
+      environment: "production",
+      intents: 33554432,
+      commandPrefix: "/",
+      error: "QQ refused the AppID/AppSecret: invalid appid or secret",
+    };
+    render(<BotChannels />);
+    const card = cardFor("QQ");
+    expect(within(card).getByTestId("qq-connection-error").textContent).toContain(
+      "invalid appid or secret",
+    );
+  });
+
+  it("shows no error line when the channel has none", () => {
+    render(<BotChannels />);
+    const card = cardFor("QQ");
+    expect(within(card).queryByTestId("qq-connection-error")).toBeNull();
+  });
+});
