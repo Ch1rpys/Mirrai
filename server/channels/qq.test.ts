@@ -1030,6 +1030,32 @@ describe("the adapter", () => {
     expect(stateStatus).toBe("stopped");
   });
 
+  it("stops the running connection when the credentials are cleared", async () => {
+    await qqAdapter.setCredentials(1, { appId: "102000000", appSecret: "secret" });
+    const { fetchImpl } = fakeFetch();
+    const webSockets: FakeSocket[] = [];
+    class FakeWebSocket extends FakeSocket {
+      constructor(url: string) {
+        super(url);
+        webSockets.push(this);
+      }
+    }
+    vi.stubGlobal("fetch", fetchImpl);
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+
+    await qqAdapter.start(1, "zh");
+    await until(() => webSockets.length === 1, "the adapter socket");
+    const socket = webSockets[0]!;
+    socket.receive(hello());
+    socket.receive(dispatch("READY", { session_id: "session-1" }, 1));
+    await until(() => stateStatus === "connected", "the connected state");
+
+    await qqAdapter.clearCredentials(1);
+    await until(() => socket.closed !== null, "the closed socket");
+    expect(stateStatus).toBe("unconfigured");
+    expect(credentialsEnc).toBeNull();
+  });
+
   it("restores only a channel that was running", async () => {
     await qqAdapter.setCredentials(1, { appId: "102000000", appSecret: "secret" });
     getChannelState.mockImplementation(async () => ({
