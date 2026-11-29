@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import "leaflet/dist/leaflet.css";
+import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
+import markerIcon from "leaflet/dist/images/marker-icon.png";
+import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import { trpc } from "@/lib/trpc";
 import { useLocale } from "@/contexts/LocaleContext";
 import { useDayKey } from "@/lib/day";
@@ -40,6 +44,16 @@ export function PlacesPanel({ personaId }: { personaId: number }) {
       try {
         const leaflet = (await import("leaflet")).default;
         if (cancelled || !container.current) return;
+        /**
+         * The bundler hashes Leaflet's default marker images instead of
+         * copying them next to the library, so the pins rendered as
+         * broken images. Hand Leaflet the URLs the build produced.
+         */
+        leaflet.Icon.Default.mergeOptions({
+          iconRetinaUrl: markerIcon2x,
+          iconUrl: markerIcon,
+          shadowUrl: markerShadow,
+        });
         const map = leaflet.map(container.current).setView(
           [withCoords[0].lat!, withCoords[0].lng!],
           11,

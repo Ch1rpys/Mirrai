@@ -8,6 +8,7 @@ const placesState: { value: any } = { value: undefined };
 const songsState: { value: any } = { value: undefined };
 const tileLayer = vi.fn(() => ({ addTo: vi.fn() }));
 const map = vi.fn(() => ({ setView: () => ({}) }));
+const mergeOptions = vi.fn();
 
 vi.mock("leaflet", () => ({
   default: {
@@ -21,6 +22,7 @@ vi.mock("leaflet", () => ({
       return { addTo: vi.fn() };
     },
     marker: () => ({ addTo: () => ({ bindPopup: () => ({}) }) }),
+    Icon: { Default: { mergeOptions } },
   },
 }));
 
@@ -86,6 +88,15 @@ describe("the places panel", () => {
     );
     expect(screen.queryByLabelText(translate("zh", "report.places.mapToggle"))).not.toBeInTheDocument();
     await waitFor(() => expect(map).toHaveBeenCalled());
+    // Leaflet's default marker images are hashed by the bundler; without
+    // them the pins render as broken images on a real page.
+    expect(mergeOptions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        iconUrl: expect.any(String),
+        iconRetinaUrl: expect.any(String),
+        shadowUrl: expect.any(String),
+      }),
+    );
     expect(tileLayer).not.toHaveBeenCalled();
   });
 
