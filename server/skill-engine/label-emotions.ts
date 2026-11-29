@@ -18,6 +18,7 @@ import type { LLMMessage } from "../llm/types";
 import { asMaterial } from "./material";
 import { sampleByMonth } from "./label-acts";
 import * as db from "../db";
+import { contentLocale } from "@shared/locale";
 
 export const EMOTION_LABEL_BATCH = 25;
 const SCENE_TA_LINES = 12;
@@ -68,7 +69,7 @@ function decideByRule(scene: EmotionLabelRecord[], locale: Locale): EmotionalSta
   let n = 0;
   for (const row of scene) {
     if (row.role !== "assistant" || !isTextRecord(row)) continue;
-    const state = matchEmotionTrigger(row.content, locale === "en" ? "en" : "zh");
+    const state = matchEmotionTrigger(row.content, contentLocale(locale));
     if (!state) continue;
     hits.set(state, (hits.get(state) ?? 0) + 1);
     n += 1;

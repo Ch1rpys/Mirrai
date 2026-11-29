@@ -17,6 +17,7 @@ import { pushToUser } from "../_core/push";
 import { withoutEncryptionLocked } from "../encryption/lock";
 import { composeCheckInMessage } from "../chat/checkin";
 import { isQuietHour } from "./reminders";
+import { interfaceLocale } from "@shared/locale";
 
 /** Why an item was called off, in the words the interface uses. */
 export type CancelReason = "asleep" | "sealed" | "closed" | "deleted";
@@ -207,7 +208,7 @@ export async function sweepScheduledItems(
       continue;
     }
 
-    const locale = user?.locale === "en" ? "en" : "zh";
+    const locale = interfaceLocale(user?.locale);
 
     if (item.kind === "letter") {
       await recordDeliveryCrisis(item, persona.id);

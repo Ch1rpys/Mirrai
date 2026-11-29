@@ -41,12 +41,18 @@ vi.mock("../db", async (importOriginal) => ({
   MAX_RECORDS_PER_PERSONA: 1_000_000,
 }));
 
+import { Converter } from "opencc-js/cn2t";
+import { copy, registerTraditionalConverter } from "@shared/copy";
 import { appRouter } from "../routers";
 import * as importers from "../importers";
 import { startImport } from "../importers";
 import { importUnpackRelKey } from "../importers/archive";
 
-function ctxFor(userId: number): TrpcContext {
+// The server registers this at startup; the route test needs the same
+// converter to see what a traditional-Chinese reader is sent.
+registerTraditionalConverter(Converter({ from: "cn", to: "tw" }));
+
+function ctxFor(userId: number, locale: "zh" | "en" | "zh-Hant" = "zh"): TrpcContext {
   return {
     user: {
       id: userId,
@@ -62,9 +68,9 @@ function ctxFor(userId: number): TrpcContext {
       lastSignedIn: new Date(),
       name: "阿树",
       timezone: "Asia/Shanghai",
-      locale: "zh",
+      locale,
     },
-    locale: "zh",
+    locale,
     req: { headers: {}, socket: { remoteAddress: "127.0.0.1" } } as TrpcContext["req"],
     res: { cookie: () => {}, clearCookie: () => {} } as unknown as TrpcContext["res"],
   } as unknown as TrpcContext;
@@ -765,6 +771,17 @@ describe("import.status / preview / confirm / cancel", () => {
       1,
       expect.objectContaining({ parseStatus: "failed" }),
     );
+  });
+
+  it("writes a failed-import reason in the reader's traditional Chinese", async () => {
+    updatePersonaFile.mockClear();
+    await appRouter.createCaller(ctxFor(1, "zh-Hant")).import.cancel({ fileId: 11 });
+    const report = updatePersonaFile.mock.calls.at(-1)![2].parseReport as {
+      failedReason?: string;
+    };
+    expect(report.failedReason).toBe(copy("zh-Hant", "errors.importCancelled"));
+    // The converter really ran: the two sentences are not the same.
+    expect(report.failedReason).not.toBe(copy("zh", "errors.importCancelled"));
   });
 
   it("lists registered formats for the wizard", async () => {

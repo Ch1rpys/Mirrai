@@ -29,6 +29,7 @@ import { runConversation, PersonaAsleepError, ChatClosedError } from "./service"
 import { QuotedRecordsError } from "./quoted-records";
 import { copy } from "@shared/copy";
 import { normalizePersonaSettings } from "@shared/persona-settings";
+import { interfaceLocale } from "@shared/locale";
 
 const inputSchema = z.object({
   personaId: z.number(),
@@ -80,7 +81,7 @@ export function registerChatStreamRoute(app: Express): void {
         if (!res.writableEnded) res.end();
         return;
       }
-      const locale = (req.body as { locale?: unknown } | undefined)?.locale === "en" ? "en" : "zh";
+      const locale = interfaceLocale((req.body as { locale?: unknown } | undefined)?.locale as string | undefined);
       res.status(500).json({ error: copy(locale, "errors.streamServerError") });
     });
   });
@@ -104,7 +105,7 @@ async function handleChatStream(req: Request, res: Response): Promise<void> {
      */
     const askedLocale = (() => {
       const body = (req.body ?? {}) as { locale?: unknown };
-      return body.locale === "en" ? "en" : "zh";
+      return interfaceLocale(body.locale as string | undefined);
     })();
 
     let user;

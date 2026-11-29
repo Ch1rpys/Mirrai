@@ -24,6 +24,7 @@ import {
   markScheduledOpened,
 } from "../db";
 import { buildCrisisResponse, detectCrisis } from "../safety/crisis";
+import { interfaceLocale } from "@shared/locale";
 
 export const SCHEDULED_KINDS = ["capsule", "message", "letter"] as const;
 
@@ -118,7 +119,7 @@ export const scheduledRouter = router({
         return {
           created: false as const,
           crisis: true as const,
-          help: buildCrisisResponse(persona.name, ctx.locale === "en" ? "en" : "zh", {
+          help: buildCrisisResponse(persona.name, interfaceLocale(ctx.locale), {
             memorial: isMemorial(persona),
           }),
         };

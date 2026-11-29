@@ -22,3 +22,20 @@ export type ContentLocale = "zh" | "en";
 export function contentLocale(locale: Locale | string | undefined): ContentLocale {
   return locale === "en" ? "en" : "zh";
 }
+
+/**
+ * The *interface* locale from a stored or untrusted value.
+ *
+ * `contentLocale` deliberately collapses to the mainland Chinese half,
+ * because the words the app matches are only written in simplified
+ * Chinese and English. The words the app *shows*, however, are converted
+ * to traditional Chinese on the server when the reader's locale is
+ * `zh-Hant` — and that only happens if the locale reaches `copy()` as
+ * `zh-Hant` instead of having been collapsed to `zh` first. This helper
+ * keeps it, and anything it does not recognise reads as simplified.
+ */
+export function interfaceLocale(locale: Locale | string | undefined | null): Locale {
+  if (locale === "en") return "en";
+  if (locale === "zh-Hant") return "zh-Hant";
+  return "zh";
+}

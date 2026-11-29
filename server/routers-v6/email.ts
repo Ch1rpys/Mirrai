@@ -15,6 +15,7 @@ import {
   saveEmailConfig,
   sendTestEmail,
 } from "../_core/mail";
+import { interfaceLocale } from "@shared/locale";
 
 export const emailRouter = router({
   getConfig: protectedProcedure.query(async ({ ctx }) => {
@@ -57,7 +58,7 @@ export const emailRouter = router({
     }),
 
   test: protectedProcedure.mutation(async ({ ctx }) => {
-    const sent = await sendTestEmail(ctx.user.id, ctx.locale === "en" ? "en" : "zh");
+    const sent = await sendTestEmail(ctx.user.id, interfaceLocale(ctx.locale));
     return { sent };
   }),
 

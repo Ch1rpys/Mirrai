@@ -9,7 +9,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { copy, type Locale } from "@shared/copy";
+import { copy, contentLocale, type Locale } from "@shared/copy";
 import {
   CHAT_IMPORT_FILE_TYPES,
   isChatImportFileType,
@@ -61,6 +61,7 @@ import type {
   ParseWarning,
   ParsedRecord,
 } from "./types";
+import { interfaceLocale } from "@shared/locale";
 
 export { parseGenericLine } from "./formats/generic-line";
 export { detectFormat, pickDetectedFormat } from "./detect";
@@ -254,10 +255,10 @@ async function sourceFromArchive(
 > {
   const zipSource = await loadSource(file, input);
   if (!zipSource) {
-    return { status: "failed", report: {}, reason: copy(input.locale === "en" ? "en" : "zh", "errors.importFailed") };
+    return { status: "failed", report: {}, reason: copy(interfaceLocale(input.locale), "errors.importFailed") };
   }
 
-  const locale: Locale = input.locale === "en" ? "en" : "zh";
+  const locale: Locale = interfaceLocale(input.locale);
   let destDir: string;
   try {
     destDir = resolveUploadPath(
@@ -390,7 +391,7 @@ async function sourceFromArchive(
  * be named.
  */
 export async function startImport(input: StartImportInput): Promise<StartImportResult> {
-  const locale: Locale = input.locale === "en" ? "en" : "zh";
+  const locale: Locale = interfaceLocale(input.locale);
   const file = await getPersonaFileById(input.fileId, input.userId);
   if (!file) {
     return { status: "failed", written: 0 };
@@ -654,7 +655,9 @@ export async function startImport(input: StartImportInput): Promise<StartImportR
         personaId: file.personaId,
         userId: input.userId,
         added: written,
-        locale,
+        // The tone summary is written by a model that only takes the two
+        // content languages; interface words elsewhere keep zh-Hant.
+        locale: contentLocale(locale),
       });
     } catch (error) {
       console.warn("[Import] The style profile could not be updated:", error);
@@ -744,7 +747,7 @@ export async function cancelImport(
 ): Promise<{ status: string } | null> {
   const file = await getPersonaFileById(fileId, userId);
   if (!file) return null;
-  const lang: Locale = locale === "en" ? "en" : "zh";
+  const lang: Locale = interfaceLocale(locale);
   const reason = copy(lang, "errors.importCancelled");
   await updatePersonaFile(file.id, userId, {
     parseStatus: "failed",
@@ -791,7 +794,7 @@ function previewRowsOf(records: Array<{ timestamp: Date | null; speaker: string;
  * text, not the register they will be stored under (C9.8).
  */
 export async function previewImport(input: StartImportInput): Promise<PreviewResult | null> {
-  const locale: Locale = input.locale === "en" ? "en" : "zh";
+  const locale: Locale = interfaceLocale(input.locale);
   const file = await getPersonaFileById(input.fileId, input.userId);
   if (!file) return null;
 

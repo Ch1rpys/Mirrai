@@ -31,6 +31,7 @@ import type { LLMProvider } from "../llm/types";
 import { resolveStoredPath } from "../storage";
 import { runConversation } from "./service";
 import type { Locale } from "@shared/copy";
+import { interfaceLocale } from "@shared/locale";
 
 /** A call is cut off after an hour. */
 export const CALL_MAX_MS = 60 * 60_000;
@@ -367,7 +368,7 @@ export function attachCallServer(server: Server, overrides: Partial<CallDeps> = 
      */
     let turnRunning = false;
     const pendingAudio: Buffer[] = [];
-    const locale = user.locale === "en" ? "en" : "zh";
+    const locale = interfaceLocale(user.locale);
     const maxTimer = setTimeout(() => {
       send(ws, { type: "error", message: copy(locale, "call.tooLong") });
       close();

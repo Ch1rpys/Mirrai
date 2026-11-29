@@ -46,6 +46,7 @@ import {
   leave,
   waitAbortable,
 } from "./inbox";
+import { interfaceLocale } from "@shared/locale";
 
 export const IN_CONNECTION_DELAY_MS = 90_000;
 export const REPLY_JOB_MAX_ATTEMPTS = 3;
@@ -314,7 +315,7 @@ async function deliverReply(
   const channel = channelOfJob(job);
   const adapter = channel === "web" ? undefined : getChannelAdapter(channel);
   if (adapter && job.targetId) {
-    const locale = job.locale === "en" ? "en" : "zh";
+    const locale = interfaceLocale(job.locale);
     for (let i = 0; i < bubbles.length; i++) {
       if (i > 0) {
         const gap = gapsMs[i - 1] ?? fallbackChannelGapMs(bubbles[i]!);
@@ -348,7 +349,7 @@ async function deliverReply(
 }
 
 async function failDelivery(job: ReplyJob): Promise<void> {
-  const locale: Locale = job.locale === "en" ? "en" : "zh";
+  const locale: Locale = interfaceLocale(job.locale);
   await db.createMessage({
     personaId: job.personaId,
     userId: job.userId,
@@ -536,7 +537,7 @@ async function runFollowUpJob(job: ReplyJob, userId: number): Promise<boolean> {
 }
 
 async function failWithNotice(job: ReplyJob): Promise<void> {
-  const locale: Locale = job.locale === "en" ? "en" : "zh";
+  const locale: Locale = interfaceLocale(job.locale);
   await db.createMessage({
     personaId: job.personaId,
     userId: job.userId,
@@ -601,7 +602,7 @@ export async function runReplyJob(jobId: number, userId: number): Promise<boolea
       storedUserMessageId: lastUser.id,
       mode: "once",
       now: new Date(),
-      locale: job.locale === "en" ? "en" : "zh",
+      locale: interfaceLocale(job.locale),
       channel: channelOfJob(job),
       periodId: job.periodId,
       conversationKey: job.targetId ?? undefined,

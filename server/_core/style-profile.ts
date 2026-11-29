@@ -63,6 +63,7 @@ import { measureGroup } from "@shared/group-stats";
 import { toTurns } from "@shared/scenes";
 import { splitScenes } from "@shared/scenes";
 import { schedulePersonaEmbeddings } from "../chat/embeddings";
+import { interfaceLocale } from "@shared/locale";
 
 export async function measureStyleProfile(params: {
   personaId: number;
@@ -244,7 +245,7 @@ export async function measureStyleProfile(params: {
     const userFingerprint = measureFingerprint(rows, { role: "user", addressForms });
     if (userFingerprint) userSide.fingerprint = userFingerprint;
   }
-  const locale = user?.locale === "en" ? "en" : "zh";
+  const locale = interfaceLocale(user?.locale);
   /**
    * The freshly measured stickers and delay, before the draft rules (B3.6).
    *

@@ -21,6 +21,7 @@ import { normalizePersonaSettings } from "@shared/persona-settings";
 import { protectedProcedure, router } from "../_core/trpc";
 import { getPersonaById, getPersonaSettings } from "../db";
 import type { Locale } from "@shared/copy";
+import { contentLocale } from "@shared/locale";
 
 const GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
@@ -58,7 +59,7 @@ async function searchOpenMeteo(name: string, locale: Locale) {
   const url = new URL(GEOCODING_URL);
   url.searchParams.set("name", name);
   url.searchParams.set("count", "8");
-  url.searchParams.set("language", locale === "en" ? "en" : "zh");
+  url.searchParams.set("language", contentLocale(locale));
   url.searchParams.set("format", "json");
   const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!response.ok) return [];
@@ -158,7 +159,7 @@ export const ldrRouter = router({
           message: copy(ctx.locale, "errors.weatherDisabled"),
         });
       }
-      const results = await searchOpenMeteo(input.name, ctx.locale === "en" ? "en" : "zh");
+      const results = await searchOpenMeteo(input.name, contentLocale(ctx.locale));
       return { results };
     }),
 

@@ -17,6 +17,7 @@ import { randomUUID } from "crypto";
 import * as db from "../db";
 import { COLLECTOR_SOURCES } from "./types";
 import type { CollectInput, CollectResult, CollectorSourceId, SourceConnector } from "./types";
+import { contentLocale } from "@shared/locale";
 
 export type CollectorJobStatus = "queued" | "running" | "completed" | "failed" | "interrupted";
 
@@ -416,7 +417,7 @@ async function runJob(job: CollectorJob): Promise<void> {
           await refreshAdapterVoiceProfile({
             personaId,
             userId,
-            locale: input.locale === "en" ? "en" : "zh",
+            locale: contentLocale(input.locale),
           });
         } catch (error) {
           console.warn("[Collectors] The adapter voice profile could not be refreshed:", error);

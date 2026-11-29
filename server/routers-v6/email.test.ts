@@ -15,7 +15,7 @@ vi.mock("../_core/mail", () => ({
 
 import { appRouter } from "../routers";
 
-function ctxFor(userId: number): TrpcContext {
+function ctxFor(userId: number, locale: "zh" | "en" | "zh-Hant" = "zh"): TrpcContext {
   return {
     user: {
       id: userId,
@@ -31,11 +31,11 @@ function ctxFor(userId: number): TrpcContext {
       lastSignedIn: new Date(),
       name: `User ${userId}`,
       timezone: "Asia/Shanghai",
-      locale: "zh",
+      locale,
     },
     req: { ip: "127.0.0.1", socket: { remoteAddress: "127.0.0.1" }, headers: { "user-agent": "TestBrowser" } } as any,
     res: {} as any,
-    locale: "zh",
+    locale,
   } as unknown as TrpcContext;
 }
 
@@ -62,6 +62,12 @@ describe("the user's mail server (C5.5)", () => {
     expect(config).toMatchObject({ configured: true, host: CONFIG.host, port: 587 });
     expect(JSON.stringify(config)).not.toContain("the-password");
     expect((config as any).pass).toBeUndefined();
+  });
+
+  it("uses the reader's traditional Chinese for the test message", async () => {
+    sendTestEmail.mockResolvedValue(true);
+    await appRouter.createCaller(ctxFor(1, "zh-Hant")).email.test();
+    expect(sendTestEmail).toHaveBeenCalledWith(1, "zh-Hant");
   });
 
   it("says when nothing is configured", async () => {
