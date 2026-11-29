@@ -116,3 +116,19 @@
 - 本次能做：注册表/下载器/进度/UI 的单测与 fixture；`hf-mirror` 与 `huggingface.co` 的 URL 可达性手工探测（2026-11-29 实测 hf-mirror API 返回同 revision 的 8.06 GB 文件列表，resolve 会 308 到官方）；progress/ETA 计算测试。
 - 不能做（记未验证）：真实下载 8 GB、大陆网络实际速度、断网/限速下的重试、真实浏览器进度条观感、Windows 实机。
 - 模型效果（训练后是否更像 TA）仍然要真实训练和真人盲测，不在本设计内。
+
+## 9. 本机端到端实测（2026-11-29，macOS Apple Silicon）
+
+用户要求「在本机上用 1.7B 小模型完整走一遍」。这台机器：Apple Silicon（M5 Max / 128 GB 统一内存），MLX 路线，1.7B 档；下载、4-bit 转换、QLoRA 训练、本地服务与一次推理都实际跑了，产物留在 `~/mirrai-adapter-e2e/`（约 5 GB）。
+
+| 步骤 | 实测 |
+|---|---|
+| 下载 | 用应用自带的 Node 下载器从 `huggingface.co` 拉固定 revision 的 1.7B：**4.08 GB / 9 个文件 / 217.3 s（约 19 MB/s）**，`model.json` 校验通过 |
+| 转 4-bit MLX | `mlx_lm convert -q --q-bits 4`：**1.3 s**，输出 **0.98 GB（4.501 bits/weight）**，峰值 RSS **3.18 GB**；再次运行命中缓存（0 s） |
+| QLoRA 训练 | 64 条**合成**对话、8 步、8 层 LoRA、batch 1、seq 256：**8.4 s（第二次热缓存 1.5 s）**，峰值 RSS **1.37 GB**，可训练参数 **2.490M / 1720.575M（0.145%）**，train loss 7.984、val loss 11.308→6.550，产出适配器 **19.9 MB** |
+| 本地服务 | `mlx_lm.server` 启动（含 4-bit 模型 + 适配器）：Python 进程 RSS **约 1.28–1.31 GB**；请求 30–60 token 用时 **0.17–0.33 s** |
+| 应用链路 | `mlx_lm.server` 上：`LocalAdapterProvider.invoke()` 返回「我在呢，有什么可以帮你的吗？」；`adapterVoiceSectionForTurn()` 生成带 material 围栏的语气示例（如「在。」） |
+
+**这次实测发现并修掉的问题**：Qwen3 的 chat template 默认开启 thinking；用几十个 token 的预算请求时，服务器把 reasoning 放进 `reasoning` 字段、`content` 为 null，应用的 OpenAI 解析拿到空回复。修法：4-bit MLX 转换后把 `chat_template.jinja`（或旧格式 `tokenizer_config.json`）的模板固定 `enable_thinking = false`；PEFT 训练/推理脚本也显式传 `enable_thinking=False`。修后同一请求返回正常 content。另外 `server-manager` 的健康检查原先打 `/v1/health`（PEFT 是根 `/health`，MLX 没有 `/health`），已改成先试根 `/health`、再试 `/v1/models`。
+
+**边界**：这是 1.7B + MLX + 合成数据的冒烟，不是真实记录、不是质量评估；没有跑 4B、CPU、CUDA、ROCm 的 4-bit 训练/推理；没有走设置页/数据库的完整 UI 链路。真实显存（GPU）与量化质量损失仍需在对应硬件上测。

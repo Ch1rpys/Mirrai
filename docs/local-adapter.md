@@ -205,7 +205,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 
 ## 五、测试与机器验收
 
-### 5.1 单元/结构测试（HEAD 实测 **257 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
+### 5.1 单元/结构测试（HEAD 实测 **262 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
 
 | 文件 | 通过数 | 覆盖 |
 |---|---|---|
@@ -228,8 +228,8 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 | `server/adapter/acceleration.test.ts` | 8 | CUDA/AMD 计划、无 runtime/无 uv/无 GPU 的拒绝、临时层验证后提升、验证失败回退、卸载 |
 | `server/adapter/jobs.test.ts` | 5 | 进度/日志/成功/失败/取消、重启后 running 快照变 failed、列表顺序 |
 | `server/adapter/training-service.test.ts` | 4 | 未下载模型、未批准、未知模型、已移除 llama.cpp 路线的拒绝 |
-| `server/adapter/quantize.test.ts` | 8 | MLX `mlx_lm convert -q --q-bits 4` 命令、缓存命中、转换成功校验、失败清理、无 config 拒绝、4-bit 配置同时出现在训练与推理脚本、bitsandbytes 只进 Windows/Linux 运行时 |
-| `server/adapter/server-manager.test.ts` | 5 | 后台启动/健康检查后 running、同一分身不重复启动、换分身停旧服务、没有适配器/子进程早退的失败、停止 |
+| `server/adapter/quantize.test.ts` | 10 | MLX `mlx_lm convert -q --q-bits 4` 命令、缓存命中、转换成功校验、失败清理、无 config 拒绝、4-bit 配置同时出现在训练与推理脚本、bitsandbytes 只进 Windows/Linux 运行时、thinking 模板固定 |
+| `server/adapter/server-manager.test.ts` | 8 | 后台启动/健康检查后 running、同一分身不重复启动、换分身停旧服务、没有适配器/子进程早退的失败、停止 |
 | `client/src/components/v6/AdapterSettings.test.tsx` | 3 | 三步说明与机器摘要、下载线路切换、GPU 安装确认 |
 | `server/llm/fallback-provider.test.ts` | 11 | 主用成功/失败/双失败、流式「发出前才回退」、用量归属、转录、`skipPrimary`（带图请求直接走原模型，不算失败） |
 | `server/adapter/training-config.test.ts` | 10 | 配置键、步数上限、无记录原文、YAML 引号、命令生成、llama.cpp 路线 |
@@ -270,7 +270,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 - **Windows 一键包与运行时没有实机验过**：Windows 构建脚本、PowerShell 语法、smoke test、ZIP64/安装包体积、真实 `adapter-runtime` 内容、Windows 上的 Python/torch 导入都只在本机做了 dry-run/桩验证；没有 Windows 机器，也没有在 macOS 上跑完整 dmg 构建与嵌套二进制签名/公证。
 - **模型下载与 GPU 安装没有真实网络验证**：下载器只用本地 HTTP fixture 验了协议行为；没有从 hf-mirror/Hugging Face 真下过 3–15 GB 模型，也没有在真实 NVIDIA/AMD 机器上装过 CUDA/ROCm 轮子、验证驱动匹配。中国大陆镜像的实际速度与可用性同样没有量。
 - **真实训练仍然没有做**：没有下载模型、没有权重、没有训练耗时/内存/损失；设置页的训练链路只到「拒绝条件 + 配置生成 + 桩 runner」，真实跑一次 PEFT 训练与真实效果都还没有。
-- **4-bit QLoRA 没有真跑**：`train_peft.py` / `serve_peft.py` 的 bitsandbytes 4-bit 路径只过了 `py_compile` 与结构测试；没有在 Windows CPU/CUDA、AMD ROCm 或 Apple MLX 上执行过真实模型，显存/速度/量化质量损失都没有实测；MLX 的 `mlx_lm convert -q` 转换也没有对真实模型跑过。
+- **4-bit QLoRA 的覆盖不完整**：2026-11-29 已在**本机 Apple Silicon（M5 Max）用 1.7B + MLX** 实际跑通下载、4-bit 转换、QLoRA 训练（64 条合成数据、8 步）、本地服务与一次推理（见 [模型设计 §9](local-adapter-model.md)）；但 **Windows CPU/CUDA、AMD ROCm、4B 档**的 4-bit 训练/推理仍没有真跑，PEFT 脚本只过了 `py_compile`，显存/速度/量化质量损失没有系统实测。
 - **本地推理没有对着真模型跑过**：本机没有 mlx 模型，`mlx_lm.server` + 真实适配器的一次真实生成没有发生；桩验收只证明请求形状与回退。
 - **浅融合的真实效果没量**：重排版本比逐 token 版本多花 2 次本地采样；它把回复往 TA 的用字上拉多少，要真实模型 + 真实基线对比才量得出。逐 token 版本要等能导出 logits 的后端。
 - **没有界面**：没有训练按钮、适配器状态页或删除入口；`adapters/<personaId>/` 目前请自己删除。
