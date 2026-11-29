@@ -17,6 +17,16 @@ NODE_VERSION="24.22.1"
 log() { echo "==> $*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+# The local adapter runtime (B9.1): a standalone Python plus the MLX packages
+# inside Resources. Set SKIP_ADAPTER_RUNTIME=1 to build the app without it;
+# ADAPTER_RUNTIME_MIRROR=cn installs the packages from the aliyun mirror.
+SKIP_ADAPTER_RUNTIME="${SKIP_ADAPTER_RUNTIME:-0}"
+ADAPTER_RUNTIME_MIRROR="${ADAPTER_RUNTIME_MIRROR:-global}"
+case "$ADAPTER_RUNTIME_MIRROR" in
+  global|cn) ;;
+  *) die "Unknown ADAPTER_RUNTIME_MIRROR: $ADAPTER_RUNTIME_MIRROR (use global or cn)." ;;
+esac
+
 # ─── The architecture of this machine ─────────────────────────────────────────
 #
 # It was written down — arm64 — so building on an Intel Mac produced an
@@ -399,7 +409,34 @@ command -v swiftc >/dev/null 2>&1 || die "swiftc is required for the menu bar la
 swiftc -parse-as-library "$SCRIPT_DIR/macos/MirraiMenu.swift" -o "$CONTENTS/MacOS/Mirrai" || die "The menu bar launcher failed to compile."
 chmod +x "$CONTENTS/MacOS/Mirrai"
 
-# ─── Step 6b: sign the bundle ───────────────────────────────────────────────
+# ─── Step 6b: Local adapter runtime (B9.1) ──────────────────────────────────
+# The adapter's CPU training and local serving need a Python with MLX (the
+# Apple Silicon route), and a fresh Mac has neither. The release carries its
+# own inside Resources: a standalone Python, the pinned packages and the
+# training/serving scripts. The start script reads runtime.json and points
+# the app at them; nothing is added to PATH.
+#
+# Resources is also the right side of the bundle for signing: the step below
+# signs the bundle as a whole with --deep, so the nested Python is covered.
+if [ "$SKIP_ADAPTER_RUNTIME" = "1" ]; then
+  log "Skipping the local adapter runtime (SKIP_ADAPTER_RUNTIME=1)."
+elif [ "$NODE_ARCH" != "arm64" ]; then
+  # MLX and the runtime's uv/Python are Apple Silicon binaries. An Intel build
+  # cannot run them, so it is shipped without the runtime (the app falls back
+  # to a system Python, as it did before the runtime existed).
+  log "NOTE: the bundled adapter runtime is built for Apple Silicon (MLX); this is an ${NODE_ARCH} build, so it is skipped."
+else
+  log "Preparing the local adapter runtime (MLX; Python and packages are downloaded now)..."
+  command -v node >/dev/null 2>&1 || die "node is required to prepare the adapter runtime but was not found on PATH."
+  node "$PROJECT_DIR/scripts/adapter/prepare-runtime.mjs" \
+    --platform darwin-arm64 \
+    --out "$RESOURCES/adapter-runtime" \
+    --mirror "$ADAPTER_RUNTIME_MIRROR"
+  [ -f "$RESOURCES/adapter-runtime/runtime.json" ] || die "The adapter runtime manifest is missing after preparation."
+  log "Adapter runtime ready: $(du -sh "$RESOURCES/adapter-runtime" | awk '{print $1}') (signed with the bundle below)."
+fi
+
+# ─── Step 6c: sign the bundle ───────────────────────────────────────────────
 #
 # The bundle itself was not signed — only the binaries inside it were.
 #

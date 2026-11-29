@@ -72,6 +72,35 @@ if (-not (Test-Path (Join-Path $DistDir "redis\redis-cli.exe"))) {
     Die "redis-cli.exe is missing from the bundle."
 }
 
+# ─── 2b. The local adapter runtime (B9.1) ────────────────────────────────────
+# The build puts a standalone Python and the adapter's CPU packages into
+# adapter-runtime\. -SkipAdapterRuntime is a deliberate build-without-it
+# choice, so a missing directory is only mentioned; a directory that is
+# present but broken is a failure.
+$AdapterRuntime = Join-Path $DistDir "adapter-runtime"
+if (Test-Path $AdapterRuntime) {
+    $AdapterManifest = Join-Path $AdapterRuntime "runtime.json"
+    if (-not (Test-Path $AdapterManifest)) {
+        Die "adapter-runtime is in the bundle but runtime.json is missing."
+    }
+    $AdapterInfo = Get-Content $AdapterManifest -Raw | ConvertFrom-Json
+    if ($AdapterInfo.version -ne 1) {
+        Die "adapter-runtime\runtime.json has an unexpected version ($($AdapterInfo.version))."
+    }
+    if (-not $AdapterInfo.pythonRelPath) {
+        Die "adapter-runtime\runtime.json does not name its Python."
+    }
+    $AdapterPython = Join-Path $AdapterRuntime ($AdapterInfo.pythonRelPath -replace "/", "\")
+    if (-not (Test-Path $AdapterPython)) {
+        Die "adapter-runtime\runtime.json points at a Python that is missing: $AdapterPython"
+    }
+    $AdapterFiles = @(Get-ChildItem -Path $AdapterRuntime -Recurse -File -ErrorAction SilentlyContinue)
+    $AdapterMb = [math]::Round(($AdapterFiles | Measure-Object -Property Length -Sum).Sum / 1MB, 1)
+    Log "Adapter runtime present: platform $($AdapterInfo.platform), Python $($AdapterInfo.pythonVersion), $AdapterMb MB."
+} else {
+    Log "No adapter-runtime directory in the bundle (the build may have used -SkipAdapterRuntime)."
+}
+
 # ─── 3. Run the database and the server as a standard user ───────────────────
 if (Get-LocalUser -Name $TestUser -ErrorAction SilentlyContinue) {
     Remove-LocalUser -Name $TestUser

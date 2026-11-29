@@ -198,6 +198,36 @@ if [ -f "$ENV_FILE" ]; then
   load_env_file "$ENV_FILE"
 fi
 
+# ─── Local adapter runtime (B9.1) ────────────────────────────────────────────
+# The release ships its own Python and adapter packages under Resources. The
+# app gets their paths, not a PATH entry: the user's own Python must not be
+# shadowed, and a build made with SKIP_ADAPTER_RUNTIME=1 leaves both variables
+# unset so the app falls back to a system Python exactly as before.
+ADAPTER_RUNTIME="$RES/adapter-runtime"
+if [ -d "$ADAPTER_RUNTIME" ]; then
+  export MIRRAI_ADAPTER_RUNTIME="$ADAPTER_RUNTIME"
+  ADAPTER_PYTHON_REL=""
+  if [ -f "$ADAPTER_RUNTIME/runtime.json" ]; then
+    ADAPTER_PYTHON_REL="$("$NODE_BIN" -e '
+      const fs = require("node:fs");
+      try {
+        const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+        if (typeof manifest.pythonRelPath === "string") process.stdout.write(manifest.pythonRelPath);
+      } catch {
+        process.exit(0);
+      }
+    ' "$ADAPTER_RUNTIME/runtime.json" 2>/dev/null || true)"
+  fi
+  if [ -n "$ADAPTER_PYTHON_REL" ]; then
+    export MIRRAI_ADAPTER_PYTHON="$ADAPTER_RUNTIME/$ADAPTER_PYTHON_REL"
+  else
+    # Only used when the manifest is missing or unreadable; uv's documented
+    # interpreter location under an install directory.
+    export MIRRAI_ADAPTER_PYTHON="$ADAPTER_RUNTIME/python/bin/python3"
+  fi
+  log "Local adapter runtime: $ADAPTER_RUNTIME"
+fi
+
 if [ -z "${JWT_SECRET:-}" ]; then
   JWT_SECRET_FILE="$DATA_ROOT/.jwt_secret"
   if [ ! -s "$JWT_SECRET_FILE" ]; then

@@ -13,6 +13,7 @@ drizzle/generated/
 *.tsbuildinfo
 .vite/
 build-macos/
+build-windows/
 .zcode/
 .live-test/
 .live-wechat-state.json
@@ -36,3 +37,5 @@ docs/.vitepress/.temp/
 # committed.
 adapter-voice/
 adapters/
+# The bundled Python package the release scripts build into the app.
+adapter-runtime/

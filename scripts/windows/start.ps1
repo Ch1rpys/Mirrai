@@ -163,6 +163,31 @@ listen_addresses = 'localhost'
         }
     }
 
+    # ─── Local adapter runtime (B9.1) ───────────────────────────────────────
+    # The release carries its own Python and adapter packages next to this
+    # script. The server gets their paths, not a PATH entry: the user's own
+    # Python must not be shadowed, and the app can tell "bundled runtime"
+    # apart from "whatever is installed". A build with -SkipAdapterRuntime has
+    # no directory here, and the variables are left unset.
+    $AdapterRuntime = Join-Path $Res "adapter-runtime"
+    if (Test-Path $AdapterRuntime) {
+        $env:MIRRAI_ADAPTER_RUNTIME = $AdapterRuntime
+        $AdapterPython = Join-Path $AdapterRuntime "python\python.exe"
+        $AdapterManifest = Join-Path $AdapterRuntime "runtime.json"
+        if (Test-Path $AdapterManifest) {
+            try {
+                $AdapterInfo = Get-Content $AdapterManifest -Raw | ConvertFrom-Json
+                if ($AdapterInfo.pythonRelPath) {
+                    $AdapterPython = Join-Path $AdapterRuntime ($AdapterInfo.pythonRelPath -replace "/", "\")
+                }
+            } catch {
+                Log "The adapter runtime manifest could not be read; using its default Python path."
+            }
+        }
+        $env:MIRRAI_ADAPTER_PYTHON = $AdapterPython
+        Log "Local adapter runtime: $AdapterRuntime"
+    }
+
     if (-not $env:JWT_SECRET) {
         $secretFile = Join-Path $DataRoot ".jwt_secret"
         if (-not (Test-Path $secretFile)) {

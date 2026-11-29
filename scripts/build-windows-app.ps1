@@ -7,6 +7,18 @@
 #
 # Usage (from the repository root):
 #   powershell -ExecutionPolicy Bypass -File scripts\build-windows-app.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\build-windows-app.ps1 -SkipAdapterRuntime
+#
+# The bundle includes the local adapter runtime (B9.1): the pinned uv is
+# fetched at build time, a standalone Python and the CPU training/serving
+# packages are installed under adapter-runtime\. -SkipAdapterRuntime leaves
+# it out — the app then falls back to whatever Python the machine has, exactly
+# as it did before the runtime existed.
+
+param(
+    [switch]$SkipAdapterRuntime,
+    [string]$AdapterRuntimeMirror = "global"
+)
 
 $ErrorActionPreference = "Stop"
 
@@ -44,6 +56,12 @@ $RedisSha256 = "018ea18a35876383cbb5f4cd0258adfc87747cf9d619bce1cf73a2e36f720ccf
 
 function Log($msg) { Write-Host "==> $msg" }
 function Die($msg) { Write-Host "ERROR: $msg" -ForegroundColor Red; exit 1 }
+
+# The runtime's package mirror is validated before the long build starts, not
+# after it. Only the two mirrors the preparation script knows are accepted.
+if ($AdapterRuntimeMirror -notin @("global", "cn")) {
+    Die "Unknown -AdapterRuntimeMirror '$AdapterRuntimeMirror'. Use 'global' or 'cn'."
+}
 
 # ─── Preflight ───────────────────────────────────────────────────────────────
 Log "Checking prerequisites..."
@@ -308,6 +326,38 @@ if (Get-Command dotnet -ErrorAction SilentlyContinue) {
     Log "The .NET SDK was not found, skipping the GUI launcher (Mirrai.cmd still works)."
 }
 
+# ─── Step 5c: Local adapter runtime (B9.1) ───────────────────────────────────
+# The adapter's CPU training and local serving run on Python, and a fresh
+# Windows machine has none. The runtime directory is built into the bundle
+# (standalone Python + pinned packages) so the feature works with nothing
+# installed. It is prepared here, after the app code is in place and before
+# the ZIP/installer is made, so the whole tree is packaged once.
+if ($SkipAdapterRuntime) {
+    Log "Skipping the local adapter runtime (-SkipAdapterRuntime); the app will use a system Python if one exists."
+} else {
+    Log "Preparing the local adapter runtime (CPU; Python + training/serving packages)..."
+    $RuntimeDir = Join-Path $DistDir "adapter-runtime"
+    Push-Location $ProjectDir
+    try {
+        & node "scripts\adapter\prepare-runtime.mjs" --platform win32-x64 --out "$RuntimeDir" --mirror $AdapterRuntimeMirror
+    } finally {
+        Pop-Location
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Die "The local adapter runtime could not be prepared (see above). If this release really must ship without it, rerun with -SkipAdapterRuntime."
+    }
+    if (-not (Test-Path (Join-Path $RuntimeDir "runtime.json"))) {
+        Die "The adapter runtime was prepared but runtime.json is missing; refusing to package a broken runtime."
+    }
+    $RuntimeBytes = (Get-ChildItem -Path $RuntimeDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
+    if (-not $RuntimeBytes) { $RuntimeBytes = 0 }
+    $RuntimeGb = [math]::Round($RuntimeBytes / 1GB, 2)
+    Log "Adapter runtime: $RuntimeGb GB (inside the bundle, shipped in the ZIP and the installer)."
+    if ($RuntimeBytes -gt 2.5GB) {
+        Write-Warning "The adapter runtime is larger than 2.5 GB ($RuntimeGb GB); the ZIP and the installer will be large."
+    }
+}
+
 $readme = @"
 Mirrai - AI Digital Persona Platform
 
@@ -342,6 +392,9 @@ Notes:
     If you launched Mirrai.cmd from an elevated prompt, run it as a normal user.
   - The data (database, uploads, logs) lives in %APPDATA%\Mirrai, so
     uninstalling is just deleting that folder plus this one.
+  - The folder also carries the local adapter runtime (a Python environment
+    for the offline voice adapter). It stays idle and downloads nothing until
+    you turn the adapter on in a persona's settings.
 "@
 Set-Content -Path (Join-Path $DistDir "README.txt") -Value $readme -Encoding UTF8
 
