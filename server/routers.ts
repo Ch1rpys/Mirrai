@@ -7242,6 +7242,9 @@ export const appRouter = router({
           }));
           const minedContrast = await mineMicroRules({
             userId: ctx.user.id,
+            // The route runs outside a distillation job, so only the persona
+            // is known — the person whose records these are (C8.9).
+            personaId: input.personaId,
             locale: input.locale,
             messages: minedRows,
           });

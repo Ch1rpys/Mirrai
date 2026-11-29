@@ -1187,6 +1187,9 @@ function transcriptRowsFrom(
 async function runMicroRuleStage(input: {
   messages: Array<{ role: string; content: string; timestamp?: Date | string | null }>;
   userId: number;
+  /** The persona and the job this run's model calls are recorded under (C8.9). */
+  personaId: number;
+  jobId?: number | null;
   provider?: string;
   mode: DistillationMode;
   temperature?: number;
@@ -1208,6 +1211,8 @@ async function runMicroRuleStage(input: {
     return await mineMicroRules({
       pairs,
       userId: input.userId,
+      personaId: input.personaId,
+      jobId: input.jobId ?? null,
       providerName: input.provider,
       locale,
       temperature: input.temperature,
@@ -1946,6 +1951,8 @@ async function runSkillPipelineOnce(
         : await runMicroRuleStage({
             messages: transcriptRows,
             userId,
+            personaId,
+            jobId,
             provider: input.provider,
             mode: preset.id,
             temperature: preset.analysisTemperature,

@@ -91,6 +91,10 @@ export interface MineMicroRulesParams {
   messages?: ContrastPairInput[];
   /** The user whose provider is used. */
   userId: number;
+  /** The persona whose records are being mined (C8.9). */
+  personaId?: number | null;
+  /** The distillation job the call belongs to, when a run started it (C8.9). */
+  jobId?: number | null;
   /** The provider to prefer; the user's own configuration wins over it. */
   providerName?: string;
   /** The language the prompts are written in. */
@@ -656,7 +660,19 @@ export async function mineMicroRules(params: MineMicroRulesParams): Promise<Micr
     params.onProgress?.(copy(locale, "labels.microRules.mining"));
 
     answer = await llmService.invokeWithProvider(provider, {
-      usage: { userId: params.userId },
+      /**
+       * The mining is one model call the distillation spends, so it has to
+       * land on the same ledger as the rest of the run: the persona's and the
+       * job's (C8.9). It used to carry the user id alone, which left one call
+       * out of the "what the last distillation cost" total.
+       */
+      usage: {
+        userId: params.userId,
+        personaId: params.personaId ?? null,
+        // The job id is a number on the skill job row and a string on the
+        // usage row (C8.9), like every other distillation call.
+        jobId: params.jobId != null ? String(params.jobId) : null,
+      },
       messages: [
         { role: "system", content: copy(locale, "prompts.microRuleMining") },
         {

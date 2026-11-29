@@ -505,6 +505,23 @@ describe("mining the rules", () => {
     expect(call.messages[0].content).toBe(copy("en", "prompts.microRuleMining"));
   });
 
+  it("files the mining call under the persona and the distillation job", async () => {
+    miningInvoke.mockResolvedValue(ANSWER);
+
+    await mineMicroRules({ pairs: PAIRS, userId: 7, personaId: 3, jobId: 42 });
+    const call = miningInvoke.mock.calls[0][1] as any;
+    // The call is one of the run's model calls, so it has to be billed to the
+    // same persona and job as the rest (C8.9) — the usage panel otherwise
+    // under-reports what a distillation cost.
+    expect(call.usage).toEqual({ userId: 7, personaId: 3, jobId: "42" });
+
+    // A caller outside a job (the manual "mine again" route) leaves job null.
+    miningInvoke.mockClear();
+    await mineMicroRules({ pairs: PAIRS, userId: 7, personaId: 3 });
+    const manual = miningInvoke.mock.calls[0][1] as any;
+    expect(manual.usage).toEqual({ userId: 7, personaId: 3, jobId: null });
+  });
+
   it("does not call the model when there is nothing to read", async () => {
     const rules = await mineMicroRules({ pairs: [], userId: 1 });
 
