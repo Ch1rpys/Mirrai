@@ -76,6 +76,19 @@ export default function Graduation() {
     { enabled: isAuthenticated && hasPersonaId },
   );
   const diaryItems = diaries?.items ?? [];
+  /**
+   * The reconciliation button's mutation.
+   *
+   * It has to be declared with the other hooks, before the early
+   * returns below: it was declared after them, so the first render
+   * (loading) used fewer hooks than the second (loaded) and the page
+   * crashed in a real browser with "Rendered more hooks than during the
+   * previous render".
+   */
+  const addReconciliation = trpc.relationship.add.useMutation({
+    onSuccess: () => toast.success(t("graduation.reconciliationSaved")),
+    onError: (error: { message: string }) => toast.error(error.message),
+  });
 
   // The spinner used to spin for ever.
   //
@@ -125,10 +138,6 @@ export default function Graduation() {
   const letter = persona.farewellLetter;
   const kind = normalizePersonaSettings(persona.settings).graduationKind ?? "farewell";
   const nonFarewell = kind !== "farewell";
-  const addReconciliation = trpc.relationship.add.useMutation({
-    onSuccess: () => toast.success(t("graduation.reconciliationSaved")),
-    onError: (error: { message: string }) => toast.error(error.message),
-  });
   /** Which lines the second pass kept, and which it cut. */
   const draft = (persona as any).farewellDraft as
     | { kept?: string[]; removed?: string[] }

@@ -12,16 +12,20 @@ import { translate } from "@/i18n";
  * them.
  */
 let persona: any;
+/** Whether the persona query is still loading (the first render). */
+let personaLoading = false;
 /** The diaries the server sends, and how many there are in all. */
 let diaryItems: any[] = [];
 let diaryTotal = 0;
 const updateSettings = vi.fn();
+/** The real React, for the one mocked hook that has to be a real hook. */
+const react = await import("react");
 
 vi.mock("@/lib/trpc", () => ({
   trpc: {
     encryption: { status: { useQuery: () => ({ data: { enabled: true } }) } },
     persona: {
-      get: { useQuery: () => ({ data: persona }) },
+      get: { useQuery: () => ({ data: persona, isLoading: personaLoading }) },
       getSettings: {
         useQuery: () => ({ data: {}, isLoading: false, isError: false, refetch: vi.fn() }),
       },
@@ -35,7 +39,17 @@ vi.mock("@/lib/trpc", () => ({
     },
     relationship: {
       list: { useQuery: () => ({ data: { events: [] } }) },
-      add: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      /**
+       * A real hook, so the order this mutation is declared in is
+       * observable here: the plain object the other mocks return is not
+       * a hook, and React cannot see a hook-count change through it.
+       */
+      add: {
+        useMutation: () => {
+          react.useRef(null);
+          return { mutate: vi.fn(), isPending: false };
+        },
+      },
     },
     memory: { list: { useQuery: () => ({ data: { items: [] } }) } },
     diary: { list: { useQuery: () => ({ data: { items: diaryItems, total: diaryTotal } }) } },
@@ -97,6 +111,7 @@ describe("the goodbye", () => {
   beforeEach(() => {
     diaryItems = [];
     diaryTotal = 0;
+    personaLoading = false;
   });
 
   it("says how many diaries there are, not how many it fetched", () => {
@@ -249,5 +264,20 @@ describe("the goodbye", () => {
     persona.farewellDegraded = true;
     render(<Graduation />);
     expect(screen.getByText(translate("zh", "graduationPage.simplified"))).toBeInTheDocument();
+  });
+
+  it("survives the switch from loading to loaded without changing the hook count", () => {
+    /**
+     * A real browser crash: the reconciliation mutation was declared
+     * after the early returns, so the loading render had fewer hooks
+     * than the loaded one and React threw "Rendered more hooks than
+     * during the previous render". jsdom tests that never enter the
+     * loading state could not see it.
+     */
+    personaLoading = true;
+    const view = render(<Graduation />);
+    personaLoading = false;
+    expect(() => view.rerender(<Graduation />)).not.toThrow();
+    expect(view.container.textContent ?? "").toContain(translate("zh", "graduationPage.title"));
   });
 });
