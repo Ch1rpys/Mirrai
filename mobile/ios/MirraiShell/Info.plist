@@ -34,6 +34,30 @@
 	<true/>
 
 	<!--
+		The shell uses the scene life cycle (one scene, one window). The iOS 26
+		and later SDKs refuse to launch an app that creates its window in the
+		app delegate only: "UIScene life cycle is required for apps built with
+		this SDK". SceneDelegate attaches the one WebViewController.
+	-->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+
+	<!--
 		The shell must be woken to deliver APNs alert notifications while it is
 		in the background. This is the only background mode it declares; it
 		does not fetch anything on its own.

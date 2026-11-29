@@ -17,8 +17,10 @@ import UserNotifications
  */
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-    private var webViewController: WebViewController?
+    /// The one screen. It is owned here (not created by the SceneDelegate) so a
+    /// notification tap delivered during launch — before a scene is connected —
+    /// has something to navigate.
+    let webViewController = WebViewController()
 
     func application(
         _ application: UIApplication,
@@ -27,14 +29,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // Become the notification delegate before the first push can arrive, so
         // a tap that launches the app from scratch still reaches us below.
         UNUserNotificationCenter.current().delegate = self
-
-        let webViewController = WebViewController()
-        self.webViewController = webViewController
-
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.rootViewController = webViewController
-        window.makeKeyAndVisible()
-        self.window = window
 
         // Asking for the APNs token does not show a permission prompt; the
         // prompt only appears when the page asks for push registration
@@ -55,7 +49,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // the phone: WebViewController forwards `window.mirraiNativeOnToken`
         // to the page, and the page hands the token to the user's server.
         let token = deviceToken.map { String(format: "%02x", $0) }.joined()
-        webViewController?.setPushToken(token)
+        webViewController.setPushToken(token)
     }
 
     func application(
@@ -92,7 +86,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     ) {
         let userInfo = response.notification.request.content.userInfo
         if let path = userInfo["url"] as? String {
-            webViewController?.open(path: path)
+            webViewController.open(path: path)
         }
         completionHandler()
     }
