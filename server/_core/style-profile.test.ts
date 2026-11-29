@@ -710,7 +710,13 @@ describe("measureStyleProfile", () => {
     // user's and it wins: the kept lines must stay in the sample pool,
     // the act clusters and the conflict repair lines.
     // i18n:allow-input — hurtful lines from the fixture, matched not shown.
-    const keptLines = ["你真没用呀啊啊", "你怎么这么差呀"];
+    /**
+     * Each kept line is also the line that ends its fight, and since
+     * B4.4 an episode only counts when the words say it was a fight:
+     * the apology in these lines is what makes them the repair line
+     * of a real episode instead of a bad mood.
+     */
+    const keptLines = ["对不起，你真没用呀啊啊", "我错了，你怎么这么差呀"];
     const storedCategories = [{ kind: "belittle", count: 12, examples: [1, 2, 3] }];
     getRecordsVersion.mockResolvedValue("40:40");
     getPersonaStyleProfile.mockResolvedValue(null);
