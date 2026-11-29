@@ -768,6 +768,7 @@ export async function composeMessages(params: {
     id: number;
     title: string;
     subject: string;
+    source?: string | null;
     description?: string | null;
     /** The day the memory happened, for the fact check's support line. */
     date?: string | null;
@@ -994,6 +995,11 @@ export async function composeMessages(params: {
       id: m.id,
       title: m.title,
       subject: (m as any).subject ?? "them",
+      /**
+       * Where the memory came from, so the fact check can tell a premise
+       * the user asserted in this chat from something the persona said.
+       */
+      source: (m as any).source ?? null,
       description: m.description ?? null,
       /**
        * The model's answer is what the bubble reads back as the day of
@@ -3111,6 +3117,13 @@ async function* runConversationTurn(
               id: row.id,
               title: row.title,
               description: row.description,
+              /**
+               * Carried into the fact check: `source === "chat"` with a
+               * subject other than "said" is a memory taken from the
+               * user's line — their premise, not the persona's words.
+               */
+              subject: row.subject,
+              source: row.source ?? null,
               /**
                * The memory's own day, so a claim it supports carries the
                * date the bubble shows. `verifyClaims` turns it into

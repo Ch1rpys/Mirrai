@@ -151,11 +151,17 @@ function expectMinedV5(data: PersonaData, boundaryIso?: string) {
   const them = (data.lifeEvents ?? []).find((event) =>
     event.title.includes(XIAOMAN_TRUTH.openLoopTa),
   );
+  /**
+   * A promise is mined from the persona's own line only. The user's
+   * «说好的 周末看电影» is their business, not the persona's unfinished
+   * business, and it used to become an open loop with whoSaid "me"
+   * (B6.3).
+   */
   const me = (data.lifeEvents ?? []).find((event) =>
     event.title.includes(XIAOMAN_TRUTH.openLoopUser),
   );
   expect(them?.whoSaid).toBe("them");
-  expect(me?.whoSaid).toBe("me");
+  expect(me).toBeUndefined();
 }
 
 const fixture = buildXiaomanRecords();

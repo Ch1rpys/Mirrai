@@ -23,12 +23,22 @@ export interface ClaimMemory {
   title: string;
   description?: string | null;
   date?: string | null;
+  /**
+   * Whose memory this is: "them", "me", or "said" (something the
+   * persona said inside the app). Rows written before the field existed
+   * have it undefined and keep the old behaviour.
+   */
+  subject?: string | null;
+  /** chat | records | manual. Only `chat` can be a user-asserted premise. */
+  source?: string | null;
 }
 
 export interface ClaimRecord {
   id: number;
   content: string;
   timestamp?: Date | string | null;
+  /** user | assistant (or persona). A username line is not their words. */
+  role?: string | null;
 }
 
 export interface ClaimSource {
@@ -40,6 +50,12 @@ export interface ClaimSource {
 export type VerifiedClaim = Claim & {
   supported: boolean;
   source?: ClaimSource;
+  /**
+   * The only evidence was on the user's side of the records — a premise
+   * they asserted, not something the persona ever said. The claim stays
+   * unverified until the persona's own line confirms it.
+   */
+  userAsserted?: boolean;
 };
 
 export interface VerifyClaimsContext {
@@ -155,6 +171,41 @@ const EN_DATE_RES: RegExp[] = [
 
 // i18n:allow-input — place-name endings in the records, including 咖啡
 const PLACE_SUFFIXES = [
+  /**
+   * Endings the acceptance corpus used that the old list did not hold.
+   *
+   * A place the persona echoed back was not a claim when its ending was
+   * missing from here — «雾山小院» and «山里的民宿» produced no claim at
+   * all, so a fabricated premise could be repeated with no annotation
+   * (B6.6). Longer endings come first so the most specific one wins.
+   */
+  "农家乐",
+  "咖啡店",
+  "奶茶店",
+  "火锅店",
+  "电影院",
+  "游乐园",
+  "动物园",
+  "植物园",
+  "度假村",
+  "菜市场",
+  "图书馆",
+  "小院",
+  "民宿",
+  "小区",
+  "食堂",
+  "商场",
+  "超市",
+  "书店",
+  "酒吧",
+  "影院",
+  "剧院",
+  "花园",
+  "古镇",
+  "景区",
+  "景点",
+  "码头",
+  "海滩",
   "公园",
   "广场",
   "学校",
@@ -175,22 +226,45 @@ const PLACE_SUFFIXES = [
   "街",
 ];
 // i18n:allow-input — function words that sit in front of a place name, not inside it
-const PLACE_STOP = new Set(Array.from("我你他她们的了在到从去和与喝吃过来吧呢啊呀嘛是不没很也就都还又把被让给对想要这那个过吗"));
+const PLACE_STOP = new Set(Array.from("我你他她们的了在到从去和与喝吃过来吧呢啊呀嘛是不没很也就都还又把被让给对想要这那个过吗住进逛赶"));
 const QUOTED_RE = /[「『“"]([^」』”"]{1,12})[」』”"]/g;
 const EVENT_RE = /上次|那次|那天|那年|第一次|还记得/g;
 const EN_EVENT_RE = /\b(?:last time|that time|that day|the first time|remember when)\b/gi;
 // i18n:allow-input — place-name endings in English lines, not copy
 const EN_PLACE_SUFFIXES = [
-  "cafe",
-  "café",
+  "coffee shop",
+  "guesthouse",
+  "farmhouse",
+  "homestay",
+  "courtyard",
+  "neighborhood",
+  "neighbourhood",
+  "community",
+  "supermarket",
+  "bookstore",
+  "bookshop",
+  "restaurant",
+  "hospital",
+  "station",
+  "airport",
+  "theater",
+  "theatre",
+  "cinema",
+  "museum",
+  "gallery",
+  "plaza",
+  "square",
+  "market",
+  "school",
   "street",
   "road",
   "park",
-  "school",
-  "hospital",
-  "airport",
-  "station",
-  "restaurant",
+  "beach",
+  "mall",
+  "zoo",
+  "inn",
+  "cafe",
+  "café",
 ];
 // i18n:allow-input — determiners that can start a place name, and stop the walk
 const EN_DETERMINERS = new Set([
@@ -336,12 +410,23 @@ function placeFromSuffix(clause: string, suffixAt: number, suffix: string): stri
     if (!/^[\u4e00-\u9fff]$/.test(prev) || PLACE_STOP.has(prev)) break;
     begin -= 1;
   }
-  const text = clause.slice(begin, end);
+  let text = clause.slice(begin, end);
+  /**
+   * The walk back can carry a possessive or measure word into the name:
+   * «我们小区» walked back to «们小区», «我家小院» to «家小院». That is a
+   * place, but the claim text should be the name, not the pronoun
+   * residue — and «小区» alone has no name in front of it at all.
+   */
+  const leadJunk = new Set(Array.from("们家个座条所"));
+  while (text.length > suffix.length && leadJunk.has(text.charAt(0))) {
+    text = text.slice(1);
+  }
   if (text.length < 2 || text.length > 8) return null;
   if (!/^[\u4e00-\u9fff]+$/.test(text)) return null;
   if (!text.endsWith(suffix)) return null;
-  // 「咖啡」by itself is the drink. A place needs a name in front of it.
-  if (suffix.length >= 2 && text === suffix) return null;
+  // A place needs a name in front of its ending: «咖啡» is the drink.
+  if (text === suffix) return null;
+  if (text.length <= suffix.length) return null;
   return text;
 }
 
@@ -479,24 +564,63 @@ export function extractClaims(reply: string, locale: Locale): Claim[] {
   return out;
 }
 
-function supportFromMemory(claim: Claim, memories: ClaimMemory[]): ClaimSource | undefined {
-  let best: { memory: ClaimMemory; coverage: number } | undefined;
+/**
+ * Whether a memory is the persona's own confirmation.
+ *
+ * A memory extracted from the live chat out of the *user's* line is a
+ * premise they asserted, not something the persona ever said: in the
+ * acceptance run «我们上周去蓝湖餐厅吃饭» was stored that way and then
+ * supported the reply's echo of it (B6.6). Only a `said` memory — one
+ * taken from the persona's own line — supports a claim on its own.
+ * Records-sourced and manually entered memories are the user's own data
+ * and still count; rows without these fields predate them and keep the
+ * old behaviour.
+ */
+function memoryIsOwnConfirmation(memory: ClaimMemory): boolean {
+  if (memory.source === "chat") return memory.subject === "said";
+  return true;
+}
+
+function memorySupport(claim: Claim, memories: ClaimMemory[]): ClaimSource | "user" | undefined {
+  let own: { memory: ClaimMemory; coverage: number } | undefined;
+  let weak: { memory: ClaimMemory; coverage: number } | undefined;
   for (const memory of memories) {
     const coverage = claimCoverage(claim.text, memoryHaystack(memory));
     if (coverage < CLAIM_COVERAGE_MIN) continue;
-    if (!best || coverage > best.coverage) best = { memory, coverage };
+    const target = memoryIsOwnConfirmation(memory) ? "own" : "weak";
+    if (target === "own") {
+      if (!own || coverage > own.coverage) own = { memory, coverage };
+    } else if (!weak || coverage > weak.coverage) {
+      weak = { memory, coverage };
+    }
   }
+  const best = own ?? weak;
   if (!best) return undefined;
-  const at = atOf(best.memory.date);
+  if (!own) return "user";
+  const at = atOf(own.memory.date);
   return {
     type: "memory",
-    id: best.memory.id,
+    id: own.memory.id,
     ...(at ? { at } : {}),
   };
 }
 
-function supportFromRows(claim: Claim, rows: ClaimRecord[]): ClaimSource | undefined {
-  let best: { row: ClaimRecord; coverage: number } | undefined;
+/** user | assistant | persona — anything else predates the roles. */
+function isUserLine(role: string | null | undefined): boolean {
+  return role === "user" || role === "me";
+}
+
+/** Whether the row is known to be the persona's own line. */
+function isTaLine(role: string | null | undefined): boolean {
+  return role === "assistant" || role === "persona";
+}
+
+function rowSupport(
+  claim: Claim,
+  rows: ClaimRecord[],
+): ClaimSource | "user" | undefined {
+  let own: { row: ClaimRecord; coverage: number } | undefined;
+  let weak: { row: ClaimRecord; coverage: number } | undefined;
   for (const row of rows) {
     const text = String(row.content ?? "");
     if (!text) continue;
@@ -504,35 +628,52 @@ function supportFromRows(claim: Claim, rows: ClaimRecord[]): ClaimSource | undef
     const hit = coverage >= CLAIM_COVERAGE_MIN || text.includes(claim.text);
     if (!hit) continue;
     const score = Math.max(coverage, text.includes(claim.text) ? 1 : coverage);
-    if (!best || score > best.coverage) best = { row, coverage: score };
+    /**
+     * A line the user typed is their premise. It can show the records
+     * mention the thing, but it cannot confirm that the persona said it;
+     * only the persona's own line does that (B6.6).
+     */
+    const target = isUserLine(row.role) ? "weak" : "own";
+    if (target === "own") {
+      if (!own || score > own.coverage) own = { row, coverage: score };
+    } else if (!weak || score > weak.coverage) {
+      weak = { row, coverage: score };
+    }
   }
+  const best = own ?? weak;
   if (!best) return undefined;
-  const at = atOf(best.row.timestamp);
+  if (!own) return "user";
+  const at = atOf(own.row.timestamp);
   return {
     type: "record",
-    id: best.row.id,
+    id: own.row.id,
     ...(at ? { at } : {}),
   };
 }
 
-async function supportFromTable(
+async function tableSupport(
   claim: Claim,
   ctx: VerifyClaimsContext,
-): Promise<ClaimSource | undefined> {
+): Promise<ClaimSource | "user" | undefined> {
   try {
     if (typeof db.searchRecordsLexical !== "function") return undefined;
     const hits = await db.searchRecordsLexical(ctx.personaId, ctx.userId, {
       q: claim.text,
       limit: 8,
     });
-    const first = hits[0];
-    if (!first) return undefined;
-    const at = atOf(first.timestamp);
-    return {
-      type: "record",
-      id: first.id,
-      ...(at ? { at } : {}),
-    };
+    const own = hits.find((hit) => isTaLine(hit.role));
+    // A hit row with no role predates the role read; keep the old
+    // behaviour for it rather than dropping a real record.
+    const first = own ?? hits.find((hit) => !isUserLine(hit.role));
+    if (first) {
+      const at = atOf(first.timestamp);
+      return {
+        type: "record",
+        id: first.id,
+        ...(at ? { at } : {}),
+      };
+    }
+    return hits.length > 0 ? "user" : undefined;
   } catch {
     return undefined;
   }
@@ -544,19 +685,25 @@ export async function verifyClaims(
 ): Promise<VerifiedClaim[]> {
   const out: VerifiedClaim[] = [];
   for (const claim of claims) {
-    const fromMemory = supportFromMemory(claim, ctx.memories);
-    if (fromMemory) {
+    const fromMemory = memorySupport(claim, ctx.memories);
+    if (fromMemory && fromMemory !== "user") {
       out.push({ ...claim, supported: true, source: fromMemory });
       continue;
     }
     const fromRows = ctx.records
-      ? supportFromRows(claim, ctx.records)
-      : await supportFromTable(claim, ctx);
-    if (fromRows) {
+      ? rowSupport(claim, ctx.records)
+      : await tableSupport(claim, ctx);
+    if (fromRows && fromRows !== "user") {
       out.push({ ...claim, supported: true, source: fromRows });
       continue;
     }
-    out.push({ ...claim, supported: false });
+    /**
+     * The only evidence is on the user's side. The claim is not
+     * confirmed and it also is not invented — it stays unverified until
+     * the persona's own line says it too.
+     */
+    const userAsserted = fromMemory === "user" || fromRows === "user";
+    out.push({ ...claim, supported: false, ...(userAsserted ? { userAsserted: true } : {}) });
   }
   return out;
 }

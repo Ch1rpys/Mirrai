@@ -30,6 +30,8 @@ export interface MemoryCandidate {
   lastRecalledAt: Date | null;
   /** Whose memory this is: "them", "me", or "said". */
   subject: string;
+  /** Where it came from: chat, records, or manual. */
+  source?: string | null;
   createdAt: Date;
   entities?: MemoryEntities;
   /** How often this fact showed up in the records. */
@@ -549,6 +551,7 @@ export async function retrieveMemories(params: {
     date: row.date,
     recordId: row.recordId ?? null,
     subject: (row as any).subject ?? "them",
+    source: (row as any).source ?? null,
     isPinned: row.isPinned,
     importance: row.importance,
     lastRecalledAt: row.lastRecalledAt,

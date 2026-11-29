@@ -245,6 +245,7 @@ export interface TurnPlan {
     id: number;
     title: string;
     subject: string;
+    source?: string | null;
     description?: string | null;
     date?: string | null;
   }>;
@@ -1570,6 +1571,11 @@ function claimsContextFor(plan: TurnPlan, input: TurnInput): VerifyClaimsContext
       id: row.id,
       title: row.title,
       description: row.description,
+      // A memory taken from the user's line in this chat is a premise
+      // they asserted, not something the persona said — the fact check
+      // needs both fields to tell the difference (B6.6).
+      subject: row.subject,
+      source: row.source ?? null,
       // This path only reads `supported`, but a memory reached the
       // reply through the same `recalled` list as the annotator's — the
       // day belongs with it here as well.

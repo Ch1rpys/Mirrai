@@ -97,6 +97,29 @@ describe("counting stances off the fact cards", () => {
     expect(aggregateStances(cards, rows)).toEqual([]);
   });
 
+  it("keeps only the persona's own line when a topic has both speakers' quotes (B6.2)", () => {
+    /**
+     * The prompt now asks the extractor to cite the persona's own line
+     * for a stance, and this is the aggregation-side contract: if a
+     * mixed set reaches it anyway, the user's lines are dropped and the
+     * stance is only kept when enough of the persona's own lines remain.
+     */
+    const cards = [
+      { claim: "不吃辣", payload: { topic: "辣", polarity: "dislike", quote: 41 } },
+      { claim: "不吃辣", payload: { topic: "辣", polarity: "dislike", quote: 42 } },
+      { claim: "不吃辣", payload: { topic: "辣", polarity: "dislike", quote: 43 } },
+    ];
+    const rows = [
+      { id: 41, role: "assistant", content: "我不吃辣", kind: "text", timestamp: new Date("2022-03-03T04:00:00Z") },
+      { id: 42, role: "user", content: "我最近也不能吃辣", kind: "text", timestamp: new Date("2022-03-04T04:00:00Z") },
+      { id: 43, role: "assistant", content: "辣的算了", kind: "text", timestamp: new Date("2022-03-05T04:00:00Z") },
+    ];
+    const [stance] = aggregateStances(cards, rows);
+    expect(stance?.topic).toBe("辣");
+    expect(stance?.evidence.map((row) => row.snippet)).toEqual(["我不吃辣", "辣的算了"]);
+    expect(stance?.evidence.some((row) => row.snippet.includes("我最近"))).toBe(false);
+  });
+
   it("keeps both likes and dislikes of the same topic", () => {
     const stances = aggregateStances([
       card("香菜", "dislike", "讨厌香菜"),

@@ -424,7 +424,11 @@ export const V6 = {
   "prompts.distill.factCard": {
     zh: [
       "你在读 {{name}} 的一段聊天记录。只根据这一段，抽出事实、人物和态度。",
+      "每行开头的名字是说话人：出现 {{name}} 的是分身自己说的话，另一个人是对方。",
       "每条必须引用这段里真实存在的行号（# 后面的数字）。引用必须真实存在。",
+      "态度（stances）必须是 {{name}} 自己的立场，quote 只能指向行首是 {{name}} 的那一行。",
+      "对方喜欢什么、讨厌什么、对方身上发生的事，都不是 {{name}} 的态度；只有对方的话能作证时就别写这条态度。",
+      "fact 的 subject=them 指的是 {{name}} 自己的事，应当由 {{name}} 自己的行作证；subject=me 才是对方的事。",
       "date 只填 YYYY-MM-DD 或 MM-DD，不确定就填 null。",
       "只写这段里看得到的，不要概括整个人。没有可写的就返回空数组。",
       "只输出 JSON，不要解释：",
@@ -432,7 +436,11 @@ export const V6 = {
     ].join("\n"),
     en: [
       "You are reading one stretch of {{name}}'s chat. Pull facts, people and stances from only this stretch.",
+      "The name at the start of each line is the speaker: {{name}} is the persona, the other name is the user.",
       "Every item must cite a line number from this stretch (the number after #). The ids must be real.",
+      "A stance has to be {{name}}'s own: its quote must point at a line whose speaker is {{name}}.",
+      "What the user likes, dislikes, or has happen to them is not {{name}}'s stance; when only the user's line supports it, leave the stance out.",
+      "A fact with subject=them is about {{name}} and should be evidenced by {{name}}'s own line; subject=me is the user's.",
       "Dates are YYYY-MM-DD or MM-DD, or null when you are not sure.",
       "Stay inside this stretch. Do not summarise the whole person. If there is nothing to write, return empty arrays.",
       "Return JSON only, with no explanation:",

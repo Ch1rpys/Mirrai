@@ -300,6 +300,27 @@ describe("extractFactsFromRecords", () => {
     expect(createMemory).not.toHaveBeenCalled();
   });
 
+  it("asks the fact pass for a stance's quote from the persona's own line (B6.2)", async () => {
+    /**
+     * The extractor used to cite any line in the stretch, so the user's
+     * own likes and troubles became the persona's stances. The prompt now
+     * names the persona and says the stance quote has to be a line they
+     * spoke; the aggregation layer can only drop the mistakes that still
+     * arrive, and dropping them costs recall.
+     */
+    const invoke = vi.fn(async (_messages: unknown, _options?: unknown) => BIRTHDAY_JSON);
+    await extractFactsFromRecords({
+      ...base,
+      invoke: invoke as unknown as typeof base.invoke,
+    });
+    const messages = invoke.mock.calls[0]?.[0] as Array<{ role: string; content: string }>;
+    const system = messages.find((message) => message.role === "system");
+    expect(system?.content).toContain("小满");
+    expect(system?.content).toContain("态度");
+    expect(system?.content).toContain("quote 只能指向");
+    expect(system?.content).toContain("subject=them");
+  });
+
   it("asks the provider for native JSON on every fact call (C9.4)", async () => {
     const invoke = vi.fn(async (_messages: unknown, _options?: unknown) => BIRTHDAY_JSON);
     await extractFactsFromRecords({
