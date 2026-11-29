@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as db from "./db";
+import { zonedDateKey } from "@shared/timezone";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const suffix = Math.floor(Math.random() * 1_000_000);
@@ -187,9 +188,11 @@ describe.skipIf(!DATABASE_URL)("group chat counts toward the day's usage", () =>
 
       const beforeStats = await db.getUserStats(usageUserId, "Asia/Shanghai");
       const beforeDaily = await db.getDailyChatCounts(usageUserId, 30, "Asia/Shanghai");
-      const beforeToday = beforeDaily.find(
-        (row) => row.date === new Date().toISOString().slice(0, 10),
-      );
+      // The counters bucket by the user's own calendar day, not UTC. At
+      // 07:00 in Shanghai the UTC date is still yesterday, so the UTC
+      // slice made this test fail for the first eight hours of the day.
+      const todayInUserZone = zonedDateKey(new Date(), "Asia/Shanghai");
+      const beforeToday = beforeDaily.find((row) => row.date === todayInUserZone);
 
       await db.createGroupMessage({
         roomId: room!.id,
@@ -210,7 +213,7 @@ describe.skipIf(!DATABASE_URL)("group chat counts toward the day's usage", () =>
       expect(afterStats.todayChats).toBe(beforeStats.todayChats + 2);
 
       const afterDaily = await db.getDailyChatCounts(usageUserId, 30, "Asia/Shanghai");
-      const afterToday = afterDaily.find((row) => row.date === (beforeToday?.date ?? new Date().toISOString().slice(0, 10)));
+      const afterToday = afterDaily.find((row) => row.date === (beforeToday?.date ?? todayInUserZone));
       expect(Number(afterToday?.count ?? 0)).toBe(Number(beforeToday?.count ?? 0) + 2);
       expect(Number(afterToday?.userCount ?? 0)).toBe(Number(beforeToday?.userCount ?? 0) + 1);
     } finally {
