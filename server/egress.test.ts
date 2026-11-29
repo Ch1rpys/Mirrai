@@ -187,6 +187,20 @@ describe("the outbound inventory", () => {
     ]);
   });
 
+  it("keeps every bot channel off until it is configured", () => {
+    /**
+     * A channel with no credentials must not be running, but that is a
+     * behaviour; the inventory is the promise the settings page shows.
+     * The markdown lockstep compares whatever `defaultOn` says, so a
+     * flipped flag and a flipped cell would still agree. Pin the value.
+     */
+    for (const item of EGRESS_ITEMS) {
+      if (item.id.startsWith("channel-")) {
+        expect(item.defaultOn, `${item.id} must default off`).toBe(false);
+      }
+    }
+  });
+
   it("keeps the markdown table in lockstep with the inventory", () => {
     // The document, the settings panel and this guard read the same array.
     // A row that drifts (an address that moved, a payload that grew) makes
