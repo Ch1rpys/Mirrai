@@ -248,7 +248,12 @@ export function detectColdRun(params: {
   let trigger = "";
   for (let i = last - 1; i >= windowStart; i--) {
     const row = messages[i]!;
-    if (row.role === "user" && isColdTrigger(row.content)) {
+    /**
+     * An apology is not the line that opened the fight, even though it
+     * says one of the same words —「别生气」reads as a trigger and as a
+     * repair at once. The repair side wins.
+     */
+    if (row.role === "user" && !isUserRepair(row.content) && isColdTrigger(row.content)) {
       triggerIndex = i;
       trigger = normalized(row.content);
       break;
@@ -273,8 +278,19 @@ export function detectColdRun(params: {
   }
   turns = Math.max(1, stretch);
 
+  /**
+   * Either side can end it. The persona's repair line is the records'
+   * usual ending; the user's apology is the other one. Both have to stay
+   * ended: the turn straight after an apology can still come out cold —
+   * the model is working from a prompt whose mood is still distant — and
+   * reading only the newest user message would start the stretch again
+   * from that one cold answer.
+   */
   for (let i = triggerIndex + 1; i < messages.length; i++) {
     const row = messages[i]!;
+    if (row.role === "user" && isUserRepair(row.content)) {
+      return inactive("user-repair", turns);
+    }
     if (isAssistantReply(row) && isRepairLine(row.content, repairLines)) {
       return inactive("repaired", turns);
     }

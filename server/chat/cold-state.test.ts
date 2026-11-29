@@ -147,6 +147,22 @@ describe("the ways a cold stretch ends", () => {
     expect(run.reason).toBe("user-repair");
   });
 
+  it("stays ended after the user apologised, even if the next answer is cold too", () => {
+    const run = detectColdRun({
+      messages: [
+        user(TRIGGER),
+        said("哦"),
+        user("你怎么了，不说话"),
+        user("对不起，我不该提他的，别生气了好不好"),
+        said("（沉默）"),
+      ],
+      userMessage: "那我晚上做你爱吃的",
+    });
+    expect(run.active).toBe(false);
+    if (run.active) return;
+    expect(run.reason).toBe("user-repair");
+  });
+
   it("ends when the persona says its measured repair line", () => {
     const run = detectColdRun({
       messages: [user(TRIGGER), said("哦"), user("还在生气吗"), said(REPAIR)],
