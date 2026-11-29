@@ -115,6 +115,21 @@ function defaultTrimReply(): CallDeps["trimReply"] {
   };
 }
 
+/**
+ * The stored key of a clip that `generateTTS` just made.
+ *
+ * `generateTTS` returns a URL (`/uploads/tts/<user>/<hash>.mp3`), while
+ * `resolveStoredPath` takes a key under the uploads root. Stripping only
+ * the leading slash produced `<uploads>/uploads/tts/…`, which does not
+ * exist: in a real call the synthesis "succeeded" and then the file could
+ * not be read, so every sentence went out as text with no audio and
+ * nothing said why. The unit tests inject a synthesizer that returns
+ * bytes directly, so this conversion never ran there.
+ */
+export function storedKeyFromClipUrl(url: string): string {
+  return url.startsWith("/uploads/") ? url.slice("/uploads/".length) : url.replace(/^\/+/, "");
+}
+
 const REAL_DEPS: CallDeps = {
   authenticate: async (request) => {
     const user = await authenticateRequest(request as never);
@@ -134,7 +149,7 @@ const REAL_DEPS: CallDeps = {
      * cache hit rather than another synthesis.
      */
     if (options.signal?.aborted) return null;
-    const path = resolveStoredPath(url);
+    const path = resolveStoredPath(storedKeyFromClipUrl(url));
     if (!path) return null;
     return readFile(path);
   },

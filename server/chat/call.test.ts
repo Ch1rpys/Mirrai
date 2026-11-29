@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { createCallOnlyServer, isAnswerSlot, splitCallSentences } from "./call";
+import { createCallOnlyServer, isAnswerSlot, splitCallSentences, storedKeyFromClipUrl } from "./call";
 import { ENV } from "../_core/env";
 
 const createMessage = vi.fn();
@@ -575,4 +575,16 @@ describe("the call protocol", () => {
     await waitFor(first.messages, (m) => m.type === "ready");
     await expect(connect(port)).rejects.toThrow(/http 409/);
   });
+
+describe("the clip URL the synthesised reply comes back as", () => {
+  it("is turned into a key under the uploads root", () => {
+    // generateTTS returns a URL; resolveStoredPath takes a key.
+    // Stripping only the slash was the bug: the audio of every real call
+    // was silently dropped after it had been synthesised.
+    expect(storedKeyFromClipUrl("/uploads/tts/1/abc123.mp3")).toBe("tts/1/abc123.mp3");
+    expect(storedKeyFromClipUrl("/uploads/tts/1/abc123.wav")).toBe("tts/1/abc123.wav");
+    expect(storedKeyFromClipUrl("tts/1/abc123.mp3")).toBe("tts/1/abc123.mp3");
+  });
+});
+
 });
