@@ -270,6 +270,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 - **Windows 一键包与运行时没有实机验过**：Windows 构建脚本、PowerShell 语法、smoke test、ZIP64/安装包体积、真实 `adapter-runtime` 内容、Windows 上的 Python/torch 导入都只在本机做了 dry-run/桩验证；没有 Windows 机器，也没有在 macOS 上跑完整 dmg 构建与嵌套二进制签名/公证。
 - **模型下载与 GPU 安装没有真实网络验证**：下载器只用本地 HTTP fixture 验了协议行为；没有从 hf-mirror/Hugging Face 真下过 3–15 GB 模型，也没有在真实 NVIDIA/AMD 机器上装过 CUDA/ROCm 轮子、验证驱动匹配。中国大陆镜像的实际速度与可用性同样没有量。
 - **真实训练仍然没有做**：没有下载模型、没有权重、没有训练耗时/内存/损失；设置页的训练链路只到「拒绝条件 + 配置生成 + 桩 runner」，真实跑一次 PEFT 训练与真实效果都还没有。
+- **4-bit QLoRA 没有真跑**：`train_peft.py` / `serve_peft.py` 的 bitsandbytes 4-bit 路径只过了 `py_compile` 与结构测试；没有在 Windows CPU/CUDA、AMD ROCm 或 Apple MLX 上执行过真实模型，显存/速度/量化质量损失都没有实测；MLX 的 `mlx_lm convert -q` 转换也没有对真实模型跑过。
 - **本地推理没有对着真模型跑过**：本机没有 mlx 模型，`mlx_lm.server` + 真实适配器的一次真实生成没有发生；桩验收只证明请求形状与回退。
 - **浅融合的真实效果没量**：重排版本比逐 token 版本多花 2 次本地采样；它把回复往 TA 的用字上拉多少，要真实模型 + 真实基线对比才量得出。逐 token 版本要等能导出 logits 的后端。
 - **没有界面**：没有训练按钮、适配器状态页或删除入口；`adapters/<personaId>/` 目前请自己删除。
