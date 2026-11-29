@@ -34,10 +34,17 @@ targets:
     type: application
     platform: iOS
     # The directory holds Info.plist, the entitlements file and the Swift sources.
+    #
+    # Do NOT add an `info:` section here. That section makes XcodeGen
+    # *generate* MirraiShell/Info.plist from this file, which silently
+    # overwrites the hand-written one — and the keys it would drop
+    # (MirraiServerURL, UIBackgroundModes, the orientations) are exactly the
+    # ones the shell needs. The plist is source: INFOPLIST_FILE below points
+    # the build at it and XcodeGen leaves it alone.
     sources:
       - path: MirraiShell
-    info:
-      path: MirraiShell/Info.plist
+        excludes:
+          - Info.plist
     settings:
       base:
         # Placeholder only. Change it to a bundle id registered to your team.
