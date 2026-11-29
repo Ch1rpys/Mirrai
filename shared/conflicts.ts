@@ -19,6 +19,34 @@ export const CONFLICT_THEM_REPAIR_MIN = 0.4;
 
 const NEGATIVE = new Set(["distant", "melancholy"]);
 
+/**
+ * What makes a bad mood an actual fight, in the words themselves.
+ *
+ * The first version treated any distant or melancholy stretch as a
+ * conflict. On the real records that was wrong: people are distant
+ * when they are tired, melancholy when work went badly, and those
+ * stretches are not fights between the two of them. In the acceptance
+ * corpus 8 of 8 episodes mined for one persona were work/game
+ * complaints, and the cold and repair lines the profile then offered
+ * were unrelated greetings.
+ *
+ * So a fight now has to leave a trace in the words: an accusation, a
+ * cold-war word, or an apology/repair. Generic low mood ("烦得很")
+ * does not count. The window is the stretch itself plus the day after
+ * it — an apology often arrives the next morning, and a fight that
+ * never reaches words is not evidence a profile can use.
+ */
+// i18n:allow-input — the words the records use for a fight.
+const CONFLICT_WORDS =
+  /(吵架|吵过|吵了|冷战|不理我|不理你|别理我|生气|气死|气人|别气|消气|不气了|对不起|抱歉|我错了|我的错|原谅|和好|闹别扭|哄我|哄你|凶我|凶你|凶嘛|滚|分手|翻脸|骂我|骂你|骗我)/;
+// i18n:allow-input — the words a repair leaves, not a greeting.
+const REPAIR_WORDS =
+  /(对不起|抱歉|是我不好|我错了|我的错|原谅|和好|别气|消气|不气了|莫得事|没得事|哄你|哄我)/;
+
+/** How far around a cold stretch the words are looked for. */
+export const CONFLICT_EVIDENCE_BEFORE_MS = 6 * 3_600_000;
+export const CONFLICT_EVIDENCE_AFTER_MS = 24 * 3_600_000;
+
 export interface ConflictLine {
   role: string;
   content?: string | null;
@@ -115,6 +143,22 @@ function triggerAct(line: FlatLine | undefined): UserAct {
   if (!line) return "other";
   if (isUserAct(line.act)) return line.act;
   return labelUserActByRule(line.content) ?? "other";
+}
+
+/** Whether any line in the window says this was a fight. */
+function hasConflictEvidence(
+  lines: FlatLine[],
+  from: number,
+  to: number,
+): boolean {
+  return lines.some(
+    (row) => row.at >= from && row.at <= to && CONFLICT_WORDS.test(row.content),
+  );
+}
+
+/** The line that opens the way back, when it actually says sorry. */
+function repairLineOf(lines: FlatLine[], from: number, to: number): FlatLine | undefined {
+  return lines.find((row) => row.at >= from && row.at <= to && REPAIR_WORDS.test(row.content));
 }
 
 interface FlatLine {
@@ -224,6 +268,34 @@ export function mineConflictEpisodes(scenes: ConflictScene[]): ConflictEpisode[]
       continue;
     }
 
+    /**
+     * A bad mood is not a fight: the words have to say so.
+     *
+     * The window runs from a little before the turn that set it off to
+     * a day after the recovery, because the apology often comes the
+     * next morning. Without this gate the profile called every tired
+     * evening a conflict and offered "早呀" as the repair line.
+     */
+    const evidenceFrom = (triggerLine?.at ?? opener.at) - CONFLICT_EVIDENCE_BEFORE_MS;
+    const evidenceTo = recovered.at + CONFLICT_EVIDENCE_AFTER_MS;
+    if (!hasConflictEvidence(lines, evidenceFrom, evidenceTo)) {
+      i = recovery;
+      continue;
+    }
+    /**
+     * The repair line is the line that says sorry, not whatever line
+     * happens to follow the longest silence.
+     */
+    const repairEvidence = repairLineOf(
+      lines.filter((row) => row.role === "assistant"),
+      evidenceFrom,
+      evidenceTo,
+    );
+    const repairLine =
+      repairBy === "them"
+        ? (REPAIR_WORDS.test(afterLine.content) ? afterLine.content : repairEvidence?.content)
+        : undefined;
+
     episodes.push({
       startAt: opener.at,
       durationMin,
@@ -236,7 +308,7 @@ export function mineConflictEpisodes(scenes: ConflictScene[]): ConflictEpisode[]
       to,
       repairBy,
       ...(afterLine.id != null ? { repairRecordId: afterLine.id } : {}),
-      ...(repairBy === "them" ? { repairLine: afterLine.content } : {}),
+      ...(repairLine ? { repairLine } : {}),
       coldLines: coldFromStretch(lines, stretchStart, recovery),
       repairAccepted: repairBy === "me" && recovered.scene === afterLine.scene,
     });

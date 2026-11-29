@@ -13,6 +13,19 @@ export const DYNAMICS_MIN_TRANSITIONS = 30;
 export const DWELL_MIN_EPISODES = 5;
 /** A negative stretch that does not recover inside this gap is not one episode. */
 export const TRANSITION_MAX_GAP_MS = 48 * 3_600_000;
+/**
+ * How long one labelled negative line is trusted to describe the mood.
+ *
+ * The mood labels are sparse: distillation labels the lines it read,
+ * and the unlabelled lines between two labels were silently counted as
+ * "still in that mood". On the acceptance corpus one persona's
+ * melancholy "dwell" came out at 21.8 hours, while the labelled
+ * negative lines it was measured from were a 2–7 minute stretch in the
+ * middle of it. Eight hours is the longest fight these records contain
+ * and short enough that an unlabelled overnight gap is not silently a
+ * mood: past it the run ends and no dwell is counted.
+ */
+export const DWELL_MAX_LABEL_GAP_MS = 8 * 3_600_000;
 const NEGATIVE_STATES = ["distant", "melancholy"] as const;
 type NegativeState = (typeof NEGATIVE_STATES)[number];
 
@@ -106,7 +119,7 @@ function dwellMinutes(lines: Array<{ emotion: EmotionalState; at: number }>): Re
     let j = i + 1;
     let broken = false;
     while (j < lines.length && lines[j]!.emotion === start.emotion) {
-      if (lines[j]!.at - lines[j - 1]!.at > TRANSITION_MAX_GAP_MS) {
+      if (lines[j]!.at - lines[j - 1]!.at > DWELL_MAX_LABEL_GAP_MS) {
         broken = true;
         break;
       }
@@ -117,7 +130,7 @@ function dwellMinutes(lines: Array<{ emotion: EmotionalState; at: number }>): Re
       !broken &&
       end &&
       end.emotion !== start.emotion &&
-      end.at - lines[j - 1]!.at <= TRANSITION_MAX_GAP_MS
+      end.at - lines[j - 1]!.at <= DWELL_MAX_LABEL_GAP_MS
     ) {
       out[start.emotion].push((end.at - start.at) / 60_000);
     }

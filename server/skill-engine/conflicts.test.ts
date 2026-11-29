@@ -91,6 +91,39 @@ describe("mining the fights that used to go quiet", () => {
     expect(ack?.examples.every((example) => example.text === "嗯")).toBe(true);
   });
 
+  it("does not call a tired evening a fight when no word says so (B4.4)", () => {
+    /**
+     * The real records had eight "conflicts" for one persona, all of
+     * them work or game complaints: a continuous negative mood is not a
+     * fight with the other person. The words have to say so.
+     */
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        { role: "user", content: "今天加班累死了", timestamp: new Date(base), kind: "text", emotion: null },
+        { role: "assistant", content: "哦。", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "早呀", timestamp: new Date(base + 3 * 3_600_000), kind: "text", emotion: "warm" },
+      ],
+    ];
+    const episodes = mineConflictEpisodes(scenes);
+    expect(episodes).toEqual([]);
+  });
+
+  it("keeps the episode but drops a greeting as the repair line (B4.4)", () => {
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        { role: "user", content: "你是不是生气了", timestamp: new Date(base), kind: "text", emotion: null },
+        { role: "assistant", content: "哦。", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "早呀", timestamp: new Date(base + 3 * 3_600_000), kind: "text", emotion: "warm" },
+      ],
+    ];
+    const episodes = mineConflictEpisodes(scenes);
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]!.repairBy).toBe("them");
+    expect(episodes[0]!.repairLine).toBeUndefined();
+  });
+
   it("returns nothing when there are only two fights", () => {
     expect(mineConflicts(twoFights())).toBeNull();
   });
