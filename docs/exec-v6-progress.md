@@ -271,7 +271,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 ### 六、交接边界
 
-- 分支：`exec/v6`。本会话没有 push、没有合并、没有切回 `main`；`main` 仍是 `f71e77b`（没有被动过）。**注意**：远端存在一个陈旧的 `origin/exec/v6` 引用（`fc1e77f`，2026-11-22 的 WP14 提交，落后 129 个提交（验收时为 114；修复会话 HEAD `4db22dc` 时 `git rev-list --count origin/exec/v6..HEAD` = 129）），不是本会话建的，也没有删除——见偏差 603。
+- 分支：**2026-11-29 用户要求合并进 `main`**：`main` 从 `f71e77b` fast-forward 到 `253a6b49`（890 个提交，无冲突、无 merge commit），并已 push `origin/main`；`exec/v6` 同步到同一提交并 push `origin/exec/v6`。此前 `origin/exec/v6` 的陈旧引用问题（偏差 603）随这次推送消解。
 - 版本号：`package.json` 的 `version` 仍是 `1.3.0`；没有打新标签。发布说明草稿在 [`releases/v1.4.0-draft.md`](releases/v1.4.0-draft.md)。
 - 独立验收：P18.4（独立抽查，从每个工作包随机抽 3 条从头重跑 + 必查清单）**已于 2026-11-27 由另开的、不带实施上下文的验收会话完成**：每包抽 3 条（SHA-256 种子）共 57 条 + 必查 14 条（去重后 66 条）逐条重跑，全部通过；没有条目降级，1 条文档口径观察与 3 条环境/健壮性观察记在批次日志。本阶段 ⬜ 归零。验收发现 4 条低影响跟进项（A1 文档口径、egress 注释误报、空串备份口令、邮件主题换行），同日由实现会话处理：A1 补偏差 605，其余三条带回归测试修复（提交 02b25d6、b5e402d、da7ce1d，偏差 606–608）。（2026-11-27 的全程独立验收已经把 27 条状态改回 ⬜、6 条改为 🟡；它发现的问题与证据见批次日志。）
 - 数据：整个过程只用临时草稿库（用完都 `dropdb`）；`mirrai_live` 没有被写过。P18.2 冒烟取证时多跑了一条只读统计查询、连过一次 `mirrai_live`，见偏差 600。
@@ -1309,6 +1309,18 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 没有剩余待用户决定项。2026-11-29 用户已全部决定：偏差 610（`strip_period` 维持规则文字）、615（人脸扫描维持 40 张并补界面说明）保持现状；偏差 642 改为规则收紧并已实现（命名建筑分支加从句黑名单，误吞普通短句的例子修好，余量为楼名含黑名单词时只脱敏到门牌号）；偏差 626（服务端文案繁体）与 627（导入失败清理无真库用例）已修。决定原文与后果见「用户决定（2026-11-28）」小节最后五行。
 
 ## 批次日志
+
+### 阶段 4 · 收口 · 2026-11-29 · 合并 exec/v6 进 main（用户要求）
+
+**操作**：用户 2026-11-29 明确要求「全部 commit 然后 push」「可以 merge 进 main 了」。开工前 `git status` 干净；`main` 为 `f71e77b`（与 `origin/main` 一致），`exec/v6` 为 `253a6b49`（与 `origin/exec/v6` 一致，origin 已在早前会话更新到 `4226b97c`）。`git merge-base --is-ancestor main exec/v6` 为真，`main..exec/v6` = 890 个提交、`exec/v6..main` = 0，因此执行 **fast-forward 合并**：
+
+```
+git checkout main
+git merge --ff-only exec/v6      # f71e77b -> 253a6b49，无冲突、无 merge commit
+git push origin main             # f71e77b9..253a6b49
+```
+
+随后在 `main` 上补这条收口记录（`docs/HANDOFF.md`、本进度文件、本批次日志），再把 `exec/v6` fast-forward 到同一记录提交并 push，两个分支保持同一提交；最终 `main` 与 `origin/main` 一致、`exec/v6` 与 `origin/exec/v6` 一致。工作区干净，没有 force push、没有删分支、没有动 `mirrai_live`。合并前的功能与验证状态（781 文件 / 6863 用例、doc-links 118、B9.1 🟡 等）随提交一起进入 `main`，这里不再重复。
 
 ### 阶段 4 · 补充 · 2026-11-29 · 本机 1.7B MLX QLoRA 端到端实测（B9.1；结论：下载/4-bit 转换/训练/推理首次真跑通，发现并修掉 thinking 与健康检查两个问题；B9.1 仍 🟡）
 
