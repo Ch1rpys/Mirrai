@@ -19,12 +19,9 @@ import { loadAdapterDataset, loadAdapterSource } from "./data";
  */
 
 const userId = 9_960_000 + Math.floor(Math.random() * 10_000);
-const created: number[] = [];
 
 async function persona(name: string): Promise<number> {
-  const id = await createPersona({ userId, name });
-  created.push(id);
-  return id;
+  return createPersona({ userId, name });
 }
 
 function at(minutes: number): Date {
@@ -33,12 +30,9 @@ function at(minutes: number): Date {
 
 describe.skipIf(!process.env.DATABASE_URL)("the adapter's database read", () => {
   afterAll(async () => {
-    for (const id of created) {
-      await deleteUserAccount(userId).catch(() => undefined);
-      // The user row may not exist (the tests only need the id), so a
-      // failure here is not a real failure.
-      expect(typeof id).toBe("number");
-    }
+    // The user row may not exist (the tests only need the id), so a
+    // failure here is not a real failure.
+    await deleteUserAccount(userId).catch(() => undefined);
   });
 
   it("reads records, held-out lines, A/B pairs and rewrites", async () => {
