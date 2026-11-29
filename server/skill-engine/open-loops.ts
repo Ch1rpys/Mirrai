@@ -59,6 +59,13 @@ const SHARED = /(你|咱|我们|一起|老婆|宝宝|宝|陪你|带你|请你|�
 /** A closing line is not something left unfinished. */
 const CLOSING = /晚安|明天见|明天聊|下次聊|回头聊|先睡|睡了|拜拜|^早[。呀]?$|早点睡/i;
 
+/**
+ * A line about the past is not a plan for the future, even when it
+ * carries a future word elsewhere (“今天周六，我把昨天那卷胶片送去
+ * 扫了”). The acceptance corpus's chatty persona produced a lot of these.
+ */
+const PAST_TIME = /(昨天|昨晚|前天|刚才|上次|上周|上个月|之前|前阵子|今早|今天早上)/;
+
 /** The act was already reported as done — nothing is left open. */
 const ALREADY_DONE =
   /(已经|买好了|订好了|定了|到了|看完了|做完了|做好了|发了|去了|吃过了|弄好了|看完|做完|吃完)/;
@@ -79,6 +86,21 @@ function actPart(content: string): string {
 }
 
 /**
+ * Whether the only future content is a time filler.
+ *
+ * Exported because the measurement harness counts the old miner's
+ * candidates by the same definition the new gate uses.
+ */
+export function isTimeFillerOnly(content: string): boolean {
+  const text = String(content ?? "");
+  FILLER.lastIndex = 0;
+  const hasFiller = FILLER.test(text);
+  FILLER.lastIndex = 0;
+  if (!hasFiller) return false;
+  return !CONCRETE.test(actPart(text));
+}
+
+/**
  * The three gates, in order: their own line, a future time, a
  * commitment — then the small-talk filters, so “等你”, “下次再说”,
  * “明天见” and a question do not pass as promises.
@@ -89,6 +111,7 @@ export function isOpenLoopCandidate(row: OpenLoopMessage): boolean {
   if (!content) return false;
   if (QUESTION.test(content)) return false;
   if (CLOSING.test(content)) return false;
+  if (PAST_TIME.test(content)) return false;
   if (ALREADY_DONE.test(content)) return false;
   if (NOT_THEIR_PLAN.test(content)) return false;
   if (DECLINED.test(content)) return false;
@@ -104,12 +127,7 @@ export function isOpenLoopCandidate(row: OpenLoopMessage): boolean {
    * acceptance corpus was full of: "要得我等你", "下次再说". Keep a line
    * that still says what they will do after the filler is cut.
    */
-  FILLER.lastIndex = 0;
-  if (FILLER.test(content)) {
-    FILLER.lastIndex = 0;
-    const rest = actPart(content);
-    if (!CONCRETE.test(rest)) return false;
-  }
+  if (isTimeFillerOnly(content)) return false;
   return true;
 }
 

@@ -131,6 +131,19 @@ describe("corpus v2 precision fixtures", () => {
     expect(kept).toEqual([]);
   });
 
+  it("drops a line about the past even when it carries a future word", () => {
+    // From the big corpus's chatty persona: a Saturday report about
+    // yesterday's film errand was mined as a plan because 周六/拍 are in
+    // the future/commitment sets. The past-time words rule it out.
+    for (const line of [
+      "今天周六，我把昨天那卷胶片送去扫了。",
+      "昨晚绕去公司楼下拍的。等你的时候顺手试了一张。",
+      "我在看上次展览的票根，发现周末那组拍得还行。",
+    ]) {
+      expect(isOpenLoopCandidate({ role: "assistant", content: line })).toBe(false);
+    }
+  });
+
   it("keeps one promise when the same sentence is said repeatedly", () => {
     // A pet phrase repeated with different punctuation is one open loop,
     // not one per line.
