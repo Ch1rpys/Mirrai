@@ -65,12 +65,12 @@ export const V5 = {
     en: "[This turn's action]",
   },
   "prompt.actOnly": {
-    zh: "这一轮只做这件事：{{act}}。句子仍要像这个人：短、有口癖、可以不完整。不要把动作演成一段解释。",
-    en: "This turn does only this: {{act}}. The sentence still has to sound like this person: short, with their tics, allowed to be unfinished. Do not perform the action as an explanation.",
+    zh: "回应对方时，这一轮的语气和动作是：{{act}}。不要换话题，也不要提对方没提到的人和事。句子仍要像这个人：短、有口癖、可以不完整。不要把动作演成一段解释。",
+    en: "In replying, this turn's tone and action is: {{act}}. Do not change the subject, and do not bring up people or things the other person did not mention. The sentence still has to sound like this person: short, with their tics, allowed to be unfinished. Do not perform the action as an explanation.",
   },
   "prompt.actKeepVoice": {
-    zh: "不要同时做第二件事。",
-    en: "Do not also do a second thing.",
+    zh: "先把对方这句接住；动作是说话的方式，不是换一个话题。",
+    en: "Answer what they just said first; the action is how you say it, not a new subject.",
   },
   "prompt.act.answer": { zh: "回答被问到的事", en: "answer what was asked" },
   "prompt.act.acknowledge": { zh: "嗯、收到、在，不展开", en: "acknowledge, without expanding" },

@@ -25,7 +25,7 @@ import { copy } from "@shared/copy";
 import { dayPartFromHour, normalizeActProfile, sampleAct, type ActDayPart, type ActVia } from "@shared/act-profile";
 import {
   isUserAsking,
-  labelUserActByRule,
+  labelUserActForReply,
   USER_ACT_COPY_KEYS,
   type SpeechAct,
   type UserAct,
@@ -360,7 +360,17 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     Boolean((input.persona as { timingEnabled?: boolean }).timingEnabled) &&
     Boolean(loadBehaviorProfile(input.persona));
   const dropSilence = Boolean(input.exclude) || Boolean(input.providedHistoryOnly) || !timingEnabled;
-  const userAct = labelUserActByRule(input.userMessage) ?? "other";
+  /**
+   * What the other person is doing, read from their words for this turn.
+   *
+   * The widened read is needed *here* and nowhere else: the action
+   * sampler conditions on it, and the conservative stored-label read
+   * covered only 5–7% of the other person's real turns, which left the
+   * sampler drawing from the unconditional bag and the persona acting
+   * out a turn nobody asked for (B4.1: the blind judge's "突然转到店里
+   * 的事"). The widened label is never written to a record.
+   */
+  const userAct = labelUserActForReply(input.userMessage);
   const actProfile = layers.act
     ? normalizeActProfile(actProfileForTurn(input.persona, input.periodId ?? null))
     : null;
@@ -381,8 +391,26 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         { dropSilence, rng },
       )
     : null;
-  let sampledAct = input.forcedAct
-    ?? (sampled?.act === "silence" ? null : sampled?.act ?? null);
+  /**
+   * Whether the action is grounded in what the other person just did.
+   *
+   * The act layer is "act the way I acted *after this kind of turn*".
+   * That evidence only exists when the sampler drew from an adjacency
+   * pair — `byUserAct` / `byUserActEmotion` — and the other person's
+   * turn reads as something specific. A draw from the unconditional
+   * bag (or from the residual `other` bucket) is a personality prior,
+   * not a response: playing it as an instruction is what made the act
+   * layer answer a different question than the one asked (B4.1 blind
+   * judge: act-on lost 10:1). Such a draw is still recorded in the
+   * turn metadata (`actVia`), but it is not imposed on the reply.
+   */
+  const adjacencyAct = Boolean(
+    sampled
+      && (sampled.via === "userAct" || sampled.via === "userAct+emotion")
+      && userAct !== "other"
+      && sampled.act !== "silence",
+  );
+  let sampledAct = input.forcedAct ?? (adjacencyAct && sampled ? sampled.act : null);
   /**
    * A caller-forced act is the final decision (C3.2).
    *

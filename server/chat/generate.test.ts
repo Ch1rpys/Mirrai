@@ -183,7 +183,18 @@ function personaWithTeaseClusters() {
   const row = persona();
   row.personaData = {
     personality: "温柔",
-    actProfile: { samples: 80, unconditional: { tease: 80 }, buckets: [] },
+    /**
+     * The act layer only fires when the sampler drew from an adjacency
+     * pair (B4.1): an act from the unconditional bag is a prior about
+     * the person, not a response to this turn, and is no longer
+     * imposed on the reply.
+     */
+    actProfile: {
+      samples: 80,
+      unconditional: { tease: 80 },
+      buckets: [],
+      byUserAct: { ask: { tease: 80 } },
+    },
   };
   row.styleProfile = {
     version: 1,
@@ -318,7 +329,12 @@ describe("the shared generation path", () => {
     const withActs = persona();
     withActs.personaData = {
       personality: "温柔",
-      actProfile: { samples: 80, unconditional: { tease: 80 }, buckets: [] },
+      actProfile: {
+        samples: 80,
+        unconditional: { tease: 80 },
+        buckets: [],
+        byUserAct: { ask: { tease: 80 } },
+      },
     };
     const sharedSeed = "shared-turn-seed";
     for await (const _ of runConversation({
@@ -456,7 +472,16 @@ describe("the shared generation path", () => {
     const withActs = persona();
     withActs.personaData = {
       personality: "温柔",
-      actProfile: { samples: 80, unconditional: { tease: 80 }, buckets: [] },
+      /**
+       * Adjacency evidence, because an ungrounded draw is no longer
+       * imposed on the reply (B4.1).
+       */
+      actProfile: {
+        samples: 80,
+        unconditional: { tease: 80 },
+        buckets: [],
+        byUserAct: { ask: { tease: 80 } },
+      },
     };
     const input = {
       persona: withActs,
@@ -488,6 +513,65 @@ describe("the shared generation path", () => {
       "suppressions",
       "exemplars",
     ]);
+  });
+
+  it("does not impose an action the sampler drew without adjacency evidence (B4.1)", async () => {
+    /**
+     * A draw from the unconditional bag is a prior about how this
+     * person talks, not a response to what the other person just did.
+     * Playing it as "this turn does only this" is how the act layer
+     * answered a different question than the one asked — the blind
+     * judge called it "突然转到店里的事" and preferred act-off 10:1.
+     * Ungrounded draws are recorded in the metadata but not imposed.
+     */
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: { samples: 80, unconditional: { share: 80 }, buckets: [] },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      userMessage: "今天天气不错",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "ungrounded:1",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.sampledAct).toBeNull();
+    expect(plan.layersUsed).toContain("act");
+    expect(plan.actVia).toBe("unconditional");
+    expect(prompt).not.toContain(copy("zh", "prompt.actHeading"));
+  });
+
+  it("plays an action the sampler drew from what the other person did (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { share: 80 },
+        buckets: [],
+        byUserAct: { ask: { answer: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "grounded:1",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.userAct).toBe("ask");
+    expect(plan.sampledAct).toBe("answer");
+    expect(plan.actVia).toBe("userAct");
+    expect(prompt).toContain(copy("zh", "prompt.actHeading"));
   });
 
   it("samples against userAct ask when the message is 在吗", async () => {
@@ -568,7 +652,7 @@ describe("the shared generation path", () => {
     ]);
     const common = {
       userId: 1,
-      userMessage: "你今天怎么样呀",
+      userMessage: "你今天怎么样呀？",
       history: CONTEXT,
       now: NOW,
       locale: "zh" as const,
@@ -590,7 +674,12 @@ describe("the shared generation path", () => {
     const plain = persona();
     plain.personaData = {
       personality: "温柔",
-      actProfile: { samples: 80, unconditional: { tease: 80 }, buckets: [] },
+      actProfile: {
+        samples: 80,
+        unconditional: { tease: 80 },
+        buckets: [],
+        byUserAct: { ask: { tease: 80 } },
+      },
     };
     const unnarrowed = await planTurn({ ...common, persona: plain, seed: "narrow:on" });
     const unnarrowedSent = JSON.stringify(unnarrowed.messages);

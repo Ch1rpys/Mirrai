@@ -104,7 +104,7 @@ const ACKNOWLEDGE =
   /^(嗯+|哦+|噢+|啊+|好+|在+|行+|收到|好的|好吧|ok+|okay|got it|yes|yeah|yep|mm+|mhm)[。.!！?？…~～]*$/i;
 
 const LOGISTICS =
-  /(明天|后天|今晚|中午|晚上|早上|周[一二三四五六日天]|星期[一二三四五六日天]|几点|\d+\s*点|见面|到了|出发|过来|过去|地址|地点|地铁|车站|tomorrow|tonight|o'?clock|meet (up|at)|on the way)/i;
+  /(明天|后天|今晚|中午|晚上|早上|周[一二三四五六日天]|星期[一二三四五六日天]|几点|\d+\s*点|见面|到了|出发|过来|过去|地址|地点|地铁|车站|楼下|门口|tomorrow|tonight|o'?clock|meet (up|at)|on the way)/i;
 
 const REPAIR = /(对不起|抱歉|我错了|是我不好|sorry|i was wrong|forgive me)/i;
 const AFFECTION = /(爱你|想你|抱抱|亲亲|想死你了|love you|miss you|hug)/i;
@@ -112,6 +112,18 @@ const COMFORT = /(没事的|别难过|别怕|辛苦了|会好的|我在|there th
 const ADVISE = /(你可以|你应该|建议你|不如|最好|you should|you could|maybe you|why don'?t you)/i;
 const TEASE = /(哈哈+|开玩笑|损你|傻|笨|lol+|haha+|lmao)/i;
 const SHARE_SELF = /^(我|俺|咱).{2,}/;
+/**
+ * Complaints, for conditioning a reply (not for the stored labels).
+ *
+ * A model label is the authority for a record; these words are only
+ * used to decide, at reply time, what the person on the other side is
+ * doing. They are deliberately broad: the cost of missing a complaint
+ * is an action picked from the wrong distribution, and the cost of
+ * over-reading one is a reply that stays in the situation.
+ */
+// i18n:allow-input — the words the records actually use.
+const COMPLAIN =
+  /(烦|累死|气死|生气|讨厌|受不了|加班|无语|崩溃|郁闷|难受|不舒服|好累|太累|倒霉|醉了|被骂|挨骂|吵架|冷战|不理我|不想理)/;
 
 /**
  * Labels a line from the words alone, when the words are enough.
@@ -144,7 +156,10 @@ export function labelSpeechActByRule(
   if (REPAIR.test(trimmed)) return "repair";
   if (options?.precisionOnly) return null;
 
-  if (LOGISTICS.test(trimmed) && (/\d|点|见|到|来|meet|at /i.test(trimmed))) {
+  if (
+    LOGISTICS.test(trimmed)
+    && /\d|点|见|到|来|楼|门|站|路|meet|at /i.test(trimmed)
+  ) {
     return "logistics";
   }
   if (COMFORT.test(trimmed)) return "comfort";
@@ -193,6 +208,50 @@ export function isUserAsking(text: string | null | undefined): boolean {
   return /^(怎么|为什么|哪|谁|几|吗|么|what|why|where|when|who|how|is |are |do |did |can )/i.test(
     trimmed,
   );
+}
+
+/**
+ * What the other person is doing, for choosing the reply's action.
+ *
+ * `labelUserActByRule` is deliberately conservative: a line it cannot
+ * read stays unlabelled, and distillation asks a model for a label
+ * later, because a wrong label stored on a record is worse than no
+ * label. A reply does not have that option — it has to choose an
+ * action now — and the act sampler can only condition on what the
+ * other person did when it has some idea of it.
+ *
+ * This matters on real records: the conservative rules covered 5–7% of
+ * the other person's turns in the acceptance corpus, so almost every
+ * reply drew its action from the unconditional bag, which is how an
+ * unasked-for action hijacked the answer (the blind judge's "突然转到
+ * 店里的事"). The same word rules are widened here to the acts the
+ * records actually contain. The label is only used to choose this
+ * turn's action; it is never stored on a record.
+ *
+ * Never returns null: a line that reads as nothing in particular is
+ * `other`, and the caller treats that as no adjacency evidence.
+ */
+export function labelUserActForReply(text: string | null | undefined): UserAct {
+  const labelled = labelUserActByRule(text);
+  if (labelled) return labelled;
+  const trimmed = toSimplified(String(text ?? "").trim());
+  if (!trimmed) return "other";
+  /**
+   * A complaint is read before a self-share: "我好烦" is both, and the
+   * reply to a complaint is comfort, not a story of their own.
+   */
+  if (COMPLAIN.test(trimmed)) return "complain";
+  if (
+    LOGISTICS.test(trimmed)
+    && /\d|点|见|到|来|楼|门|站|路|meet|at /i.test(trimmed)
+  ) {
+    return "logistics";
+  }
+  if (COMFORT.test(trimmed)) return "comfort";
+  if (ADVISE.test(trimmed)) return "advise";
+  if (TEASE.test(trimmed) && !REPAIR.test(trimmed)) return "tease";
+  if (SHARE_SELF.test(trimmed) && !/[?？]$/.test(trimmed)) return "share";
+  return "other";
 }
 
 const ACT_COPY_KEYS: Record<SpeechAct, `prompt.act.${SpeechAct}`> = {

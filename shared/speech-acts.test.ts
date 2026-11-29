@@ -6,6 +6,7 @@ import {
   isUserAsking,
   labelSpeechActByRule,
   labelUserActByRule,
+  labelUserActForReply,
   renderActInstruction,
 } from "./speech-acts";
 
@@ -66,6 +67,52 @@ describe("labelling the other person's line from the words", () => {
 
   it("leaves an ordinary statement unlabelled", () => {
     expect(labelUserActByRule("我今天去了图书馆")).toBeNull();
+  });
+});
+
+/**
+ * The widened read used only to condition a reply's action.
+ *
+ * The conservative label keeps an unreadable line unlabelled (the
+ * stored label must be right, or absent). The reply has to choose now,
+ * and on the real records the conservative rules covered 5–7% of the
+ * other person's turns, so almost every reply drew its action from the
+ * unconditional bag — the defect the blind judge saw as the persona
+ * changing the subject. This read is allowed to guess; it is never
+ * stored.
+ */
+describe("reading the other person's act for the reply", () => {
+  it("keeps the conservative labels it already knew", () => {
+    expect(labelUserActForReply("在吗")).toBe("ask");
+    expect(labelUserActForReply("嗯")).toBe("acknowledge");
+    expect(labelUserActForReply("对不起")).toBe("repair");
+    expect(labelUserActForReply("想你")).toBe("affection");
+  });
+
+  it("reads a complaint, so the action can be conditioned on it", () => {
+    expect(labelUserActForReply("今天加班到十点 累死了")).toBe("complain");
+    expect(labelUserActForReply("烦得很")).toBe("complain");
+    expect(labelUserActForReply("胃不舒服")).toBe("complain");
+  });
+
+  it("reads a plan or a place as logistics", () => {
+    expect(labelUserActForReply("明天下午三点见")).toBe("logistics");
+    expect(labelUserActForReply("我在楼下了")).toBe("logistics");
+  });
+
+  it("reads a self-share as share", () => {
+    expect(labelUserActForReply("我今天去了图书馆")).toBe("share");
+    expect(labelUserActForReply("我刚收工 今晚雾很大")).toBe("share");
+  });
+
+  it("reads teasing as tease and never as repair", () => {
+    expect(labelUserActForReply("哈哈哈你太笨了")).toBe("tease");
+  });
+
+  it("still returns other for a line with nothing in it", () => {
+    expect(labelUserActForReply("")).toBe("other");
+    expect(labelUserActForReply("哦")).toBe("acknowledge");
+    expect(labelUserActForReply("嗯嗯")).toBe("acknowledge");
   });
 });
 
