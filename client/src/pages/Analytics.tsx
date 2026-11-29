@@ -382,11 +382,17 @@ export default function Analytics() {
           <CounselorExport />
         </ChartCard>
 
-        <ChartCard title={t("wellbeing.title")}>
+        {/*
+          * No wrapper title: these two components carry their own
+          * heading (the goodbye page uses GraduationReasons without a
+          * wrapper too). With one, the page printed 最近的你 and
+          * 应用什么时候会建议告别 twice, one right under the other.
+          */}
+        <ChartCard>
           <WellbeingTrends />
         </ChartCard>
 
-        <ChartCard title={t("graduationReasons.title")}>
+        <ChartCard>
           <GraduationReasons />
         </ChartCard>
 
@@ -422,7 +428,13 @@ export default function Analytics() {
   );
 }
 
-function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
+/**
+ * A section of the page.
+ *
+ * The title is optional because two of the sections below are components
+ * that render their own heading: a wrapper title doubled it on screen.
+ */
+function ChartCard({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
     <motion.section
       initial="hidden"
@@ -431,7 +443,7 @@ function ChartCard({ title, children }: { title: string; children: React.ReactNo
       variants={fadeUp}
       className="surface p-4 sm:p-5"
     >
-      <h2 className="section-title mb-5">{title}</h2>
+      {title ? <h2 className="section-title mb-5">{title}</h2> : null}
       {children}
     </motion.section>
   );

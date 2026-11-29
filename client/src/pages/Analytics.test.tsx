@@ -27,13 +27,21 @@ const overview = {
   isError: false,
 };
 
-vi.mock("@/components/v6/WellbeingTrends", () => ({
-  default: () => <div data-testid="wellbeing-trends" />,
-}));
+/**
+ * The two components that carry their own heading.
+ *
+ * They render the same title the page's wrapper used to render, which is
+ * how the duplicate heading on the page is visible to this test.
+ */
+vi.mock("@/components/v6/WellbeingTrends", async () => {
+  const { translate } = await import("@/i18n");
+  return { default: () => <h2>{translate("zh", "wellbeing.title")}</h2> };
+});
 
-vi.mock("@/components/v6/GraduationReasons", () => ({
-  default: () => <div data-testid="graduation-reasons" />,
-}));
+vi.mock("@/components/v6/GraduationReasons", async () => {
+  const { translate } = await import("@/i18n");
+  return { default: () => <h2>{translate("zh", "graduationReasons.title")}</h2> };
+});
 
 vi.mock("@/components/v6/CounselorExport", () => ({
   default: () => <div data-testid="counselor-export" />,
@@ -147,6 +155,14 @@ describe("the statistics page", () => {
     render(<Analytics />);
     expect(screen.getByText(translate("zh", "report.title", { name: "小满" }))).toBeInTheDocument();
     expect(screen.queryByText(translate("zh", "report.title", { name: "没有记录" }))).not.toBeInTheDocument();
+  });
+
+  it("does not print a section title twice", () => {
+    // Both components render their own heading; the wrapper rendered the
+    // same one again, so the page said 最近的你 twice in a row.
+    render(<Analytics />);
+    expect(screen.getAllByText(translate("zh", "wellbeing.title"))).toHaveLength(1);
+    expect(screen.getAllByText(translate("zh", "graduationReasons.title"))).toHaveLength(1);
   });
 
   it("does not keep a longest-streak tile", () => {
