@@ -1,66 +1,88 @@
 /**
- * The tone summary the local adapter writes from the records (B9.1).
+ * The quantized tone reference the local-adapter voice mode adds to the prompt (B9.1).
  *
- * The per-turn sample (see `voice-hint.ts`) only sees the last few messages.
- * This module is the other half the user asked for: when records arrive
- * (first import and every later append), the local adapter reads as much of
- * the record as fits its context, writes a summary of *how the person talks*
- * — line length, bursts, particles, punctuation, address forms, catchphrases
- * — and that summary is stored next to that persona. Every reply afterwards
- * carries it as a persistent style reference in the system prompt of the
- * configured model, which still writes the whole reply.
+ * The first version of this module asked the local adapter to *write* a prose
+ * summary of the records ("short lines, uses 呀, sends one or two messages
+ * in a row, likes pudding and 杨枝甘露"). That summary was injected into the
+ * strong model's system prompt as a tone reference, but it also carried
+ * entities, foods, names, places and events from the records. Measured
+ * consequences (b9.md §3-4): the strong model copied some of that content,
+ * and voice-reference mode was 16:20 against the plain strong model.
  *
- * Choices that matter:
+ * This version removes the generated text entirely: the reference is
+ * *computed* from the records, and it contains only quantized style axes —
+ * line-length buckets, burst sizes, the particle set, ending-punctuation
+ * rates, comma density, the newline rate, and laugh/emoji rates. There is no
+ * free text for content to hide in:
  *
- *  - the summary is *derived text*, stored on disk under the data root
+ *   - every number is a rounded share from `measureFingerprint` (the same
+ *     measurement B3 uses) and from the speaker runs in the records;
+ *   - the only words that can appear are the fixed axis labels and the
+ *     single-character particles from `PARTICLES`;
+ *   - {@link isStyleOnlySummary} rejects anything outside that vocabulary,
+ *     so a future change cannot smuggle record content in silently;
+ *   - the whole card is capped at {@link VOICE_PROFILE_SUMMARY_CHARS}
+ *     (~120) so it stays a small, readable parameter block.
+ *
+ * Other choices that matter:
+ *
+ *  - the card is *derived data*, stored on disk under the data root
  *    (`adapter-voice/<personaId>.json`, 0600), never in the database and
  *    never in the repository;
  *  - an encrypted account is skipped: a plaintext summary of its records on
  *    disk would contradict what enabling encryption promises;
  *  - records are versioned (`recordsVersion`); when the version moves the
- *    summary is regenerated in the background and the old one keeps being
- *    used until the new one exists;
- *  - "as much as possible" reads the whole record as a paged stream and
- *    samples it evenly down to 4,000 text lines / 12,000 characters (plus
- *    the last 200 lines), because the local model's context is finite;
+ *    card is regenerated and the old one keeps being used until the new one
+ *    exists;
+ *  - the record is read as a paged stream; whole bursts of the persona's
+ *    own lines (plus the row that separates them from the previous burst)
+ *    are sampled evenly down to {@link VOICE_PROFILE_MAX_LINES} lines, so
+ *    the burst and length axes are measured on real runs, not on lines that
+ *    were glued together by sampling;
  *  - any failure means "no summary" (or the previous one), never a failed
  *    import or a failed turn.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { copy, type Locale } from "@shared/copy";
+import type { Locale } from "@shared/copy";
+import {
+  LENGTH_HIST_MAX,
+  MIN_FINGERPRINT_SAMPLES,
+  PARTICLES,
+  measureFingerprint,
+  type EndingClass,
+  type StyleFingerprint,
+} from "@shared/style-fingerprint";
 import { asMaterial } from "../_core/material";
 import * as db from "../db";
 import { resolveDataRoot } from "../bootstrap/bootstrap";
 import { isEncryptionEnabled } from "../encryption/lock";
-import { resolveAdapterAvailability, type AdapterInference } from "./inference";
-import { createLocalAdapterProvider } from "./local-provider";
-import type { LLMProvider } from "../llm/types";
+import { resolveAdapterAvailability } from "./inference";
 
-export const VOICE_PROFILE_VERSION = 1;
-/** How many text lines the summary input keeps at most. */
-export const VOICE_PROFILE_MAX_LINES = 4_000;
-/** The character budget of the summary input (the local context is finite). */
-export const VOICE_PROFILE_INPUT_CHARS = 12_000;
-/** A record with fewer text lines than this is not summarised. */
-export const VOICE_PROFILE_MIN_LINES = 40;
-/** The most the summary may add to the system prompt. */
-export const VOICE_PROFILE_SUMMARY_CHARS = 600;
-/** A background summary may take longer than a turn; it is not on the reply path. */
-export const VOICE_PROFILE_TIMEOUT_MS = 120_000;
-export const VOICE_PROFILE_MAX_TOKENS = 400;
-export const VOICE_PROFILE_TEMPERATURE = 0.4;
-/** A line longer than this is cut for the summary input. */
-export const VOICE_PROFILE_LINE_CHARS = 500;
+/**
+ * Bumped from 1 to 2 when the card stopped being model-written prose.
+ *
+ * A version-1 file may contain entities from the records; `readVoiceProfile`
+ * refuses it, so an old leaky summary is never injected again and the next
+ * turn regenerates the quantized card.
+ */
+export const VOICE_PROFILE_VERSION = 2;
+/** How many record lines the sampled read keeps at most. */
+export const VOICE_PROFILE_MAX_LINES = 20_000;
+/** A record with fewer of the persona's own text lines is not summarised. */
+export const VOICE_PROFILE_MIN_LINES = MIN_FINGERPRINT_SAMPLES;
+/** The most the card may add to the system prompt, in code points. */
+export const VOICE_PROFILE_SUMMARY_CHARS = 120;
 
 export interface AdapterVoiceProfile {
-  version: 1;
+  version: 2;
   personaId: number;
-  /** The records version the summary was generated from. */
+  /** The records version the card was generated from. */
   recordsVersion: string;
   locale: Locale;
+  /** Quantized style axes only; see {@link isStyleOnlySummary}. */
   summary: string;
-  /** How many record lines went into it (after sampling). */
+  /** How many of the persona's own text lines went into it. */
   sourceLines: number;
   generatedAt: string;
 }
@@ -71,7 +93,26 @@ export interface ToneRecordRow {
   kind?: string | null;
 }
 
-/** The directory the summaries live in, next to the adapter weights. */
+/** How many lines the persona sent in a row (a burst). Shares, 0-1. */
+export interface VoiceBurstStats {
+  /** How many bursts were measured. */
+  bursts: number;
+  oneLine: number;
+  twoLines: number;
+  threePlus: number;
+}
+
+/** Everything the card is rendered from: the fingerprint plus burst data. */
+export interface VoiceStyleStats {
+  fingerprint: StyleFingerprint;
+  burst: VoiceBurstStats;
+  /** Share of the persona's lines that contain an explicit line break. */
+  newlineRate: number;
+  /** How many of the persona's own text lines were measured. */
+  assistantLines: number;
+}
+
+/** The directory the cards live in, next to the adapter weights. */
 export function voiceProfileDirectory(dataRoot = resolveDataRoot()): string {
   return path.join(dataRoot, "adapter-voice");
 }
@@ -84,10 +125,10 @@ export function voiceProfilePath(personaId: number, dataRoot = resolveDataRoot()
 }
 
 /**
- * Reads a stored summary.
+ * Reads a stored card.
  *
- * A corrupt file, another persona's id or an unknown version is "no
- * summary", not an error a turn has to handle.
+ * A corrupt file, another persona's id, an old (leaky) version or an
+ * unknown version is "no summary", not an error a turn has to handle.
  */
 export function readVoiceProfile(
   personaId: number,
@@ -106,8 +147,9 @@ export function readVoiceProfile(
   if (row.version !== VOICE_PROFILE_VERSION) return null;
   if (row.personaId !== personaId) return null;
   if (typeof row.recordsVersion !== "string" || !row.recordsVersion) return null;
-  if (row.locale !== "zh" && row.locale !== "en") return null;
+  if (row.locale !== "zh" && row.locale !== "en" && row.locale !== "zh-Hant") return null;
   if (typeof row.summary !== "string" || !row.summary.trim()) return null;
+  if (!isStyleOnlySummary(row.summary)) return null;
   const sourceLines = typeof row.sourceLines === "number" && Number.isFinite(row.sourceLines)
     ? Math.max(0, Math.round(row.sourceLines))
     : 0;
@@ -123,7 +165,7 @@ export function readVoiceProfile(
   };
 }
 
-/** Writes a summary, creating the directory. Replaces an older one. */
+/** Writes a card, creating the directory. Replaces an older one. */
 export function writeVoiceProfile(
   profile: AdapterVoiceProfile,
   dataRoot = resolveDataRoot(),
@@ -134,161 +176,266 @@ export function writeVoiceProfile(
   return file;
 }
 
+/** A line the persona themselves sent as text. */
+function isAssistantTextRow(row: ToneRecordRow): boolean {
+  return row.role === "assistant"
+    && (row.kind ?? "text") === "text"
+    && typeof row.content === "string"
+    && row.content.trim().length > 0;
+}
+
 /**
- * The text lines the summary is made from.
+ * Counts how many lines the persona sent in a row.
  *
- * Only text lines the persona themselves sent are used. When the record is
- * long, the lines are sampled evenly across the whole record (not only the
- * recent ones) and the join stops at the character budget.
+ * The input must be in record order and must include the other person's
+ * rows (and any non-text row) as separators; that is how a burst ends.
  */
-export function selectToneSample(
-  rows: ToneRecordRow[],
-  options: { maxLines?: number; inputChars?: number; lineChars?: number } = {},
-): { lines: string[]; text: string; total: number } {
-  const maxLines = Math.max(1, options.maxLines ?? VOICE_PROFILE_MAX_LINES);
-  const inputChars = Math.max(1, options.inputChars ?? VOICE_PROFILE_INPUT_CHARS);
-  const lineChars = Math.max(1, options.lineChars ?? VOICE_PROFILE_LINE_CHARS);
-  const lines: string[] = [];
+export function burstStatsOf(rows: ToneRecordRow[]): VoiceBurstStats {
+  let bursts = 0;
+  let oneLine = 0;
+  let twoLines = 0;
+  let threePlus = 0;
+  let current = 0;
+  const flush = (): void => {
+    if (current === 0) return;
+    bursts += 1;
+    if (current === 1) oneLine += 1;
+    else if (current === 2) twoLines += 1;
+    else threePlus += 1;
+    current = 0;
+  };
   for (const row of rows) {
-    if (row.role !== "assistant") continue;
-    if ((row.kind ?? "text") !== "text") continue;
-    const content = typeof row.content === "string"
-      ? row.content.replace(/\s+/g, " ").trim()
-      : "";
-    if (!content) continue;
-    lines.push(Array.from(content).slice(0, lineChars).join(""));
+    if (isAssistantTextRow(row)) current += 1;
+    else flush();
   }
-  const total = lines.length;
-  const step = Math.max(1, Math.ceil(total / maxLines));
-  const sampled: string[] = [];
-  const seen = new Set<string>();
-  for (let index = 0; index < total; index += step) {
-    const line = lines[index]!;
-    sampled.push(line);
-    seen.add(line);
-  }
-  // Keep the most recent stretch too: a summary that never saw the last
-  // months would miss how they talk now.
-  const recentCount = Math.min(sampled.length, Math.max(1, Math.floor(maxLines / 10)));
-  for (let index = Math.max(0, total - recentCount); index < total; index += 1) {
-    const line = lines[index]!;
-    if (!seen.has(line)) {
-      sampled.push(line);
-      seen.add(line);
-    }
-  }
-  let text = "";
-  for (const line of sampled) {
-    if (text.length + line.length + 1 > inputChars) break;
-    text += `${text ? "\n" : ""}${line}`;
-  }
-  return { lines: sampled, text, total };
+  flush();
+  const share = (count: number): number => (bursts === 0 ? 0 : count / bursts);
+  return { bursts, oneLine: share(oneLine), twoLines: share(twoLines), threePlus: share(threePlus) };
 }
-
-/** The prompt the local adapter answers for the summary. */
-export function buildToneSummaryMessages(locale: Locale, text: string): Array<{ role: "system" | "user"; content: string }> {
-  return [
-    { role: "system", content: copy(locale, "prompt.adapterVoiceSummaryInstruction") },
-    {
-      role: "user",
-      content: `${copy(locale, "prompt.adapterVoiceSummaryRecords")}\n${text}`,
-    },
-  ];
-}
-
-const MATERIAL_TAG = /<\s*\/?\s*persona_data\s*>/gi;
 
 /**
- * Cleans the summary the local model wrote.
+ * Measures the quantized style axes from record rows.
  *
- * It is prose, so line breaks and bullet points stay; code fences, wrapping
- * quotes and prompt-tag spellings do not. Long output is capped.
+ * Returns null when the record is too small to measure: a style card drawn
+ * from a handful of lines would be noise, so an empty/small fingerprint
+ * means "no hint" instead.
  */
-export function sanitizeVoiceProfileSummary(
-  raw: string,
-  maxChars = VOICE_PROFILE_SUMMARY_CHARS,
-): string | null {
-  let text = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
-  if (!text) return null;
-  text = text.replace(/^```[A-Za-z0-9_-]*\n?/, "").replace(/\n?```$/, "").trim();
-  const wrappers: Array<[string, string]> = [
-    ['"', '"'],
-    ["'", "'"],
-    ["“", "”"],
-  ];
-  for (const [open, close] of wrappers) {
-    if (text.length > open.length + close.length && text.startsWith(open) && text.endsWith(close)) {
-      text = text.slice(open.length, text.length - close.length).trim();
-      break;
-    }
+export function measureVoiceStyle(rows: ToneRecordRow[]): VoiceStyleStats | null {
+  const assistantLines = rows.filter(isAssistantTextRow).length;
+  if (assistantLines < VOICE_PROFILE_MIN_LINES) return null;
+  const fingerprint = measureFingerprint(rows, { role: "assistant" });
+  if (!fingerprint) return null;
+  const newlineLines = rows.filter(
+    (row) => isAssistantTextRow(row) && row.content.includes("\n"),
+  ).length;
+  return {
+    fingerprint,
+    burst: burstStatsOf(rows),
+    newlineRate: newlineLines / assistantLines,
+    assistantLines,
+  };
+}
+
+function sharePercent(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function codePointLength(text: string): number {
+  return Array.from(text).length;
+}
+
+const LENGTH_BUCKETS: Array<{ from: number; to: number; zh: string; en: string }> = [
+  { from: 1, to: 2, zh: "1-2字", en: "1-2" },
+  { from: 3, to: 6, zh: "3-6字", en: "3-6" },
+  { from: 7, to: 10, zh: "7-10字", en: "7-10" },
+  { from: 11, to: 15, zh: "11-15字", en: "11-15" },
+  { from: 16, to: LENGTH_HIST_MAX, zh: "16+字", en: "16+" },
+];
+
+/** The label words the card may contain, besides the particle characters. */
+const STYLE_LABEL_WORDS = [
+  "句长", "连发", "条", "语气词", "句末标点", "句号", "问号", "感叹号",
+  "省略号", "波浪号", "无", "含换行", "逗号", "百字", "笑声", "表情",
+  "len", "burst", "msg", "msgs", "parts", "ends", "period", "question",
+  "exclaim", "ellipsis", "tilde", "none", "newline", "comma", "laugh", "emoji",
+] as const;
+
+/** The label characters plus the particle characters the card may use. */
+const STYLE_SUMMARY_CHARACTERS: ReadonlySet<string> = new Set<string>([
+  ...Array.from(STYLE_LABEL_WORDS.join("")),
+  ...PARTICLES,
+]);
+
+/** Characters that only carry numbers and separators, never content. */
+const STYLE_SUMMARY_SYMBOLS = /^[0-9%/\-+.;； 　]$/u;
+
+/**
+ * True when the card is made only of quantized style labels, numbers, the
+ * particle characters and separators.
+ *
+ * This is the structural guarantee behind "the summary carries no content":
+ * a generated card cannot contain a name, a date, a food or an event,
+ * because no character outside this vocabulary can pass. It is checked
+ * again on read, so a hand-edited or stale file is refused too.
+ */
+export function isStyleOnlySummary(summary: string): boolean {
+  const text = String(summary ?? "").trim();
+  if (!text) return false;
+  for (const char of Array.from(text)) {
+    if (STYLE_SUMMARY_SYMBOLS.test(char)) continue;
+    if (STYLE_SUMMARY_CHARACTERS.has(char)) continue;
+    return false;
   }
-  text = text.replace(MATERIAL_TAG, "");
-  const lines = text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 12);
-  text = lines.join("\n").trim();
-  if (!text) return null;
-  const chars = Array.from(text);
-  if (chars.length > maxChars) text = chars.slice(0, maxChars).join("").trim();
-  return text || null;
+  return true;
 }
 
-/** The system-prompt section: heading, tone-only notice, fenced summary. */
-export function buildAdapterVoiceProfileSection(summary: string, locale: Locale): string {
-  return [
-    copy(locale, "prompt.adapterVoiceProfileHeading"),
-    copy(locale, "prompt.adapterVoiceProfileNotice"),
-    asMaterial(summary, locale),
-  ].join("\n");
+function lengthSegment(fingerprint: StyleFingerprint, locale: Locale): string {
+  const total = fingerprint.samples;
+  const measured = LENGTH_BUCKETS.map((bucket) => {
+    let count = 0;
+    for (let length = bucket.from; length <= Math.min(bucket.to, LENGTH_HIST_MAX); length += 1) {
+      count += fingerprint.length.histogram[length] ?? 0;
+    }
+    return { ...bucket, rate: total === 0 ? 0 : count / total };
+  });
+  // At most three buckets, chosen by share, rendered in length order.
+  const chosen = measured
+    .filter((bucket) => bucket.rate > 0)
+    .sort((a, b) => b.rate - a.rate || a.from - b.from)
+    .slice(0, 3)
+    .sort((a, b) => a.from - b.from);
+  const body = chosen
+    .map((bucket) => locale !== "en"
+      ? `${bucket.zh}${sharePercent(bucket.rate)}`
+      : `${bucket.en} ${sharePercent(bucket.rate)}`)
+    .join("/");
+  return locale !== "en" ? `句长${body}` : `len ${body}`;
 }
 
-export interface VoiceProfileDeps {
-  env?: NodeJS.ProcessEnv;
-  dataRoot?: string;
-  resolveAvailability?: typeof resolveAdapterAvailability;
-  localProvider?: (inference: Extract<AdapterInference, { available: true }>) => LLMProvider;
-  loadRows?: (personaId: number, userId: number) => Promise<ToneRecordRow[]>;
-  loadVersion?: (personaId: number, userId: number) => Promise<string>;
-  loadEncryption?: (userId: number) => Promise<boolean>;
-  timeoutMs?: number;
-  now?: () => Date;
-  logger?: (line: string) => void;
+function burstSegment(burst: VoiceBurstStats, locale: Locale): string {
+  if (locale !== "en") {
+    return `连发1条${sharePercent(burst.oneLine)}/2条${sharePercent(burst.twoLines)}/3+条${sharePercent(burst.threePlus)}`;
+  }
+  return `burst 1msg${sharePercent(burst.oneLine)}/2msgs${sharePercent(burst.twoLines)}/3+${sharePercent(burst.threePlus)}`;
+}
+
+function particleSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
+  const particles = Object.entries(fingerprint.particles)
+    .filter(([key, rate]) => key !== "none" && rate > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 2);
+  if (particles.length === 0) return null;
+  const body = particles.map(([key, rate]) => `${key}${sharePercent(rate)}`).join("/");
+  return locale !== "en" ? `语气词${body}` : `parts ${body}`;
+}
+
+const MARK_LABELS: Array<{ cls: EndingClass; zh: string; en: string }> = [
+  { cls: "period", zh: "句号", en: "period" },
+  { cls: "question", zh: "问号", en: "question" },
+  { cls: "exclaim", zh: "感叹号", en: "exclaim" },
+  { cls: "ellipsis", zh: "省略号", en: "ellipsis" },
+  { cls: "tilde", zh: "波浪号", en: "tilde" },
+];
+
+function punctuationSegment(fingerprint: StyleFingerprint, locale: Locale): string {
+  const measured = MARK_LABELS.map((mark) => ({ ...mark, rate: fingerprint.endings[mark.cls] }));
+  const marked = measured.reduce((sum, mark) => sum + mark.rate, 0);
+  const none = Math.max(0, 1 - marked);
+  const shown = measured
+    .filter((mark) => mark.rate >= 0.05)
+    .sort((a, b) => b.rate - a.rate)
+    .slice(0, 2)
+    .sort((a, b) => MARK_LABELS.findIndex((m) => m.cls === a.cls) - MARK_LABELS.findIndex((m) => m.cls === b.cls));
+  if (locale !== "en") {
+    const body = shown.map((mark) => `${mark.zh}${sharePercent(mark.rate)}`).join("/");
+    return `句末标点${body ? `${body}/` : ""}无${sharePercent(none)}`;
+  }
+  const body = shown.map((mark) => `${mark.en} ${sharePercent(mark.rate)}`).join("/");
+  return `ends ${body ? `${body}/` : ""}none ${sharePercent(none)}`;
+}
+
+function commaSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
+  const perHundred = fingerprint.punctuation.commaPerChar * 100;
+  if (perHundred < 0.5) return null;
+  const rounded = Math.round(perHundred * 10) / 10;
+  return locale !== "en" ? `逗号${rounded}/百字` : `comma ${rounded}/100`;
+}
+
+function laughSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
+  const laugh = fingerprint.laugh.rate;
+  const emoji = fingerprint.emoji.rate;
+  if (laugh < 0.02 && emoji < 0.02) return null;
+  return locale !== "en"
+    ? `笑声${sharePercent(laugh)}/表情${sharePercent(emoji)}`
+    : `laugh ${sharePercent(laugh)}/emoji ${sharePercent(emoji)}`;
 }
 
 /**
- * Reads the whole record, sampled evenly.
+ * Renders the quantized style card.
  *
- * The read is a paged stream (`iterateRecords`), not the 20,000-row
- * convenience read, so a persona with more records really is summarised from
- * all of them: every `stride`-th of their text lines is kept across the whole
- * timeline, plus the last 200 lines so the recent voice is not lost.
+ * Deterministic: the same fingerprint and burst stats always produce the
+ * same string (no model call, no clock, no randomness). Segments are added
+ * in priority order and drop out whole when the next one would pass
+ * {@link VOICE_PROFILE_SUMMARY_CHARS}, so the constant axes (length, burst,
+ * particles, punctuation, newline) fit first and the optional ones (comma,
+ * laugh/emoji) only get the remaining room.
+ */
+export function buildVoiceStyleSummary(stats: VoiceStyleStats, locale: Locale): string | null {
+  const separator = locale !== "en" ? "；" : "; ";
+  const segments = [
+    lengthSegment(stats.fingerprint, locale),
+    burstSegment(stats.burst, locale),
+    particleSegment(stats.fingerprint, locale),
+    punctuationSegment(stats.fingerprint, locale),
+    locale !== "en" ? `含换行${sharePercent(stats.newlineRate)}` : `newline ${sharePercent(stats.newlineRate)}`,
+    commaSegment(stats.fingerprint, locale),
+    laughSegment(stats.fingerprint, locale),
+  ].filter((segment): segment is string => Boolean(segment));
+  let summary = "";
+  for (const segment of segments) {
+    const next = summary ? `${summary}${separator}${segment}` : segment;
+    if (codePointLength(next) > VOICE_PROFILE_SUMMARY_CHARS) continue;
+    summary = next;
+  }
+  if (!summary) return null;
+  return isStyleOnlySummary(summary) ? summary : null;
+}
+
+/**
+ * The text lines the card is measured from.
+ *
+ * The read is a paged stream (`iterateRecords`). Whole runs of the
+ * persona's own text lines are kept — plus the row that precedes each kept
+ * run, so the burst boundary survives — and the runs are sampled evenly
+ * across the whole record when there are more than the line budget.
  */
 export async function loadToneRows(personaId: number, userId: number): Promise<ToneRecordRow[]> {
   const total = await db.countRecords(personaId, userId);
   const stride = Math.max(1, Math.ceil(total / VOICE_PROFILE_MAX_LINES));
-  const sampled: ToneRecordRow[] = [];
-  const recent: ToneRecordRow[] = [];
-  let matched = 0;
+  const kept: ToneRecordRow[] = [];
+  let previous: ToneRecordRow | null = null;
+  let burst: ToneRecordRow[] = [];
+  let burstIndex = 0;
+  const flush = (): void => {
+    if (burst.length === 0) return;
+    if (burstIndex % stride === 0) {
+      if (previous) kept.push(previous);
+      kept.push(...burst);
+    }
+    burstIndex += 1;
+    burst = [];
+  };
   for await (const row of db.iterateRecords(personaId, userId)) {
-    if (row.role !== "assistant") continue;
-    if ((row.kind ?? "text") !== "text") continue;
-    if (!String(row.content ?? "").trim()) continue;
-    matched += 1;
-    const line = { role: "assistant", content: row.content, kind: "text" };
-    if (matched % stride === 0) sampled.push(line);
-    recent.push(line);
-    if (recent.length > 200) recent.shift();
-  }
-  const seen = new Set(sampled.map((row) => row.content));
-  for (const row of recent) {
-    if (!seen.has(row.content)) {
-      sampled.push(row);
-      seen.add(row.content);
+    const tone: ToneRecordRow = { role: row.role, content: row.content, kind: row.kind ?? null };
+    if (isAssistantTextRow(tone)) {
+      burst.push(tone);
+    } else {
+      flush();
+      previous = tone;
     }
   }
-  return sampled;
+  flush();
+  return kept;
 }
 
 /** One generation per persona at a time; a second call joins the first. */
@@ -309,8 +456,19 @@ function warnOnce(): (line: string) => void {
 }
 const defaultWarn = warnOnce();
 
+export interface VoiceProfileDeps {
+  env?: NodeJS.ProcessEnv;
+  dataRoot?: string;
+  resolveAvailability?: typeof resolveAdapterAvailability;
+  loadRows?: (personaId: number, userId: number) => Promise<ToneRecordRow[]>;
+  loadVersion?: (personaId: number, userId: number) => Promise<string>;
+  loadEncryption?: (userId: number) => Promise<boolean>;
+  now?: () => Date;
+  logger?: (line: string) => void;
+}
+
 /**
- * Reads the records and asks the local adapter for a tone summary.
+ * Reads the record and computes the quantized style card.
  *
  * Returns null when there is nothing usable; never throws to its caller's
  * import/turn (the `schedule` wrapper catches and logs).
@@ -347,7 +505,8 @@ async function generateOnce(params: {
   }
   // The adapter check is a filesystem read; do it before loading a record
   // that may hold a million rows, so a switch without an adapter costs
-  // nothing.
+  // nothing. The switch belongs to the local-adapter voice mode; without a
+  // trained adapter the mode is off and there is nothing to reference.
   const inference = (deps.resolveAvailability ?? resolveAdapterAvailability)(params.personaId, {
     env: deps.env ?? process.env,
     ...(deps.dataRoot ? { dataRoot: deps.dataRoot } : {}),
@@ -360,23 +519,10 @@ async function generateOnce(params: {
   } catch {
     return null;
   }
-  const sample = selectToneSample(rows);
-  if (sample.lines.length < VOICE_PROFILE_MIN_LINES || !sample.text) return null;
-  const local = (deps.localProvider ?? createLocalAdapterProvider)(inference);
-  let raw: string;
-  try {
-    raw = await local.invoke(buildToneSummaryMessages(params.locale, sample.text), {
-      maxTokens: VOICE_PROFILE_MAX_TOKENS,
-      temperature: VOICE_PROFILE_TEMPERATURE,
-      signal: AbortSignal.timeout(deps.timeoutMs ?? VOICE_PROFILE_TIMEOUT_MS),
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    (deps.logger ?? defaultWarn)(`[Adapter voice] The tone summary could not be written: ${reason}`);
-    return null;
-  }
-  const summary = sanitizeVoiceProfileSummary(raw);
-  if (!summary) return null;
+  const style = measureVoiceStyle(rows);
+  if (!style) return null;
+  const summary = buildVoiceStyleSummary(style, params.locale);
+  if (!summary || !isStyleOnlySummary(summary)) return null;
   let recordsVersion = "0:0";
   try {
     recordsVersion = await (deps.loadVersion ?? db.getRecordsVersion)(params.personaId, params.userId);
@@ -389,7 +535,7 @@ async function generateOnce(params: {
     recordsVersion,
     locale: params.locale,
     summary,
-    sourceLines: sample.lines.length,
+    sourceLines: style.assistantLines,
     generatedAt: (deps.now?.() ?? new Date()).toISOString(),
   };
   try {
@@ -428,7 +574,36 @@ export interface VoiceProfileSectionInput {
 }
 
 /**
- * The section for one turn; schedules a refresh when the summary is missing
+ * The heading and notice that frame the card.
+ *
+ * The notice is the exact contract with the strong model: these are tone
+ * parameters, not content, and none of the words are to be copied. The copy
+ * lives here (not in the shared `copy` table) because it is only ever used
+ * by this module.
+ */
+export const VOICE_PROFILE_HEADING: Record<Locale, string> = {
+  zh: "【TA 的说话方式（量化语气参数）】",
+  en: "【How they talk (quantized tone parameters)】",
+  "zh-Hant": "【TA 的說話方式（量化語氣參數）】",
+};
+
+export const VOICE_PROFILE_NOTICE: Record<Locale, string> = {
+  zh: "以下只是语气参数，不是内容，不要照抄其中任何词。",
+  en: "The following are tone parameters only, not content; do not copy any of their words.",
+  "zh-Hant": "以下只是語氣參數，不是內容，不要照抄其中任何詞。",
+};
+
+/** The system-prompt section: heading, tone-only notice, fenced card. */
+export function buildAdapterVoiceProfileSection(summary: string, locale: Locale): string {
+  return [
+    VOICE_PROFILE_HEADING[locale],
+    VOICE_PROFILE_NOTICE[locale],
+    asMaterial(summary, locale),
+  ].join("\n");
+}
+
+/**
+ * The section for one turn; schedules a refresh when the card is missing
  * or stale, and returns the stored (possibly stale) one meanwhile.
  */
 export async function adapterVoiceProfileSectionForTurn(
