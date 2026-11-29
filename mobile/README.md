@@ -334,17 +334,28 @@ Simulator/emulator (2026-11-29); everything below still is not.** The full
 record with exact commands and evidence paths is in `docs/native-shells.md`
 section 九 and `~/.mirrai-test/reports/c8.8.md`.
 
-- **No real phone has ever been involved.** Neither shell has been signed for a
-  physical iPhone or Android device, installed on one, or run on one. iPhone
-  signing needs an App ID with Push Notifications under the operator's team and
-  a provisioning profile that includes the device; this machine has Apple
-  signing identities and 3 profiles, but they belong to a different app
-  (`com.creatlysis.geoyan`) and no iPhone is attached.
+- **No real phone has been installed to.** An iPhone (iPhone 17 Pro Max, iOS
+  27.3) *was* attached and paired on 2026-11-29 and a device-signing attempt was
+  made, but it could not complete: the paid team `NFV475TR6U` refuses automatic
+  signing until the account holder accepts the updated Apple Program License
+  Agreement (`PLA Update available: You currently don't have access to this
+  membership resource`), team `T6RWM8V83W` is not signed into Xcode
+  (`No Account for Team`), the personal team `L3KYHX3Y5Y` cannot use the Push
+  Notifications capability, and the phone first had to be unlocked for
+  development services. Nothing was installed on the phone. iPhone signing needs
+  an App ID with Push Notifications under a team that has accepted the PLA, plus
+  a provisioning profile that includes the device. See
+  `docs/native-shells.md` section 9.6 for the exact commands and errors.
 - **Real APNs/FCM delivery is unverified.** No notification has been sent from a
   Mirrai server through Apple or Google to this shell. The iOS notification
   display that was checked used `xcrun simctl push`, which injects the payload
   locally; it does not prove the APNs provider path (JWT signing, sandbox vs
-  production environment, device token).
+  production environment, device token). The only APNs key found on this machine
+  (`/Users/ch1rpy/keys/AuthKey_24HRCS36WV.p8`, Key ID `24HRCS36WV`) was tested
+  directly with `node:http2`: sandbox and production both answered HTTP 403
+  `{"reason":"InvalidProviderToken"}` for every team id and topic tried, even
+  though its local P-256 signature verifies. A working APNs key, its Key ID and
+  the owning Team ID still have to be supplied.
 - **Tapping a notification is unverified.** On iOS the simulator's notification
   could not be tapped without an interactive device window, so
   `UNUserNotificationCenterDelegate.didReceive` was never entered by the system

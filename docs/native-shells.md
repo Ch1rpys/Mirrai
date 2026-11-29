@@ -65,7 +65,7 @@
 
 ### 1. iOS（需要 Apple Developer Program，约 ¥688/年）
 
-1. Apple Developer → Certificates, IDs & Profiles → 建一个 App ID（bundle id，例如 `com.yourname.mirraishell`），开启 Push Notifications 能力。
+1. 先确认团队账号已经**同意最新的 Program License Agreement（PLA）**（App Store Connect / developer.apple.com 里会出现提示；本机实测没同意时 Xcode 自动签名直接报 `PLA Update available`，连 App ID/描述文件都建不出来）。然后 Apple Developer → Certificates, IDs & Profiles → 建一个 App ID（bundle id，例如 `com.yourname.mirraishell`），开启 Push Notifications 能力。
 2. Keys → 建一个 APNs Key（.p8），记下 **Key ID** 与 **Team ID**，只允许下载一次。
 3. 服务器环境变量：`APNS_KEY_ID`、`APNS_TEAM_ID`、`APNS_TOPIC`（= bundle id）、`APNS_PRIVATE_KEY`（.p8 内容，换行写成 `\n`）或 `APNS_KEY_PATH`（指向 .p8 文件）、`APNS_ENVIRONMENT`（Xcode 直连真机的开发签名用 `sandbox`，TestFlight/上架用 `production`）。
 4. 打开 `mobile/ios/project.yml`：把 `PRODUCT_BUNDLE_IDENTIFIER` 改成上一步的 bundle id；打开 `mobile/ios/MirraiShell/Info.plist`，把 `MirraiServerURL` 改成你的 HTTPS 地址。
@@ -166,3 +166,14 @@
 ### 9.5 怎么复现 / 限制
 
 完整命令、退出码与日志路径见 `~/.mirrai-test/reports/c8.8.md`，外壳侧的快捷步骤见 `mobile/README.md` 的 “Verifying on a Simulator / Emulator”。要点：把占位 `MirraiServerURL`（iOS）/ `server_url`（Android）**临时**改成 cloudflared 隧道地址，提交前恢复；iOS 通知权限用 applesimutils 授（或者直接在真机上点「允许」），Android 用 `adb shell pm grant com.example.mirraishell android.permission.POST_NOTIFICATIONS`；隧道是临时的，每次地址都会变。Gradle 依赖下载在本机网络上极慢，实测时用了一个**只存在于本机**的 Maven 镜像 init script，仓库本身没有也不需要它。
+
+### 9.6 真机尝试（2026-11-29，未完成，被账号/设备状态阻塞）
+
+用户把 iPhone 接上了本机：`Ch1rpy's iPhone`（iPhone 17 Pro Max，iOS 27.3 / 24C5049f，UDID `00008150-001E3C563CD9401C`）经 devicectl 可见（paired、wired、Developer Mode 已开启）。但真机安装/启动没有完成，原因是三件**只有人能做**的事，逐条留证：
+
+1. **设备锁屏**：第一次 `xcodebuild -destination 'platform=iOS,id=00008150-…'` 失败，原文 `Ch1rpy’s iPhone needs to be unlocked to enable development services Please unlock the device.`（日志 `~/.mirrai-test/logs/xcodebuild-device-nfv.log`）。之后设备被解锁（lockState 显示 `unlockedSinceBoot: true`），该错误消失。
+2. **公司团队 NFV475TR6U 的 PLA 未同意**：自动签名（`-allowProvisioningUpdates`、`DEVELOPMENT_TEAM=NFV475TR6U`、bundle id `com.creatlysis.mirraishell`、entitlement `aps-environment=development`）失败，原文：`Unable to process request - PLA Update available: You currently don't have access to this membership resource. To resolve this issue, agree to the latest Program License Agreement in your developer account.` + `No profiles for 'com.creatlysis.mirraishell' were found`（日志 `~/.mirrai-test/logs/xcodebuild-device-generic-nfv.log`）。PLA 没同意时，连非推送的 App ID/描述文件也建不出来。
+3. **另一个团队不在 Xcode 账号里 / 个人团队不支持推送**：`DEVELOPMENT_TEAM=T6RWM8V83W` 报 `No Account for Team "T6RWM8V83W"`；个人团队 `L3KYHX3Y5Y` 报 `Personal development teams, including "Mai Zhang", do not support the Push Notifications capability`。所以真机推送必须走已付费的 NFV475TR6U（或用户自己的团队），并且先同意 PLA。
+4. **APNs Key 本身也可能是无效的**：主 agent 用 `node:http2` 直接拿 `/Users/ch1rpy/keys/AuthKey_24HRCS36WV.p8`（Key ID 24HRCS36WV）签 ES256 provider token，对两个 Team（`T6RWM8V83W`、`NFV475TR6U`）× 四个 topic（`com.creatlysis.geoyan`、`com.ch1rpy.mirraishell` 等）请求 **sandbox 与 production 都返回 HTTP 403 `{"reason":"InvalidProviderToken"}`**，而本地签名校验是有效的 P-256。也就是说这把 Key 要么不是 APNs Key、要么已被吊销、要么 Key ID/Team 记错了。**在换到一把有效的 APNs Key 之前，真实 APNs 投递不可能成功**；本机在模拟器上验的是 `xcrun simctl push` 的本地注入，不经过 APNs provider。
+
+真机这一步重新开始需要的操作（全部是人工）：解锁 iPhone 并保持解锁 → 团队账号同意最新 PLA → 提供（或确认）一把有效 APNs Key + 其 Key ID/Team ID + 一个开启 Push Notifications 的 App ID（bundle id 改到 `project.yml`）→ 再跑 `xcodebuild -allowProvisioningUpdates`、`xcrun devicectl device install/launch`，然后在服务器上配 `APNS_*` 并观察真实发送的 HTTP/2 状态。本轮在步骤 1/2 就停了，**没有向真机安装过任何东西**（也刻意没有用既有 `com.creatlysis.geoyan` 描述文件去覆盖用户手机上那个 bundle id 的 app，以免动到用户数据）。
