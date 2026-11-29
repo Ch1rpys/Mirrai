@@ -47,7 +47,7 @@ import {
   type InterviewAspect,
   type InterviewTurn,
 } from "../templates/interview";
-import { describedPersonaData } from "../templates/described";
+import { describedFallbackFields, describedPersonaData } from "../templates/described";
 import type { Locale } from "@shared/copy";
 
 /** A voice answer is capped at the same size as a chat voice note. */
@@ -169,9 +169,24 @@ async function writeDescribedPersona(params: {
       persona.personaData && typeof persona.personaData === "object" && !Array.isArray(persona.personaData)
         ? (persona.personaData as Record<string, unknown>)
         : {};
+    /**
+     * The same honest fallback the generation used.
+     *
+     * This used to normalise without it, so the second normalisation
+     * filled every field the description did not cover with the usual
+     * invented voice — a real-model run of /persona/:id/interview wrote
+     * 「说话温柔自然，喜欢用可爱的语气词」, nickname 「宝贝」 and the
+     * catchphrases 「嗯嗯、好呀、哈哈」 onto a persona nobody described
+     * that way. The generated personaData carried the honest words; this
+     * write dropped them.
+     */
     const next = normalizePersonaData(
       { ...current, ...params.fields, described: params.described },
-      { name: persona.name || params.name, locale: params.locale },
+      {
+        name: persona.name || params.name,
+        locale: params.locale,
+        fallback: describedFallbackFields(persona.name || params.name, params.locale),
+      },
     );
     const written = await updatePersona(params.personaId, params.userId, {
       personaData: next as never,

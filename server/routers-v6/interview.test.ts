@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrpcContext } from "../_core/context";
 import type { DescribedStatement } from "@shared/described";
+import { copy } from "@shared/copy";
 
 const getPersonaById = vi.hoisted(() => vi.fn());
 const countRecords = vi.hoisted(() => vi.fn());
@@ -214,6 +215,19 @@ describe("the interview routes (C1.8)", () => {
     expect(stored).toHaveLength(1);
     expect(stored[0]?.source).toBe("described");
     expect(stored[0]?.quote).toBe("他生气时一句话都不说");
+    /**
+     * The fields the description did not cover keep the honest words the
+     * generation used. The write path used to normalise without that
+     * fallback, so the persona got the default invented voice — the
+     * real-model run showed 「说话温柔自然，喜欢用可爱的语气词」 and the
+     * catchphrases 「嗯嗯、好呀、哈哈」 on a persona nobody described so.
+     */
+    const written = writtenPersonaData();
+    expect(written.speakingStyle).toBe(copy("zh", "labels.persona.describedSpeakingStyle"));
+    expect(written.catchphrases).toEqual([]);
+    expect(written.nickname).toBe("小满");
+    expect(written.attachmentStyle).toBe(copy("zh", "labels.persona.unknown"));
+    expect(written.summary).toBe(copy("zh", "labels.persona.describedFallback", { name: "小满" }));
   });
 
   it("refuses to describe a persona that already has records", async () => {

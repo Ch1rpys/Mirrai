@@ -87,6 +87,36 @@ export function fieldsFromDescribedStatements(
 }
 
 /**
+ * The honest words for the fields a description did not cover.
+ *
+ * The usual normaliser fallbacks describe a gentle person with cute
+ * filler words, which is a voice the user never described. For a
+ * persona with no records that would be invented — so these say what is
+ * actually true: the persona was written from a description, and the
+ * empty fields could not be measured.
+ *
+ * Exported because the write path merges the generated fields onto the
+ * persona's current data and normalises again; without the same fallback
+ * there, the second normalisation filled those fields with the invented
+ * voice (real-model run: an interviewed persona said 「说话温柔自然，
+ * 喜欢用可爱的语气词」, nickname 「宝贝」, catchphrases 「嗯嗯、好呀、哈哈」
+ * that nobody described).
+ */
+export function describedFallbackFields(
+  name: string,
+  locale: Locale = "zh",
+): Partial<PersonaData> {
+  return {
+    personality: copy(locale, "labels.persona.describedFallback", { name }),
+    speakingStyle: copy(locale, "labels.persona.describedSpeakingStyle"),
+    catchphrases: [],
+    nickname: name,
+    attachmentStyle: copy(locale, "labels.persona.unknown"),
+    summary: copy(locale, "labels.persona.describedFallback", { name }),
+  };
+}
+
+/**
  * The messages the persona is written from.
  *
  * The instruction is the app's; the accounts are material and are fenced
@@ -199,23 +229,7 @@ export async function describedPersonaData(params: {
   }
 
   const fields = fieldsFromDescribedStatements(generated.statements, locale);
-  /**
-   * The fields nobody described get honest words.
-   *
-   * The usual normaliser fallbacks describe a gentle person with cute
-   * filler words, which is a voice the user never described. For a
-   * persona with no records that would be invented — so the fallback
-   * here says what is actually true: the persona was written from a
-   * description, and the empty fields could not be measured.
-   */
-  const fallback: Partial<PersonaData> = {
-    personality: copy(locale, "labels.persona.describedFallback", { name: params.name }),
-    speakingStyle: copy(locale, "labels.persona.describedSpeakingStyle"),
-    catchphrases: [],
-    nickname: params.name,
-    attachmentStyle: copy(locale, "labels.persona.unknown"),
-    summary: copy(locale, "labels.persona.describedFallback", { name: params.name }),
-  };
+  const fallback = describedFallbackFields(params.name, locale);
   const personaData = normalizePersonaData(
     {
       ...(params.base ?? {}),
