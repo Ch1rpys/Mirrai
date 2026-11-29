@@ -403,6 +403,24 @@ async function runJob(job: CollectorJob): Promise<void> {
       });
       if (added > 0) {
         console.log(`[Collectors] Imported ${added} message(s) into persona ${personaId}`);
+        /**
+         * The local adapter's tone summary follows the records (B9.1).
+         *
+         * The collector writes straight through `importCollectedMessages`,
+         * so it never went past `afterRecordsChanged` and the summary
+         * waited for the next chat turn. Refresh it here like every other
+         * path that appends records.
+         */
+        try {
+          const { refreshAdapterVoiceProfile } = await import("../_core/style-profile");
+          await refreshAdapterVoiceProfile({
+            personaId,
+            userId,
+            locale: input.locale === "en" ? "en" : "zh",
+          });
+        } catch (error) {
+          console.warn("[Collectors] The adapter voice profile could not be refreshed:", error);
+        }
       }
       /**
        * The count is what was *written*.

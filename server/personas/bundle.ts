@@ -44,7 +44,7 @@ import {
   type WrittenPersonaBundle,
 } from "../_core/bundle";
 import { schedulePersonaEmbeddings } from "../chat/embeddings";
-import { measureStyleProfile } from "../_core/style-profile";
+import { measureStyleProfile, refreshAdapterVoiceProfile } from "../_core/style-profile";
 import { personaDataForExport } from "@shared/harm";
 
 export interface BundleInclude {
@@ -794,6 +794,13 @@ export async function importPersonaBundle(options: {
        * semantic one the source persona had.
        */
       schedulePersonaEmbeddings(personaId, userId);
+      /**
+       * The adapter's tone summary follows the imported records too
+       * (B9.1). The bundle path writes straight through the db helpers,
+       * so it does not pass `afterRecordsChanged`; without this call the
+       * switch would wait for the next chat turn to fill in.
+       */
+      await refreshAdapterVoiceProfile({ personaId, userId });
     } catch (error) {
       console.warn("[Bundle] The imported persona could not be measured:", error);
     }

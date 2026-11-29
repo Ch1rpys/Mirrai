@@ -380,6 +380,30 @@ async function applyRerankWeightsFromPairs(
  * persona that is already distilled is told how many new rows arrived,
  * so the upload page can offer a rebuild.
  */
+/**
+ * Schedule the local adapter's tone summary refresh for a persona (B9.1).
+ *
+ * The summary follows the records; it is only made when the persona's
+ * own switch is on. Every path that appends records calls this, so the
+ * per-round sample and the whole-record summary stay in step: the import
+ * wizard, appended imports, the collectors' job runner, the persona
+ * bundle import and the screenshot import.
+ */
+export async function refreshAdapterVoiceProfile(params: {
+  personaId: number;
+  userId: number;
+  /** The language the caller is using; the summary is written in it. */
+  locale?: "zh" | "en";
+}): Promise<void> {
+  const persona = await getPersonaById(params.personaId, params.userId);
+  if (normalizePersonaSettings(persona?.settings).adapterVoice !== true) return;
+  void scheduleAdapterVoiceProfileRefresh({
+    personaId: params.personaId,
+    userId: params.userId,
+    locale: params.locale ?? "zh",
+  });
+}
+
 export async function afterRecordsChanged(params: {
   personaId: number;
   userId: number;

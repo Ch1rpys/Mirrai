@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const getRecordsVersion = vi.fn();
@@ -22,8 +24,19 @@ vi.mock("../db", () => ({
   listFidelityPairs: (...a: unknown[]) => listFidelityPairs(...a),
 }));
 
+const scheduleAdapterVoiceProfileRefresh = vi.fn();
+
+vi.mock("../adapter/voice-profile", () => ({
+  scheduleAdapterVoiceProfileRefresh: (...a: unknown[]) => scheduleAdapterVoiceProfileRefresh(...a),
+}));
+
 import { buildGroupFixture, buildXiaomanRecords, GROUP_FIXTURE_TRUTH } from "../test-fixtures/xiaoman";
-import { afterRecordsChanged, afterRecordsRemoved, measureStyleProfile } from "./style-profile";
+import {
+  afterRecordsChanged,
+  afterRecordsRemoved,
+  measureStyleProfile,
+  refreshAdapterVoiceProfile,
+} from "./style-profile";
 
 /** Forty of the persona's chat lines, enough for a private fingerprint. */
 function privateChatRows(count = 40) {
@@ -851,5 +864,40 @@ describe("afterRecordsRemoved", () => {
     getRecordsVersion.mockResolvedValue("10:40");
     await afterRecordsRemoved({ personaId: 5, userId: 1 });
     expect(setPersonaSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe("refreshing the adapter voice profile (B9.1)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("schedules the summary when the persona's own switch is on", async () => {
+    getPersonaById.mockResolvedValue({ id: 5, settings: { adapterVoice: true } });
+    await refreshAdapterVoiceProfile({ personaId: 5, userId: 1, locale: "en" });
+    expect(scheduleAdapterVoiceProfileRefresh).toHaveBeenCalledWith({
+      personaId: 5,
+      userId: 1,
+      locale: "en",
+    });
+  });
+
+  it("does nothing when the switch is off", async () => {
+    getPersonaById.mockResolvedValue({ id: 5, settings: {} });
+    await refreshAdapterVoiceProfile({ personaId: 5, userId: 1 });
+    expect(scheduleAdapterVoiceProfileRefresh).not.toHaveBeenCalled();
+  });
+
+  it("is the hook the collector runner and the bundle import use", () => {
+    // Both write straight through the db helpers instead of the import
+    // routes, which is how they used to miss the refresh until the next
+    // chat turn.
+    const repo = path.resolve(__dirname, "..");
+    expect(readFileSync(path.join(repo, "collectors/jobs.ts"), "utf8")).toMatch(
+      /refreshAdapterVoiceProfile/,
+    );
+    expect(readFileSync(path.join(repo, "personas/bundle.ts"), "utf8")).toMatch(
+      /refreshAdapterVoiceProfile/,
+    );
   });
 });
