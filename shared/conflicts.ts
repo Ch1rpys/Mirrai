@@ -284,14 +284,16 @@ function shortColdFromStretch(lines: FlatLine[], start: number, recovery: number
  *
  * The three-signal definition asks whether a silence is a *jump*. The
  * yardstick is how long this person usually takes to answer: the median
- * gap between a line and the next assistant line. A record with too few
- * replies cannot say what "usual" is, and returns `null` — the absolute
- * half-hour floor then decides on its own.
+ * gap between a user line and the next assistant line. (Only the answer
+ * to the other person counts — consecutive assistant lines are a burst,
+ * and their seconds-long gaps say nothing about waiting.) A record with
+ * too few replies cannot say what "usual" is, and returns `null` — the
+ * absolute half-hour floor then decides on its own.
  */
 function medianReplyGapMs(lines: FlatLine[]): number | null {
   const gaps: number[] = [];
   for (let i = 1; i < lines.length; i++) {
-    if (lines[i]!.role !== "assistant") continue;
+    if (lines[i]!.role !== "assistant" || lines[i - 1]!.role !== "user") continue;
     gaps.push(lines[i]!.at - lines[i - 1]!.at);
   }
   if (gaps.length < CONFLICT_REPLY_GAP_MIN_SAMPLES) return null;
