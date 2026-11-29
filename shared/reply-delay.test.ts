@@ -3,6 +3,7 @@ import { seededRandom } from "../server/_core/behavior-profile";
 import { buildXiaomanRecords } from "../server/test-fixtures/xiaoman";
 import { BEHAVIOR_MAX_GAP_SEC } from "./behavior-profile";
 import {
+  isQuestionTurn,
   measureReplyDelay,
   pickDelayBucket,
   sampleDelayMs,
@@ -26,6 +27,44 @@ function gaps(count: number, seconds: number, band: "evening" | "afternoon"): De
   }
   return rows;
 }
+
+describe("whether the other person is asking", () => {
+  it("recognises the Chinese questions the records actually ask", () => {
+    for (const line of [
+      "吃了吗",             // trailing 吗, no question mark
+      "在吗。",             // trailing punctuation after the particle
+      "你到公司了吗~",
+      "你在干嘛呢",          // trailing 呢 with a question word
+      "人呢",               // trailing 呢, not an affirmation
+      "是不是很难",          // A-not-A
+      "有没有空",
+      "去不去",
+      "几点回来",            // question word
+      "为什么",              // question word as the whole line
+      "你吃饭没有？",
+      "今天冷不冷",
+    ]) {
+      expect(isQuestionTurn(line), line).toBe(true);
+    }
+  });
+
+  it("does not turn statements into questions", () => {
+    for (const line of [
+      "在呢",               // answering 在吗 — affirmation, not a question
+      "好呢",
+      "今天好累",
+      "我吃过了",
+      "晚安",
+      "嗯嗯",
+      "走吧",               // 吧 is a suggestion
+      "我知道为什么",        // mentions a question word but is a statement
+      "下班了",
+      "好的",
+    ]) {
+      expect(isQuestionTurn(line), line).toBe(false);
+    }
+  });
+});
 
 describe("conditional reply delay", () => {
   it("recovers the fixture's evening and afternoon medians", () => {

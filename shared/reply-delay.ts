@@ -6,6 +6,7 @@
  * with too few gaps is not used.
  */
 import { BEHAVIOR_MAX_GAP_SEC } from "./behavior-profile";
+import { toSimplified } from "./han-normalize";
 import { isUserAsking } from "./speech-acts";
 import { splitScenes, toTurns } from "./scenes";
 import { zonedHour } from "./timezone";
@@ -22,6 +23,59 @@ export interface DelayBuckets {
   samples: number;
   /** Second-resolution timestamps, unless more than half sit on :00. */
   resolution: "second" | "minute";
+}
+
+/**
+ * Whether the other person's line is asking something.
+ *
+ * The delay buckets have an `asking` dimension, and it was fed by
+ * `isUserAsking`, which only recognises `?`/`？` and a question word at
+ * the *start* of the line. Chinese questions mostly do not work that
+ * way: 吃了吗 / 你在干嘛呢 / 是不是很难 all end in a particle or wrap a
+ * verb in A-not-A, so on the real records 44 lines that end in 吗 were
+ * classified as not asking and the asking buckets were starved
+ * (11 samples against 44 questions).
+ *
+ * The rules are deliberately conservative about statements: a trailing
+ * 呢 only counts when the line is not a short affirmation (在呢/好呢),
+ * a trailing 吧 is a suggestion rather than a question, and a line that
+ * merely mentions a question word does not count (我知道为什么). The
+ * point is to recover the questions these records actually ask, not to
+ * turn every line into one.
+ */
+// i18n:allow-input — the particles and question words are their words.
+const A_NOT_A = /(?:([\u4e00-\u9fff])不\1|([\u4e00-\u9fff])没\2)/;
+// i18n:allow-input — a question word that ends the line is a question.
+const WH_ENDING = /(?:啥|(?<!为)什么|(?<!没)多少|几点|(?<!没)多久|(?<!没)多远|哪儿|哪里|怎么样|怎么|咋|干嘛|谁)$/;
+// i18n:allow-input — a question word that starts the line is a question.
+const WH_STARTING = /^(?:几点|多久|多远|多少|哪|哪儿|谁|什么|啥|怎么|为什么|咋|干嘛|吃啥)/;
+// i18n:allow-input — short affirmations ending in 呢 are not questions.
+const AFFIRMATION_NE = /(?:在|好|行|是|对|嗯|可以|没事|知道|睡|忙)呢$/;
+// i18n:allow-input — a line that already carries a question word.
+const INTERROGATIVE_CUE = /(?:什么|啥|哪|几点|几时|多少|怎么|咋|干嘛|谁|是不是|有没有|([\u4e00-\u9fff])不\1|([\u4e00-\u9fff])没\2)/;
+export function isQuestionTurn(text: string | null | undefined): boolean {
+  const trimmed = toSimplified(String(text ?? "").trim());
+  if (!trimmed) return false;
+  if (/[?？]/.test(trimmed)) return true;
+  if (A_NOT_A.test(trimmed)) return true;
+  const stripped = trimmed.replace(/[。.!！…~～\s]+$/g, "");
+  if (WH_ENDING.test(stripped) || WH_STARTING.test(stripped)) return true;
+  const bare = trimmed.replace(/[。.!！…~～\s]+$/g, "");
+  if (/吗$/.test(bare)) return true;
+  /**
+   * A trailing 呢 is a question when the line is short ("包子呢",
+   * "你呢") or already carries a question cue ("吃什么呢"). A long
+   * statement that happens to end in 呢 ("我还以为你把我忘了呢") is not
+   * one.
+   */
+  if (
+    /呢$/.test(bare)
+    && !AFFIRMATION_NE.test(bare)
+    && (Array.from(bare).length <= 8 || INTERROGATIVE_CUE.test(bare))
+  ) {
+    return true;
+  }
+  return isUserAsking(trimmed);
 }
 
 export const DELAY_BUCKET_MIN = 8;
@@ -125,7 +179,7 @@ export function measureReplyDelay(rows: DelayRow[], personaTimeZone: string): De
       const sample = {
         band: bandOf(from, personaTimeZone),
         state,
-        asking: isUserAsking(asked.content),
+        asking: isQuestionTurn(asked.content),
         media: Boolean(asked.kind && asked.kind !== "text"),
       };
       samples += 1;
