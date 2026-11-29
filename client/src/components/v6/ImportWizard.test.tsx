@@ -410,4 +410,33 @@ describe("the import wizard", () => {
     expect(screen.getByText(/the disk was gone/)).toBeTruthy();
     expect(screen.getByRole("button", { name: translate("zh", "importWizard.retry") })).toBeTruthy();
   });
+
+  it("tells an iPhone reader that the share sheet cannot hand the file over", () => {
+    const original = navigator.userAgent;
+    Object.defineProperty(navigator, "userAgent", {
+      value:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+      configurable: true,
+    });
+    try {
+      render(<ImportWizard fileId={11} personaName="小满" timezone="Asia/Shanghai" />);
+      expect(screen.getByText(translate("zh", "importWizard.iosShareNote"))).toBeTruthy();
+    } finally {
+      Object.defineProperty(navigator, "userAgent", { value: original, configurable: true });
+    }
+  });
+
+  it("does not show the iPhone note on a desktop browser", () => {
+    const original = navigator.userAgent;
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36",
+      configurable: true,
+    });
+    try {
+      render(<ImportWizard fileId={11} personaName="小满" timezone="Asia/Shanghai" />);
+      expect(screen.queryByText(translate("zh", "importWizard.iosShareNote"))).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, "userAgent", { value: original, configurable: true });
+    }
+  });
 });
