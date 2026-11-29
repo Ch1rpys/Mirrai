@@ -31,6 +31,18 @@ export const MLX_TRAINING_CONFIG_FILE = "mlx_lora_config.yaml";
 export const TRAINING_COMMAND_FILE = "train-command.json";
 /** The weight file mlx-lm writes into `adapter_path`. */
 export const MLX_ADAPTER_ARTIFACT = "adapters.safetensors";
+/**
+ * The adapter's own config, written next to the weights by `mlx_lm.lora`.
+ *
+ * `mlx_lm.server --adapter-path <dir>` and `mlx_lm generate --adapter-path`
+ * load the adapter through `mlx_lm.utils.load_adapters`, which reads
+ * `adapter_config.json` to rebuild the LoRA layers before it applies
+ * `adapters.safetensors`. Copying only the weights produced a directory the
+ * app's own server command could not load: the first request died with
+ * `FileNotFoundError: adapter_config.json`. The config is therefore part of
+ * the manifest's artifact list, not an extra.
+ */
+export const MLX_ADAPTER_CONFIG_FILE = "adapter_config.json";
 /** The weight file the llama.cpp route writes. */
 export const LLAMA_CPP_ADAPTER_ARTIFACT = "adapter.gguf";
 /** The PEFT route's adapter weights, as `PeftModel.save_pretrained` names them. */
@@ -173,7 +185,9 @@ export function buildTrainingCommand(
         "--config",
         yamlPath(input.datasetDir),
       ],
-      artifacts: [MLX_ADAPTER_ARTIFACT],
+      // Both files: `mlx_lm.server --adapter-path` needs the config to rebuild
+      // the LoRA layers before it can apply the weights.
+      artifacts: [MLX_ADAPTER_ARTIFACT, MLX_ADAPTER_CONFIG_FILE],
     };
   }
   if (input.engine === "peft") {

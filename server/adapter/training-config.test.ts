@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   LLAMA_CPP_ADAPTER_ARTIFACT,
   MLX_ADAPTER_ARTIFACT,
+  MLX_ADAPTER_CONFIG_FILE,
   MLX_DEFAULT_NUM_LAYERS,
   MLX_TRAINING_CONFIG_FILE,
   PEFT_ADAPTER_ARTIFACT,
@@ -148,7 +149,7 @@ describe("buildTrainingCommand", () => {
     });
     expect(command.command).toBe("/Users/me/.mirrai-adapter/bin/python3");
     expect(command.args).toEqual(["-m", "mlx_lm.lora", "--config", yamlPath("/tmp/data")]);
-    expect(command.artifacts).toEqual([MLX_ADAPTER_ARTIFACT]);
+    expect(command.artifacts).toEqual([MLX_ADAPTER_ARTIFACT, MLX_ADAPTER_CONFIG_FILE]);
   });
 
   it("runs the bundled PEFT training script on the Windows/Linux route", () => {
