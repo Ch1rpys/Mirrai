@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -172,8 +172,11 @@ describe("the stored profile", () => {
     writeVoiceProfile(profile(), dataRoot);
     const file = voiceProfilePath(7, dataRoot);
     expect(readVoiceProfile(7, dataRoot)).toEqual(profile());
-    const mode = readFileSync(file).length > 0;
-    expect(mode).toBe(true);
+    // The file is written below the data root with owner-only access.
+    // The old assertion read the file and checked that it was not empty,
+    // which said nothing about the mode it was claiming to test.
+    const mode = statSync(file).mode & 0o777;
+    expect(mode).toBe(0o600);
     // The path is per persona and under adapter-voice/.
     expect(file).toContain(path.join("adapter-voice", "7.json"));
   });
