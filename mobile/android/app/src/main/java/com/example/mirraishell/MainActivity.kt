@@ -101,7 +101,15 @@ class MainActivity : AppCompatActivity() {
         // Push is optional. Ask for the notification permission (Android 13+)
         // and fetch the current FCM token without blocking the UI.
         requestNotificationPermission()
-        fetchPushToken()
+        if (BuildConfig.MIRRAI_FCM_CONFIGURED) {
+            fetchPushToken()
+        } else {
+            // No Firebase config at build time. Calling FirebaseMessaging
+            // without FirebaseOptions throws, so a build made without
+            // google-services.json simply has no token to hand over; the page's
+            // getPushToken() returns "". Release builds cannot get here.
+            Log.i(TAG, "FCM is not configured in this build — push is disabled")
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -126,6 +134,13 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(): WebView {
+        // Debug builds can be inspected from a desktop browser (chrome://inspect
+        // or the DevTools protocol). Release builds keep this off. It only
+        // exposes the WebView that is already showing the page; no data is
+        // copied anywhere.
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
         val webView = WebView(this)
         webView.settings.apply {
             javaScriptEnabled = true
