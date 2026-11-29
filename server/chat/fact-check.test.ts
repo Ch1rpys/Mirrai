@@ -34,6 +34,17 @@ describe("extractClaims", () => {
   });
 
   /**
+   * A tag question at the end does not turn the statement before it into
+   * noise: “记得呀，上周在蓝湖餐厅吃的，你还想再去不？” names the
+   * place, and a fabricated place must still be annotated (B6.6).
+   */
+  it("keeps the statement before a trailing tag question", () => {
+    const claims = extractClaims("记得呀，上周在蓝湖餐厅吃的，你还想再去不？", "zh");
+    expect(claims.some((row) => row.kind === "place" && row.text === "蓝湖餐厅")).toBe(true);
+    expect(extractClaims("你昨天去拾光咖啡了？」", "zh")).toEqual([]);
+  });
+
+  /**
    * The mark at the end of the line is what makes it a question.
    *
    * `splitClauses` cuts on the punctuation, so the question mark never

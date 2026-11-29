@@ -417,6 +417,7 @@ function placeFromSuffix(clause: string, suffixAt: number, suffix: string): stri
    * place, but the claim text should be the name, not the pronoun
    * residue — and «小区» alone has no name in front of it at all.
    */
+  // i18n:allow-input — pronoun/measure-word residue in the records, not copy
   const leadJunk = new Set(Array.from("们家个座条所"));
   while (text.length > suffix.length && leadJunk.has(text.charAt(0))) {
     text = text.slice(1);
@@ -553,13 +554,37 @@ function extractEvents(clause: string, start: number, locale: Locale): Claim[] {
   ];
 }
 
+/**
+ * The statement half of a sentence that ends in a tag question.
+ *
+ * “记得呀，上周在蓝湖餐厅吃的，你还想再去不？” is not a question:
+ * the claim sits in the commas before the tag. Treating the whole clause
+ * as a question left the place unannotated, which is exactly where a
+ * fabricated premise gets through (B6.6). A clause that is a question
+ * from its start («你昨天去拾光咖啡了？」) still yields nothing.
+ */
+function statementBeforeTag(clause: string): string | null {
+  const cut = Math.max(clause.lastIndexOf("，"), clause.lastIndexOf(","));
+  if (cut <= 0) return null;
+  const head = clause.slice(0, cut).trim();
+  return head || null;
+}
+
 export function extractClaims(reply: string, locale: Locale): Claim[] {
   const out: Claim[] = [];
   for (const clause of splitClauses(reply)) {
-    if (isQuestionClause(clause.text, locale, clause.endedBy)) continue;
-    for (const claim of extractDates(clause.text, clause.start, locale)) pushClaim(out, claim);
-    for (const claim of extractPlaces(clause.text, clause.start, locale)) pushClaim(out, claim);
-    for (const claim of extractEvents(clause.text, clause.start, locale)) pushClaim(out, claim);
+    const parts: string[] = [];
+    if (!isQuestionClause(clause.text, locale, clause.endedBy)) {
+      parts.push(clause.text);
+    } else if (/[？?]/.test(clause.endedBy)) {
+      const statement = statementBeforeTag(clause.text);
+      if (statement) parts.push(statement);
+    }
+    for (const part of parts) {
+      for (const claim of extractDates(part, clause.start, locale)) pushClaim(out, claim);
+      for (const claim of extractPlaces(part, clause.start, locale)) pushClaim(out, claim);
+      for (const claim of extractEvents(part, clause.start, locale)) pushClaim(out, claim);
+    }
   }
   return out;
 }
