@@ -1868,6 +1868,7 @@ describe("runConversation", () => {
     const stored = createMessage.mock.calls.find((call) => call[0].role === "assistant");
     expect(stored?.[0].content).not.toContain(copy("zh", "labels.care.longSession"));
     expect(stored?.[0].metadata?.closing).toBe(true);
+    expect(stored?.[0].metadata?.closingConditions?.longSession).toBe(true);
     expect(createSafetyEvent).toHaveBeenCalled();
   });
 
@@ -3951,6 +3952,11 @@ describe("style projection on the stream", () => {
     const stored = createMessage.mock.calls.find((call) => call[0].role === "assistant");
     expect(stored?.[0].content).toBe("好的");
     expect(stored?.[0].metadata.projection).toContain("strip_period");
+    // The diff travels with the message too: a judge can see what the
+    // projection changed, not just which rule names ran (B3.4).
+    expect(stored?.[0].metadata.projectionDiff).toContainEqual(
+      expect.objectContaining({ rule: "strip_period", before: "好的。", after: "好的" }),
+    );
   });
 
   it("does not replace or rewrite when there is no fingerprint", async () => {

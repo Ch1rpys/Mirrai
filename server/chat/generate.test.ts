@@ -50,6 +50,17 @@ vi.mock("../storage", () => ({
   storageToDataUrl: vi.fn(),
 }));
 
+/**
+ * The content-aware rerank embeds through the user's local Ollama. No
+ * test machine has one, so the stub returns "unavailable" and the picker
+ * falls back to the numeric ranking; the blend itself is covered by
+ * `rerank.test.ts` with an injected embedder.
+ */
+vi.mock("./embeddings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./embeddings")>();
+  return { ...actual, embedTexts: vi.fn().mockResolvedValue(null) };
+});
+
 vi.mock("../db", () => ({
   getRecentCheckinAnswers: vi.fn().mockResolvedValue([]),
   createMessage: (...a: unknown[]) => createMessage(...a),
@@ -959,6 +970,147 @@ describe("the length cap layer", () => {
     expect(final?.projection).toContain("strip_period");
   });
 
+  it("keeps the mark of a real question and leaves the bubble unchanged", async () => {
+    const withFp = personaWithFingerprint();
+    withFp.styleProfile.fingerprint.endings = {
+      period: 0,
+      ellipsis: 0,
+      question: 0.17,
+      exclaim: 0,
+      tilde: 0.5,
+      emoji: 0,
+      particle: 0,
+      other: 1,
+    };
+    const input = {
+      persona: withFp,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "projection:question",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const plan = await planTurn(input);
+    expect(plan.layersUsed).toContain("projection");
+    invokeWithProvider.mockResolvedValue("你吃饭了吗？");
+    const final = await lastFinal(plan, input);
+    // The old rule stripped every trailing question mark of a
+    // low-question-rate persona; a real question is a question.
+    expect(final?.text).toBe("你吃饭了吗？");
+    expect(final?.projection).not.toContain("strip_question");
+  });
+
+  it("strips a question mark that only ended a finished statement", async () => {
+    const withFp = personaWithFingerprint();
+    withFp.styleProfile.fingerprint.endings = {
+      period: 0,
+      ellipsis: 0,
+      question: 0,
+      exclaim: 0,
+      tilde: 0.5,
+      emoji: 0,
+      particle: 0,
+      other: 1,
+    };
+    const input = {
+      persona: withFp,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "projection:noise-question",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const plan = await planTurn(input);
+    invokeWithProvider.mockResolvedValue("知道了。？？");
+    const final = await lastFinal(plan, input);
+    expect(final?.text).toBe("知道了");
+    expect(final?.projection).toContain("strip_question");
+  });
+
+  it("does not strip a question mark when the measured margin is thin", async () => {
+    const withFp = personaWithFingerprint();
+    withFp.styleProfile.fingerprint.samples = 1000;
+    withFp.styleProfile.fingerprint.endings = {
+      period: 0,
+      ellipsis: 0,
+      question: 0.025,
+      exclaim: 0,
+      tilde: 0.5,
+      emoji: 0,
+      particle: 0,
+      other: 1,
+    };
+    const input = {
+      persona: withFp,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "projection:confidence",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const plan = await planTurn(input);
+    invokeWithProvider.mockResolvedValue("知道了？？");
+    const final = await lastFinal(plan, input);
+    expect(final?.text).toBe("知道了？？");
+    expect(final?.projection).not.toContain("strip_question");
+  });
+
+  it("puts the projection diff on the final event", async () => {
+    const withFp = personaWithFingerprint();
+    withFp.styleProfile.fingerprint.endings = {
+      period: 0,
+      ellipsis: 0,
+      question: 0.17,
+      exclaim: 0,
+      tilde: 0.5,
+      emoji: 0,
+      particle: 0,
+      other: 1,
+    };
+    const input = {
+      persona: withFp,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "projection:diff",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const plan = await planTurn(input);
+    invokeWithProvider.mockResolvedValue("好的。");
+    let final:
+      | {
+          text: string;
+          projection: string[];
+          projectionDiff?: Array<{ rule: string; confidence: number; before: string; after: string }>;
+        }
+      | null = null;
+    for await (const event of executePlan(plan, input, {
+      provider: stubProvider,
+      mode: "once",
+      rerank: false,
+      options: {},
+    })) {
+      if (event.type === "final") final = event;
+    }
+    expect(final?.text).toBe("好的");
+    expect(final?.projectionDiff).toContainEqual(
+      expect.objectContaining({
+        rule: "strip_period",
+        before: "好的。",
+        after: "好的",
+        confidence: 1,
+      }),
+    );
+  });
+
   it("leaves the model text alone when --without projection", async () => {
     const withFp = personaWithFingerprint();
     withFp.styleProfile.fingerprint.endings = {
@@ -1035,7 +1187,7 @@ describe("fingerprint rerank layer", () => {
     expect(plan.layersUsed).toContain("fingerprintRerank");
   });
 
-  it("puts the four scores on the final event", async () => {
+  it("puts the candidate scores on the final event", async () => {
     invokeWithProvider.mockResolvedValue("好的呀");
     const input = {
       persona: personaWithRerankFingerprint(),
@@ -1058,17 +1210,18 @@ describe("fingerprint rerank layer", () => {
     })) {
       if (event.type === "final") final = event;
     }
-    expect(final?.rerank?.scores).toHaveLength(4);
+    expect(final?.rerank?.scores).toHaveLength(3);
     /**
-     * The four candidates are what "four-way reranking" costs, and the
-     * usage panel reads them by purpose (C8.9). They used to be labelled
-     * "reply" like the answer itself, so that row could only ever be
-     * zero.
+     * The candidates are what reranking costs, and the usage panel reads
+     * them by purpose (C8.9). They used to be labelled "reply" like the
+     * answer itself, so that row could only ever be zero. It is three
+     * candidates since B3.3: enough for the content blend, a quarter less
+     * chat-model spend.
      */
     const rerankCalls = invokeWithProvider.mock.calls.filter(
       (call) => (call[1] as { options?: { purpose?: string } } | undefined)?.options?.purpose === "rerank",
     );
-    expect(rerankCalls).toHaveLength(4);
+    expect(rerankCalls).toHaveLength(3);
   });
 
   it("leaves fingerprintRerank off with --without fingerprintRerank", async () => {
@@ -1153,7 +1306,7 @@ describe("the fact rewrite layer", () => {
     })) {
       if (event.type === "final") final = event;
     }
-    expect(invokeWithProvider).toHaveBeenCalledTimes(5);
+    expect(invokeWithProvider).toHaveBeenCalledTimes(4);
     const rewriteCall = invokeWithProvider.mock.calls.find((call) => {
       const system = (call[1] as { messages?: Array<{ content?: string }> })?.messages?.[0]?.content ?? "";
       return system.includes(copy("zh", "prompt.factRewrite"));
@@ -2711,7 +2864,10 @@ describe("persona sampling on the reply", () => {
 
   it("uses the user's zone for bedtime when the persona has none", async () => {
     const now = new Date("2024-10-30T14:21:00.000Z");
-    getSessionStartAt.mockResolvedValue(new Date(now.getTime() - 12 * 60_000));
+    // Twenty-five minutes, not twelve: the closing layer now waits for a
+    // conversation long enough to be tired (B4.6), so a short session at
+    // the same clock no longer closes.
+    getSessionStartAt.mockResolvedValue(new Date(now.getTime() - 25 * 60_000));
     const row = persona();
     row.timezone = null;
     row.styleProfile = {
@@ -2762,6 +2918,97 @@ describe("persona sampling on the reply", () => {
     expect(plan.layersUsed).not.toContain("closing");
     expect(prompt).not.toContain(copy("zh", "prompt.closingOverlay"));
     expect(prompt).not.toContain(copy("zh", "prompt.closingHeading"));
+  });
+
+  it("does not close a session that is only a little past the measured p90", async () => {
+    // 42 minutes is past the synthetic 40-minute p90, which was enough
+    // for the old rule. The instruction now waits for one of the three
+    // conditions (B4.6); at 20:00 with no measured bedtime none holds.
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 42 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:gated-off",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBeUndefined();
+    expect(plan.closingConditions).toBeUndefined();
+    expect(plan.layersUsed).not.toContain("closing");
+    expect(String(plan.messages[0]?.content ?? "")).not.toContain(
+      copy("zh", "prompt.closingOverlay"),
+    );
+  });
+
+  it("closes a session past the long-session floor and records the conditions", async () => {
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 50 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:floor",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBe(true);
+    expect(plan.closingConditions).toMatchObject({ longSession: true, lateNight: false });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).toContain(copy("zh", "prompt.closingOverlay"));
+    expect(prompt).toContain(copy("zh", "prompt.closingHeading"));
+  });
+
+  it("closes a short session that is near their measured bedtime", async () => {
+    // 22:30 in Shanghai against a p25/p75 bedtime of 21:50/23:03: the
+    // clock alone is now the fatigue condition for a 25-minute session.
+    const now = new Date("2026-01-15T14:30:00Z");
+    const row = personaWithSessions();
+    (row.styleProfile.sessions as Record<string, unknown>).bedtime = {
+      median: 1350,
+      p25: 1310,
+      p75: 1383,
+      days: 40,
+    };
+    getSessionStartAt.mockResolvedValue(new Date(now.getTime() - 25 * 60_000));
+    const plan = await planTurn({
+      persona: row,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now,
+      locale: "zh",
+      seed: "closing:bedtime",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBe(true);
+    expect(plan.closingConditions).toMatchObject({ highFatigue: true, longSession: false });
+  });
+
+  it("says may-close instead of must-close", async () => {
+    // The instruction used to say the chat should end; the gate is what
+    // decides whether it is offered, and the wording says it is allowed.
+    const overlay = copy("zh", "prompt.closingOverlay");
+    expect(overlay).toContain("可以");
+    expect(overlay).not.toContain("就该结束");
+    expect(copy("en", "prompt.closingOverlay")).toContain("may close");
+    expect(copy("en", "prompt.closingOverlay")).not.toContain("should end");
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 70 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:soft",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).toContain(overlay);
   });
 
   function personaWithInSession(

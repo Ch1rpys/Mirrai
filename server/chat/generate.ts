@@ -32,10 +32,14 @@ import {
 } from "@shared/speech-acts";
 import { loadBehaviorProfile, seededRandom } from "../_core/behavior-profile";
 import { preferredClockZone, zonedHour } from "@shared/timezone";
-import { pickRerankWinner, type RerankResult } from "./rerank";
+import {
+  pickRerankWinnerWithContent,
+  RERANK_CANDIDATE_COUNT,
+  type RerankResult,
+} from "./rerank";
 import { buildRerankModel, getRerankModel } from "./rerank-model";
 import { sparseModelFromUnknown } from "../eval/ab-pairs";
-import { retrieveExemplarsWithEmbed } from "./embeddings";
+import { embedTexts, retrieveExemplarsWithEmbed } from "./embeddings";
 import { retrieveExemplarsFromTable } from "./exemplar-query";
 import { renderExemplars, type Exemplar } from "./exemplars";
 import { buildPromptBundleForPersona } from "./prompt";
@@ -60,7 +64,7 @@ import { normalizePersonaSettings } from "@shared/persona-settings";
 import { resolveRecordScope } from "@shared/persona-sharing";
 import { effectiveStyleProfile } from "@shared/style-profile";
 import { defaultAddressForms, FINGERPRINT_STATES, type EmotionalState, type StyleFingerprintCore } from "@shared/style-fingerprint";
-import { projectStyle } from "@shared/style-projection";
+import { projectStyle, type ProjectionChange } from "@shared/style-projection";
 import { hasPromptLexicon } from "@shared/lexicon";
 import { pickActClusterLines } from "@shared/act-clusters";
 import {
@@ -73,6 +77,7 @@ import {
   CLOSER_PROMPT_MAX,
   normalizeSessionProfile,
   shouldClose,
+  type SessionProfile,
 } from "@shared/session-profile";
 import { minuteOfDay } from "@shared/proactive-decision";
 import { normalizeInSession, pickInSessionFact } from "@shared/in-session";
@@ -192,7 +197,7 @@ export interface TurnInput {
    * The month's spending ceiling is used up (C8.9).
    *
    * Only the optional expensive layers are taken out of this turn —
-   * the four-way rerank, two-stage generation and the fact rewrite.
+   * the rerank, two-stage generation and the fact rewrite.
    * An ordinary reply is still an ordinary reply.
    */
   budgetOver?: boolean;
@@ -247,6 +252,8 @@ export interface TurnPlan {
   reanchor?: ReanchorIssue[];
   /** This turn is closing the chat the way they used to. */
   closing?: boolean;
+  /** Why the closing layer let this turn close; absent when it did not. */
+  closingConditions?: ClosingConditions;
   /** Confirmed routine window this clock is inside. */
   routine?: string;
 }
@@ -506,7 +513,12 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       seedRecordIds: [],
       recalled: [],
       rng,
-      ...(closingTurn.closing ? { closing: true } : {}),
+      ...(closingTurn.closing
+        ? {
+            closing: true,
+            ...(closingTurn.conditions ? { closingConditions: closingTurn.conditions } : {}),
+          }
+        : {}),
     };
   }
 
@@ -675,7 +687,12 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       recalled: [],
       rng,
       ...(reminder.issues.length > 0 ? { reanchor: reminder.issues } : {}),
-      ...(closingTurn.closing ? { closing: true } : {}),
+      ...(closingTurn.closing
+        ? {
+            closing: true,
+            ...(closingTurn.conditions ? { closingConditions: closingTurn.conditions } : {}),
+          }
+        : {}),
       ...(routineId ? { routine: routineId } : {}),
     };
   }
@@ -763,7 +780,12 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     recalled: composed.recalled,
     rng,
     ...(reminder.issues.length > 0 ? { reanchor: reminder.issues } : {}),
-    ...(closingTurn.closing ? { closing: true } : {}),
+    ...(closingTurn.closing
+        ? {
+            closing: true,
+            ...(closingTurn.conditions ? { closingConditions: closingTurn.conditions } : {}),
+          }
+        : {}),
     ...(routineId ? { routine: routineId } : {}),
   };
 }
@@ -1232,11 +1254,64 @@ function inSessionShareForTurn(
   return copy(input.locale, "prompt.inSessionShare", { fact });
 }
 
+/**
+ * The extra conditions the closing instruction waits for (B4.6).
+ *
+ * The measured profile already says *when* this person usually closes,
+ * but the layer acted on every turn that passed that gate: with a short
+ * measured p90 most long conversations got a "this should end the chat"
+ * instruction, and blind measurement put the layer slightly below chance
+ * (4:6, brel §2). The instruction now waits for one of three stronger
+ * situations — late at night, a session well past their own measured
+ * length, or near their measured bedtime after a conversation long
+ * enough to be tired — and even then it only says closing is allowed.
+ */
+export const CLOSING_LONG_SESSION_MIN_FLOOR = 45;
+export const CLOSING_FATIGUE_SESSION_MIN = 20;
+export const CLOSING_LONG_SESSION_P90_FACTOR = 1.5;
+
+export interface ClosingConditions {
+  /** The service's late-night signal (C10.5). */
+  lateNight: boolean;
+  /** Well past their own measured session length. */
+  longSession: boolean;
+  /** Near their measured bedtime after a conversation of real length. */
+  highFatigue: boolean;
+  sessionMin: number;
+}
+
+export function closingConditionsForTurn(params: {
+  now: Date;
+  lateNight?: boolean;
+  profile: SessionProfile;
+  sessionMin: number;
+  timeZone: string | null;
+}): ClosingConditions {
+  const personaMinute = minuteOfDay(params.now, params.timeZone);
+  const bedtime = params.profile.bedtime;
+  const bedtimeWindow = Boolean(
+    bedtime && personaMinute >= bedtime.p25 && personaMinute <= bedtime.p75 + 30,
+  );
+  const p90 = params.profile.lengthMin.p90;
+  const veryLong = p90 > 0 && params.sessionMin >= p90 * CLOSING_LONG_SESSION_P90_FACTOR;
+  return {
+    lateNight: params.lateNight === true,
+    longSession: params.sessionMin >= Math.max(p90, CLOSING_LONG_SESSION_MIN_FLOOR),
+    highFatigue:
+      (bedtimeWindow && params.sessionMin >= CLOSING_FATIGUE_SESSION_MIN) || veryLong,
+    sessionMin: params.sessionMin,
+  };
+}
+
 async function closingForTurn(
   input: TurnInput,
   enabled: boolean,
-): Promise<{ closing: boolean; closerLines: string[] }> {
-  const empty = { closing: false, closerLines: [] as string[] };
+): Promise<{
+  closing: boolean;
+  closerLines: string[];
+  conditions: ClosingConditions | null;
+}> {
+  const empty = { closing: false, closerLines: [] as string[], conditions: null };
   if (!enabled) return empty;
   const profile = normalizeSessionProfile(effectiveStyleProfile(input.persona).sessions);
   if (!profile) return empty;
@@ -1284,6 +1359,14 @@ async function closingForTurn(
       .slice(0, CLOSER_PROMPT_MAX)
       .map((row) => row.content);
 
+  const conditions = closingConditionsForTurn({
+    now: input.now,
+    lateNight: input.lateNight,
+    profile,
+    sessionMin,
+    timeZone,
+  });
+
   /**
    * Late at night the persona says goodnight first (C10.5).
    *
@@ -1296,9 +1379,18 @@ async function closingForTurn(
    * with no measured closing lines has no habit to fall back on — that
    * case keeps the ordinary behaviour.
    */
-  if (input.lateNight === true && !closedThisSession) {
+  if (conditions.lateNight && !closedThisSession) {
     const lateClosers = measuredClosers();
-    if (lateClosers.length > 0) return { closing: true, closerLines: lateClosers };
+    if (lateClosers.length > 0) return { closing: true, closerLines: lateClosers, conditions };
+  }
+
+  /**
+   * The three situations the instruction asked for. `shouldClose` still
+   * does the measured arithmetic; this gate is what keeps an ordinary
+   * long-ish session from being told to wrap up (B4.6).
+   */
+  if (!(conditions.lateNight || conditions.longSession || conditions.highFatigue)) {
+    return empty;
   }
 
   const closing = shouldClose({
@@ -1307,7 +1399,11 @@ async function closingForTurn(
     profile,
     closedThisSession,
   });
-  return { closing, closerLines: closing ? measuredClosers() : [] };
+  return {
+    closing,
+    closerLines: closing ? measuredClosers() : [],
+    conditions: closing ? conditions : null,
+  };
 }
 
 function conflictMaterialForTurn(
@@ -1396,7 +1492,7 @@ function finalizeGenerated(
   text: string,
   plan: TurnPlan,
   input: TurnInput,
-): { text: string; projection: string[] } {
+): { text: string; projection: string[]; projectionDiff: ProjectionChange[] } {
   /**
    * The cap runs first and the projection last.
    *
@@ -1411,12 +1507,19 @@ function finalizeGenerated(
   const capped = applyLengthCap(text, plan, []);
   let next = capped.text;
   let projection: string[] = [...capped.projection];
+  /**
+   * The bubble-by-bubble diff, so the stored message says what the
+   * projection actually changed — the rule names alone cannot show a
+   * blind judge why a line reads the way it does.
+   */
+  let projectionDiff: ProjectionChange[] = [];
   if (plan.layersUsed.includes("projection")) {
     const core = fingerprintCoreForTurn(input);
     if (core) {
       const styled = projectStyle(next, core, seededRandom(input.seed));
       next = styled.text;
       projection = [...projection, ...styled.applied];
+      projectionDiff = styled.changes;
     }
   }
   /**
@@ -1442,7 +1545,7 @@ function finalizeGenerated(
     questionFamily: detectMemorialQuestion(input.userMessage),
   });
   if (guarded.replacement) next = guarded.text;
-  return { text: next, projection };
+  return { text: next, projection, projectionDiff };
 }
 
 function tighterTokenBudget(plan: number | undefined, requested: number | undefined): number | undefined {
@@ -1557,7 +1660,14 @@ export async function* executePlan(
 ): AsyncGenerator<
   | { type: "thinking" }
   | { type: "delta"; text: string }
-  | { type: "final"; text: string; projection: string[]; rerank?: RerankResult; twoStage?: "ok" | "fallback" }
+  | {
+        type: "final";
+        text: string;
+        projection: string[];
+        projectionDiff?: ProjectionChange[];
+        rerank?: RerankResult;
+        twoStage?: "ok" | "fallback";
+      }
 > {
   if (plan.kind === "silence" || plan.kind === "ritual") {
     const text = plan.ritual?.reply ?? "";
@@ -1569,7 +1679,7 @@ export async function* executePlan(
   /**
    * The token bias for this turn (B9.3).
    *
-   * It is computed once, before the reply paths fork: the four-way rerank,
+   * It is computed once, before the reply paths fork: the rerank,
    * the two-stage voice, the stream and the one-shot all ask the model for
    * the same reply and must all carry the same sampler fields. The planner
    * does not — its answer is JSON, and the bias is for the reply.
@@ -1629,7 +1739,12 @@ export async function* executePlan(
       const text = result.text?.trim() || copy(input.locale, "prompt.silence");
       const capped = finalizeGenerated(text, plan, input);
       if (io.emitDeltas) yield { type: "delta", text: capped.text };
-      yield { type: "final", text: capped.text, projection: capped.projection };
+      yield {
+        type: "final",
+        text: capped.text,
+        projection: capped.projection,
+        projectionDiff: capped.projectionDiff,
+      };
       return;
     }
   }
@@ -1714,10 +1829,10 @@ export async function* executePlan(
   if (useRerank && rerankModel) {
     yield { type: "thinking" };
     let texts = await Promise.all(
-      Array.from({ length: 4 }, async () => {
+      Array.from({ length: RERANK_CANDIDATE_COUNT }, async () => {
         try {
           /**
-           * The four candidates are the "rerank" spend (C8.9).
+           * The candidates are the "rerank" spend (C8.9).
            *
            * They used to be labelled `reply` like the final answer, so
            * the panel's "how much more did four-way reranking cost"
@@ -1767,7 +1882,7 @@ export async function* executePlan(
      */
     const exemplars = plan.exemplars ?? [];
     const profile = effectiveStyleProfile(input.persona);
-    const picked = pickRerankWinner({
+    const picked = await pickRerankWinnerWithContent({
       candidates: texts.map((text) => ({ text })),
       model: rerankModel,
       exemplars: exemplars.map((item) => item.content),
@@ -1776,6 +1891,17 @@ export async function* executePlan(
       sampledAct: plan.sampledAct,
       discriminator: sparseModelFromUnknown(profile.discriminator),
       weights: profile.rerankWeights as Record<string, number> | undefined,
+      /**
+       * The content half. Embeddings come from the user's own local
+       * bge-m3 through Ollama — the same model exemplar retrieval already
+       * uses — so the rerank adds no chat-model call. A missing daemon or
+       * model falls back to the numeric ranking inside the picker.
+       */
+      content: {
+        userMessage: input.userMessage,
+        exemplars: exemplars.map((item) => item.content),
+        embed: embedTexts,
+      },
     });
     const surviving = texts.filter(Boolean);
     if (!picked && !surviving.length) {
@@ -1797,6 +1923,7 @@ export async function* executePlan(
       type: "final",
       text: capped.text,
       projection: capped.projection,
+      projectionDiff: capped.projectionDiff,
       rerank: picked ?? undefined,
       ...(twoStage ? { twoStage } : {}),
     };
@@ -1848,6 +1975,7 @@ export async function* executePlan(
       type: "final",
       text: streamed.text,
       projection: streamed.projection,
+      projectionDiff: streamed.projectionDiff,
       ...(twoStage ? { twoStage } : {}),
     };
     return;
@@ -1883,6 +2011,7 @@ export async function* executePlan(
     type: "final",
     text: once.text,
     projection: once.projection,
+    projectionDiff: once.projectionDiff,
     ...(twoStage ? { twoStage } : {}),
   };
 }

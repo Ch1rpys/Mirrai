@@ -3,6 +3,26 @@
  *
  * Each rule fires only when the fingerprint has counted enough of that
  * habit. Nothing here invents words, numbers, or "more human" noise.
+ *
+ * Every rule now carries a confidence in (0, 1] and the pipeline skips a
+ * rule below `PROJECTION_MIN_CONFIDENCE`. Rules whose gate is the
+ * presence of a measured pattern (ten laugh runs, a dominant ellipsis
+ * form) are categorical and report 1. The three trailing-strip rules
+ * depend on a rate sitting just under a hard threshold, and that margin
+ * is exactly the evidence — a persona measured at 2.9% question endings
+ * on 100 lines is not the same finding as one at 0.17% on 1000.
+ *
+ * The projection also records what it changed, rule by rule, so the
+ * turn's metadata can carry the diff instead of only the rule names.
+ *
+ * A trailing question mark is only removed when the bubble is *not* an
+ * interrogative. The layer's habit is "this person does not end on a
+ * question mark", but a real question — one whose grammar needs the mark
+ * to stay a question ("真的？") or one a blind judge reads as a
+ * question — must never come out as a statement. The old rule removed
+ * every trailing question mark of a low-question-rate persona; that is
+ * the unnatural stripping the blind arm measured against (bgen §3.4,
+ * 4/11).
  */
 import type { StyleFingerprintCore } from "./style-fingerprint";
 
@@ -51,7 +71,115 @@ export const PROJECTION_RULES: ProjectionRule[] = [
 export interface ProjectionResult {
   text: string;
   applied: ProjectionRule[];
+  /** The confidence that let each applied rule fire. */
+  confidence: Partial<Record<ProjectionRule, number>>;
+  /** What each applied rule changed, in the order it happened. */
+  changes: ProjectionChange[];
 }
+
+/** One rule's change to one bubble, recorded for the message metadata. */
+export interface ProjectionChange {
+  rule: ProjectionRule;
+  confidence: number;
+  before: string;
+  after: string;
+}
+
+/**
+ * A rule below this confidence is not applied.
+ *
+ * 0.35 means "the measured rate is at most about two thirds of the way
+ * to the hard threshold, with the required sample count". A persona at
+ * 2.5% question endings (threshold 3%) is below it; 0.17% is far above.
+ */
+export const PROJECTION_MIN_CONFIDENCE = 0.35;
+
+/**
+ * What kind of question a bubble's trailing mark is part of.
+ *
+ * - `interrogative`: the sentence is a question with or without the
+ *   mark; removing the mark would not turn it into a statement, but the
+ *   safer voice rule is to leave a real question alone.
+ * - `non_interrogative`: the trailing mark is punctuation noise after a
+ *   finished statement; this is the only case that may be stripped.
+ * - `ambiguous`: there is no positive evidence either way; keep it.
+ */
+export type QuestionEndingKind = "interrogative" | "non_interrogative" | "ambiguous";
+
+/**
+ * i18n:allow-input — question particles and interrogative words counted
+ * in the person's own words, not copy.
+ */
+const QUESTION_CUE_RE =
+  /[吗嘛么呢]|什么|怎么|为什么|为啥|哪|谁|几时|多少|多久|如何|是否|是不是|有没有|能不能|会不会|要不要|可不可以|好不好|对不对|行不行|咋|啥|[\u4e00-\u9fff]不[\u4e00-\u9fff]/u;
+
+/** i18n:allow-input — English question openers, matched against the model's line. */
+const ENGLISH_QUESTION_START_RE =
+  /^(?:are|is|am|was|were|do|does|did|can|could|will|would|shall|should|may|might|have|has|had|what|why|when|where|who|whom|whose|which|how)\b/i;
+
+/** i18n:allow-input — single-word English questions. */
+const ENGLISH_QUESTION_WORDS = new Set(["really", "seriously", "honestly", "truly"]);
+
+/** i18n:allow-input — English lines whose trailing `?` is a typo. */
+const ENGLISH_NON_QUESTION = new Set([
+  "ok",
+  "okay",
+  "okey",
+  "sure",
+  "fine",
+  "yes",
+  "no",
+  "yeah",
+  "yep",
+  "nope",
+  "done",
+  "good",
+  "great",
+  "nice",
+  "got it",
+  "alright",
+  "cool",
+]);
+
+/** i18n:allow-input — final particles that end a statement, not a question. */
+const NON_QUESTION_TAILS = new Set([
+  "了",
+  "吧",
+  "啊",
+  "呀",
+  "哦",
+  "喔",
+  "哈",
+  "啦",
+  "咯",
+  "呗",
+  "嗯",
+  "呃",
+  "诶",
+  "唉",
+]);
+
+/**
+ * Whether the trailing question marks belong to a real question.
+ *
+ * Conservative by construction: only a positively finished statement is
+ * classified `non_interrogative`; everything the detector cannot place
+ * is `ambiguous`, and `ambiguous` keeps the mark. The detector is
+ * exported so the rule can be tested without the rest of the pipeline.
+ */
+export function classifyQuestionEnding(text: string): QuestionEndingKind {
+  const stripped = text.replace(/[？?]+$/u, "").trimEnd();
+  if (!stripped) return "ambiguous";
+  if (QUESTION_CUE_RE.test(stripped)) return "interrogative";
+  if (ENGLISH_QUESTION_START_RE.test(stripped)) return "interrogative";
+  if (ENGLISH_QUESTION_WORDS.has(stripped.toLowerCase())) return "interrogative";
+  if (/[。！!…]$/u.test(stripped)) return "non_interrogative";
+  const last = Array.from(stripped).pop() ?? "";
+  if (NON_QUESTION_TAILS.has(last)) return "non_interrogative";
+  if (ENGLISH_NON_QUESTION.has(stripped.toLowerCase())) return "non_interrogative";
+  return "ambiguous";
+}
+
 
 /**
  * A comma between two Han characters — either width.
@@ -137,6 +265,8 @@ export function projectStyle(
   rng: () => number,
 ): ProjectionResult {
   const applied: ProjectionRule[] = [];
+  const confidence: Partial<Record<ProjectionRule, number>> = {};
+  const changes: ProjectionChange[] = [];
   let current = text;
   for (let pass = 0; pass < MAX_PROJECTION_PASSES; pass++) {
     let changed = false;
@@ -153,11 +283,14 @@ export function projectStyle(
          * once emoji are gone.
          */
         if (pass > 0 && rule === "laugh_runs") continue;
-        if (!ruleApplies(rule, fp)) continue;
+        const strength = ruleConfidence(rule, fp);
+        if (strength < PROJECTION_MIN_CONFIDENCE) continue;
         const projected = applyRule(rule, next, fp, rng);
         if (projected !== next) {
           changed = true;
           if (!applied.includes(rule)) applied.push(rule);
+          confidence[rule] = Math.max(confidence[rule] ?? 0, strength);
+          changes.push({ rule, confidence: strength, before: next, after: projected });
           next = projected;
         }
       }
@@ -166,43 +299,76 @@ export function projectStyle(
     current = out.join("\n");
     if (!changed) break;
   }
-  return { text: current, applied };
+  return { text: current, applied, confidence, changes };
 }
 
-function ruleApplies(rule: ProjectionRule, fp: StyleFingerprintCore): boolean {
+/**
+ * How strongly the measurement supports a rule, in (0, 1].
+ *
+ * Categorical rules report 1: the rule only fires once the measured
+ * pattern is actually present. The three trailing-strip rules report the
+ * margin between the measured rate and the hard threshold, multiplied by
+ * how far the sample count is past the rule's own floor.
+ */
+export function ruleConfidence(rule: ProjectionRule, fp: StyleFingerprintCore): number {
   switch (rule) {
+    /**
+     * A partially measured fingerprint (an old profile, a fixture) may
+     * be missing a section. A missing habit is treated as "not
+     * measured": the rule does not fire rather than crashing the turn.
+     */
     case "strip_period":
-      return fp.samples >= 100 && fp.endings.period < 0.03;
+      return trailingStripConfidence(fp.samples, fp.endings?.period ?? 1, 0.03, 100);
     case "strip_tilde":
-      return fp.samples >= 100 && fp.endings.tilde < 0.01;
+      return trailingStripConfidence(fp.samples, fp.endings?.tilde ?? 1, 0.01, 100);
     case "strip_question":
       /**
        * The share of lines that end on a question mark, counted on the
        * person's own lines. A line ending on `？` is a habit like a final
        * period is; when the count says the habit is not theirs, the model's
-       * question mark at the end of a bubble is noise, not voice.
+       * question mark at the end of a bubble is noise — unless the bubble
+       * is a question (see `classifyQuestionEnding`).
        */
-      return fp.samples >= 100 && fp.endings.question < 0.03;
+      return trailingStripConfidence(fp.samples, fp.endings?.question ?? 1, 0.03, 100);
     case "laugh_runs":
-      return haRunCount(fp.laugh.haRuns) >= 10;
+      return haRunCount(fp.laugh?.haRuns ?? []) >= 10 ? 1 : 0;
     case "ellipsis_form":
-      return dominantEllipsis(fp) != null;
+      return dominantEllipsis(fp) != null ? 1 : 0;
     case "exclaim_runs":
-      return markRunTotal(fp.punctuation.exclaimRuns) >= 10;
+      return markRunTotal(fp.punctuation?.exclaimRuns ?? []) >= 10 ? 1 : 0;
     case "comma_to_space":
       return (
         fp.samples >= 200 &&
-        fp.punctuation.spaceAsComma >= 0.6 &&
-        fp.punctuation.commaPerChar < 0.002
-      );
+        (fp.punctuation?.spaceAsComma ?? 0) >= 0.6 &&
+        (fp.punctuation?.commaPerChar ?? 1) < 0.002
+      )
+        ? 1
+        : 0;
     case "strip_emoji":
-      return fp.samples >= 200 && fp.emoji.rate < 0.005;
+      return fp.samples >= 200 && (fp.emoji?.rate ?? 1) < 0.005 ? 1 : 0;
     case "punct_width": {
-      const marks = fp.punctuation.markCount ?? 0;
-      const rate = fp.punctuation.halfWidthRate;
-      return marks >= 30 && (rate >= 0.9 || rate <= 0.1);
+      const marks = fp.punctuation?.markCount ?? 0;
+      const rate = fp.punctuation?.halfWidthRate ?? 0.5;
+      return marks >= 30 && (rate >= 0.9 || rate <= 0.1) ? 1 : 0;
     }
   }
+}
+
+/**
+ * The margin between a measured rate and the threshold it has to sit
+ * under, scaled by the sample count's distance past the rule's floor.
+ */
+function trailingStripConfidence(
+  samples: number,
+  rate: number,
+  threshold: number,
+  minSamples: number,
+): number {
+  if (samples < minSamples) return 0;
+  if (!Number.isFinite(rate) || rate >= threshold) return 0;
+  const sampleFactor = Math.min(1, samples / minSamples);
+  const margin = 1 - rate / threshold;
+  return Math.max(0, Math.min(1, sampleFactor * margin));
 }
 
 function applyRule(
@@ -217,6 +383,13 @@ function applyRule(
     case "strip_tilde":
       return text.replace(/[～~]+$/u, "");
     case "strip_question":
+      /**
+       * Only a finished, non-interrogative bubble loses the mark. The
+       * classifier is deliberately timid: a mark that may be the only
+       * thing making the line a question stays, because a statement is
+       * worse than a stray mark.
+       */
+      if (classifyQuestionEnding(text) !== "non_interrogative") return text;
       // Both widths, trailing run only: a question mark in the middle of a
       // bubble is punctuation the words flow through, and stopping the mark
       // needs the words to change.
@@ -290,7 +463,8 @@ function rewriteEllipsis(text: string, form: "unicode" | "dots" | "cjkDots"): st
 function dominantEllipsis(
   fp: StyleFingerprintCore,
 ): "unicode" | "dots" | "cjkDots" | null {
-  const forms = fp.punctuation.ellipsisForms;
+  const forms = fp.punctuation?.ellipsisForms;
+  if (!forms) return null;
   const total = forms.unicode + forms.dots + forms.cjkDots;
   if (total < 10) return null;
   const ranked: Array<["unicode" | "dots" | "cjkDots", number]> = [

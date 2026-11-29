@@ -778,8 +778,8 @@ export const V6 = {
     en: "【How you used to make up】",
   },
   "prompt.closingOverlay": {
-    zh: "这一轮说完就该结束这次聊天了。用你平时收尾的方式。",
-    en: "This turn should end the chat. Close it the way you usually do.",
+    zh: "如果这一轮说到这儿就像聊完了，你可以按平时的收尾方式自然结束；要是还有想说的，接着说也行。",
+    en: "If this turn feels like the conversation is winding down, you may close it the way you usually do. If you still have something to say, carry on.",
   },
   "prompt.closingHeading": {
     zh: "【你平时这样收尾】",

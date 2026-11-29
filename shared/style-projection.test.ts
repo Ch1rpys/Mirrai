@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { projectStyle, type ProjectionRule } from "./style-projection";
+import {
+  classifyQuestionEnding,
+  PROJECTION_MIN_CONFIDENCE,
+  projectStyle,
+  ruleConfidence,
+  type ProjectionRule,
+} from "./style-projection";
 import {
   measureFingerprint,
   type FingerprintRow,
@@ -54,11 +60,7 @@ function core(overrides: Partial<StyleFingerprintCore> = {}): StyleFingerprintCo
   };
 }
 
-function apply(
-  text: string,
-  fp: StyleFingerprintCore,
-  seed = "proj",
-): { text: string; applied: ProjectionRule[] } {
+function apply(text: string, fp: StyleFingerprintCore, seed = "proj") {
   return projectStyle(text, fp, seededRandom(seed));
 }
 
@@ -107,25 +109,62 @@ describe("strip_period", () => {
 describe("strip_question", () => {
   const ready = core({ samples: 100, endings: { question: 0 } as StyleFingerprintCore["endings"] });
 
-  it("strips a trailing question mark, either width", () => {
-    expect(apply("真的吗？", ready).text).toBe("真的吗");
-    expect(apply("really?", ready).text).toBe("really");
-    expect(apply("真的吗？？", ready).text).toBe("真的吗");
-    expect(apply("真的吗？", ready).applied).toContain("strip_question");
+  it("keeps the mark of a real question", () => {
+    // The layer exists because this person does not end lines on a
+    // question mark. A question is still a question: removing its mark
+    // would be a change to the sentence, not to the habit — and the blind
+    // arm measured exactly that unnatural stripping (4/11 for ON).
+    for (const line of ["真的吗？", "你吃了吗？", "really?", "真的？", "你去？"]) {
+      // The lexically-marked ones are positively questions; the mark-only
+      // ones are ambiguous and kept for the same reason — an ambiguous
+      // trailing mark is never stripped.
+      expect(classifyQuestionEnding(line), line).not.toBe("non_interrogative");
+      expect(apply(line, ready).text, line).toBe(line);
+      expect(apply(line, ready).applied, line).not.toContain("strip_question");
+    }
+  });
+
+  it("strips a noise mark after a finished statement", () => {
+    expect(apply("知道了？？", ready).text).toBe("知道了");
+    expect(apply("行吧？？", ready).text).toBe("行吧");
+    expect(apply("ok??", ready).text).toBe("ok");
+    expect(apply("知道了？？", ready).applied).toContain("strip_question");
+    expect(apply("知道了？？", ready).confidence.strip_question).toBeGreaterThan(0.9);
+    expect(apply("知道了？？", ready).changes).toContainEqual(
+      expect.objectContaining({ rule: "strip_question", before: "知道了？？", after: "知道了" }),
+    );
+  });
+
+  it("records the diff only when the text changed", () => {
+    const kept = apply("真的吗？", ready);
+    expect(kept.applied).toEqual([]);
+    expect(kept.changes).toEqual([]);
+    expect(kept.confidence).toEqual({});
   });
 
   it("does not fire when there are too few samples", () => {
     const fp = core({ samples: 99, endings: { question: 0 } as StyleFingerprintCore["endings"] });
-    expect(apply("真的吗？", fp).applied).not.toContain("strip_question");
-    expect(apply("真的吗？", fp).text).toBe("真的吗？");
+    expect(apply("知道了？？", fp).applied).not.toContain("strip_question");
+    expect(apply("知道了？？", fp).text).toBe("知道了？？");
   });
 
   it("does not fire when the person does end lines on a question mark", () => {
     // 林晚 ends about 9.9% of her lines on a question mark; the rule has to
     // leave the model's question marks alone for a person like that.
     const fp = core({ samples: 1000, endings: { question: 0.099 } as StyleFingerprintCore["endings"] });
-    expect(apply("真的吗？", fp).applied).not.toContain("strip_question");
-    expect(apply("真的吗？", fp).text).toBe("真的吗？");
+    expect(ruleConfidence("strip_question", fp)).toBe(0);
+    expect(apply("知道了？？", fp).text).toBe("知道了？？");
+  });
+
+  it("gates on the confidence margin, not just on the hard threshold", () => {
+    // 2.5% is under the 3% threshold but only just; the old rule fired on
+    // the raw comparison. The margin is the evidence, and this is not
+    // enough of it.
+    const fp = core({ samples: 1000, endings: { question: 0.025 } as StyleFingerprintCore["endings"] });
+    const confidence = ruleConfidence("strip_question", fp);
+    expect(confidence).toBeGreaterThan(0);
+    expect(confidence).toBeLessThan(PROJECTION_MIN_CONFIDENCE);
+    expect(apply("知道了？？", fp).text).toBe("知道了？？");
   });
 
   it("leaves a question mark inside a bubble alone", () => {
@@ -137,6 +176,24 @@ describe("strip_question", () => {
 
   it("settles with a period exposed by the removal", () => {
     expect(apply("好的。？", ready).text).toBe("好的。");
+  });
+});
+
+describe("classifyQuestionEnding", () => {
+  it("tells a real question from a finished statement", () => {
+    expect(classifyQuestionEnding("你吃了吗？")).toBe("interrogative");
+    expect(classifyQuestionEnding("Are you coming?")).toBe("interrogative");
+    expect(classifyQuestionEnding("really?")).toBe("interrogative");
+    expect(classifyQuestionEnding("真的？")).toBe("ambiguous");
+    expect(classifyQuestionEnding("知道了？？")).toBe("non_interrogative");
+    expect(classifyQuestionEnding("ok??")).toBe("non_interrogative");
+    expect(classifyQuestionEnding("？")).toBe("ambiguous");
+  });
+
+  it("never classifies a lexically interrogative line as a statement", () => {
+    for (const line of ["你好吗", "吃什么呢", "为什么啊", "去不去", "你吃了没", "是不是这样"]) {
+      expect(classifyQuestionEnding(`${line}？`), line).not.toBe("non_interrogative");
+    }
   });
 });
 

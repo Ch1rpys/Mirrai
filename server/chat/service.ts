@@ -66,6 +66,7 @@ import { splitBurst } from "./burst";
 import { loadBehaviorProfile, seededRandom } from "../_core/behavior-profile";
 import { planTurn, executePlan } from "./generate";
 import type { RerankResult } from "./rerank";
+import type { ProjectionChange } from "@shared/style-projection";
 import { extractClaims, verifyClaims } from "./fact-check";
 import type { ReanchorIssue } from "@shared/style-reminder";
 import { sampleBurstSize, sampleReplyDelayMs } from "@shared/behavior-profile";
@@ -2049,6 +2050,7 @@ async function* runConversationTurn(
   let replyText = "";
   let streamedText = "";
   let projection: string[] = [];
+  let projectionDiff: ProjectionChange[] = [];
   let rerank: RerankResult | undefined;
   let twoStage: "ok" | "fallback" | undefined;
   let failed = false;
@@ -2196,6 +2198,7 @@ async function* runConversationTurn(
       if (event.type === "final") {
         replyText = event.text || replyText;
         projection = event.projection;
+        projectionDiff = event.projectionDiff ?? [];
         rerank = event.rerank;
         twoStage = event.twoStage;
       }
@@ -2618,6 +2621,7 @@ async function* runConversationTurn(
     periodId: options.periodId ?? null,
     ...(plan.actVia ? { actVia: plan.actVia } : {}),
     ...(projection.length > 0 ? { projection } : {}),
+    ...(projectionDiff.length > 0 ? { projectionDiff } : {}),
     ...(rerank ? { rerank } : {}),
     ...(plan.seedRecordIds.length > 0 ? { seedRecordIds: plan.seedRecordIds } : {}),
     ...(plan.kind === "ritual" && plan.ritual
@@ -2629,7 +2633,12 @@ async function* runConversationTurn(
     ...(plan.reanchor && plan.reanchor.length > 0 ? { reanchor: plan.reanchor } : {}),
     ...(twoStage === "fallback" ? { twoStage: "fallback" as const } : {}),
     ...(emotionMeta ? { emotion: emotionMeta } : {}),
-    ...(plan.closing ? { closing: true } : {}),
+    ...(plan.closing
+      ? {
+          closing: true,
+          ...(plan.closingConditions ? { closingConditions: plan.closingConditions } : {}),
+        }
+      : {}),
     ...(continuationNote ? { systemContinuation: true } : {}),
     ...(plan.routine ? { routine: plan.routine } : {}),
     ...(delayMeta ? { delay: delayMeta } : {}),

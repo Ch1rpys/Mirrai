@@ -6,7 +6,14 @@ import {
 } from "@shared/style-fingerprint";
 import { buildXiaomanRecords } from "../test-fixtures/xiaoman";
 import type { SparseModel } from "../eval/discriminator";
-import { pickRerankWinner } from "./rerank";
+import {
+  blendContentScores,
+  compareBlendedRows,
+  normaliseSimilarity,
+  pickRerankWinner,
+  pickRerankWinnerWithContent,
+  type RerankScore,
+} from "./rerank";
 
 /**
  * A counted profile with a period habit and short lines, for the
@@ -205,5 +212,180 @@ describe("fingerprint rerank", () => {
     const period = withDiscriminator?.scores.find((row) => row.text === "行的。");
     const winner = withDiscriminator?.scores.find((row) => row.index === withDiscriminator.index);
     expect(winner?.real ?? 0).toBeGreaterThan(period?.real ?? 1);
+  });
+});
+
+/**
+ * A stand-in for the local embedding model: every text whose content
+ * contains one of the mapped needles gets that unit vector, in map
+ * order; anything else is a fixed unrelated direction. Unit vectors make
+ * the cosine of two texts with the same needle exactly one.
+ */
+function stubEmbed(
+  rules: Array<[needle: string, vector: number[]]>,
+  fallback: number[] = [0, 0, 1],
+): (texts: string[]) => Promise<number[][] | null> {
+  return async (texts) =>
+    texts.map((text) => {
+      for (const [needle, vector] of rules) {
+        if (text.includes(needle)) return [...vector];
+      }
+      return [...fallback];
+    });
+}
+
+describe("content-aware fingerprint rerank", () => {
+  const candidates = [
+    { text: "我今天去了图书馆" },
+    { text: "天气不错呢" },
+    { text: "嗯" },
+    { text: "我带了伞" },
+  ];
+  const baseParams = {
+    candidates,
+    trainingTexts: fixtureTexts(),
+    fingerprint: fixtureFingerprint(),
+    fingerprintRerank: true,
+    sampledAct: "acknowledge" as string | null,
+  };
+  const content = {
+    userMessage: "外面下雨了，你带伞了吗",
+    embed: stubEmbed([["伞", [1, 0, 0]], ["嗯", [0, 1, 0]]]),
+  };
+
+  it("keeps the numeric winner when the embedder is unavailable", async () => {
+    const base = pickRerankWinner(baseParams);
+    const picked = await pickRerankWinnerWithContent({
+      ...baseParams,
+      content: { ...content, embed: async () => null },
+    });
+    expect(base?.text).toBe("嗯");
+    expect(picked?.text).toBe(base?.text);
+    expect(picked?.scores.every((row) => row.blended == null)).toBe(true);
+  });
+
+  it("picks the candidate that answers the message with the content half on", async () => {
+    const base = pickRerankWinner(baseParams);
+    const picked = await pickRerankWinnerWithContent({
+      ...baseParams,
+      content: { ...content, weights: { content: 1, fingerprint: 0 } },
+    });
+    expect(base?.text).toBe("嗯");
+    expect(picked?.text).toBe("我带了伞");
+    const winner = picked?.scores.find((row) => row.index === picked.index);
+    expect(winner?.userRelevance).toBe(1);
+    expect(winner?.relevance).toBe(1);
+    expect(winner?.blended).toBe(0);
+  });
+
+  it("gives the weights the last word between voice and content", async () => {
+    const base = pickRerankWinner(baseParams);
+    const voiceOnly = await pickRerankWinnerWithContent({
+      ...baseParams,
+      content: { ...content, weights: { content: 0, fingerprint: 1 } },
+    });
+    expect(voiceOnly?.text).toBe(base?.text);
+    const contentOnly = await pickRerankWinnerWithContent({
+      ...baseParams,
+      content: { ...content, weights: { content: 1, fingerprint: 0 } },
+    });
+    expect(contentOnly?.text).not.toBe(voiceOnly?.text);
+  });
+
+  it("uses the retrieved exemplars when there is no user message", async () => {
+    const picked = await pickRerankWinnerWithContent({
+      candidates: [{ text: "早点睡呀" }, { text: "嗯" }, { text: "在呢" }],
+      trainingTexts: fixtureTexts(),
+      fingerprint: fixtureFingerprint(),
+      fingerprintRerank: true,
+      exemplars: ["晚安宝"],
+      content: {
+        userMessage: null,
+        exemplars: ["晚安宝"],
+        embed: stubEmbed([["晚安", [1, 0, 0]], ["睡", [1, 0, 0]], ["嗯", [0, 1, 0]]]),
+        weights: { content: 1, fingerprint: 0 },
+      },
+    });
+    expect(picked?.text).toBe("早点睡呀");
+    const winner = picked?.scores.find((row) => row.index === picked.index);
+    expect(winner?.exemplarRelevance).toBe(1);
+  });
+
+  it("leaves the ranking alone when the fingerprintRerank layer is off", async () => {
+    const base = pickRerankWinner({ ...baseParams, fingerprintRerank: false });
+    const picked = await pickRerankWinnerWithContent({
+      ...baseParams,
+      fingerprintRerank: false,
+      content: { ...content, weights: { content: 1, fingerprint: 0 } },
+    });
+    expect(picked?.text).toBe(base?.text);
+    expect(picked?.scores.every((row) => row.blended == null)).toBe(true);
+  });
+
+  it("returns null for no candidates and for all-empty candidates", async () => {
+    expect(await pickRerankWinnerWithContent({ ...baseParams, candidates: [] })).toBeNull();
+    expect(
+      await pickRerankWinnerWithContent({
+        candidates: [{ text: "" }, { text: "   " }],
+        trainingTexts: fixtureTexts(),
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("the content blend math", () => {
+  it("normalises a cosine similarity into 0-1 and clamps it", () => {
+    expect(normaliseSimilarity(1)).toBe(1);
+    expect(normaliseSimilarity(0)).toBe(0.5);
+    expect(normaliseSimilarity(-1)).toBe(0);
+    expect(normaliseSimilarity(9)).toBe(1);
+    expect(normaliseSimilarity(Number.NaN)).toBe(0);
+  });
+
+  it("weighs voice against content", () => {
+    const rows: RerankScore[] = [
+      { index: 0, text: "a", score: 10 },
+      { index: 1, text: "b", score: 0 },
+    ];
+    const voice = blendContentScores(rows, [1, 0], { content: 0, fingerprint: 1 });
+    expect(voice[1]!.blended!).toBeLessThan(voice[0]!.blended!);
+    const contentFirst = blendContentScores(rows, [1, 0], { content: 1, fingerprint: 0 });
+    expect(contentFirst[0]!.blended!).toBeLessThan(contentFirst[1]!.blended!);
+  });
+
+  it("breaks a blended tie by relevance, then by voice, then by order", () => {
+    const relevanceTieBreak = [
+      { index: 0, text: "a", blended: 0.5, relevance: 0.2, score: 1 },
+      { index: 1, text: "b", blended: 0.5, relevance: 0.8, score: 1 },
+    ];
+    relevanceTieBreak.sort(compareBlendedRows);
+    expect(relevanceTieBreak[0]!.text).toBe("b");
+
+    const voiceTieBreak = [
+      { index: 0, text: "a", blended: 0.5, relevance: 0.5, score: 5 },
+      { index: 1, text: "b", blended: 0.5, relevance: 0.5, score: 1 },
+    ];
+    voiceTieBreak.sort(compareBlendedRows);
+    expect(voiceTieBreak[0]!.text).toBe("b");
+
+    const orderTieBreak = [
+      { index: 1, text: "b", blended: 0.5, relevance: 0.5, score: 1 },
+      { index: 0, text: "a", blended: 0.5, relevance: 0.5, score: 1 },
+    ];
+    orderTieBreak.sort(compareBlendedRows);
+    expect(orderTieBreak[0]!.text).toBe("a");
+  });
+
+  it("normalises the voice score inside the candidate set", () => {
+    const rows: RerankScore[] = [
+      { index: 0, text: "a", score: 2 },
+      { index: 1, text: "b", score: 4 },
+      { index: 2, text: "c", score: 6 },
+    ];
+    const blended = blendContentScores(rows, [0.5, 0.5, 0.5], {
+      content: 0,
+      fingerprint: 1,
+    });
+    expect(blended.map((row) => row.fingerprintNorm)).toEqual([0, 0.5, 1]);
   });
 });
