@@ -321,7 +321,7 @@ function burstSegment(burst: VoiceBurstStats, locale: Locale): string {
 
 function particleSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
   const particles = Object.entries(fingerprint.particles)
-    .filter(([key, rate]) => key !== "none" && rate > 0)
+    .filter(([key, rate]) => key !== "none" && rate >= 0.02)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 2);
   if (particles.length === 0) return null;
@@ -362,12 +362,15 @@ function commaSegment(fingerprint: StyleFingerprint, locale: Locale): string | n
 }
 
 function laughSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
-  const laugh = fingerprint.laugh.rate;
-  const emoji = fingerprint.emoji.rate;
-  if (laugh < 0.02 && emoji < 0.02) return null;
-  return locale !== "en"
-    ? `笑声${sharePercent(laugh)}/表情${sharePercent(emoji)}`
-    : `laugh ${sharePercent(laugh)}/emoji ${sharePercent(emoji)}`;
+  const parts: string[] = [];
+  if (fingerprint.laugh.rate >= 0.02) {
+    parts.push(locale !== "en" ? `笑声${sharePercent(fingerprint.laugh.rate)}` : `laugh ${sharePercent(fingerprint.laugh.rate)}`);
+  }
+  if (fingerprint.emoji.rate >= 0.02) {
+    parts.push(locale !== "en" ? `表情${sharePercent(fingerprint.emoji.rate)}` : `emoji ${sharePercent(fingerprint.emoji.rate)}`);
+  }
+  if (parts.length === 0) return null;
+  return parts.join("/");
 }
 
 /**
