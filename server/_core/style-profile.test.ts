@@ -751,11 +751,20 @@ describe("measureStyleProfile", () => {
       });
     };
     // Three fights; each one ends with a hurtful line the user kept.
+    /**
+     * Since the three-signal definition (B4.4) a fight needs two cold
+     * replies and a silence inside the stretch, not one distant line.
+     * Each fight here therefore has two one-character cold replies and
+     * a 43-minute silence before the hurtful line the user kept — which
+     * is still the line that has to reach `repairLines`. The assertion
+     * below is unchanged.
+     */
     for (let episode = 0; episode < 3; episode++) {
       const start = episode * 180;
       add({ role: "user", content: "嗯", emotion: "neutral", timestamp: at(start) });
       add({ content: "哦。", emotion: "distant", timestamp: at(start + 1) });
-      add({ content: keptLines[episode % 2]!, act: "tease", timestamp: at(start + 30) });
+      add({ content: "嗯。", emotion: "distant", timestamp: at(start + 2) });
+      add({ content: keptLines[episode % 2]!, act: "tease", timestamp: at(start + 45) });
     }
     // Twelve teasing lines, enough for the act clusters to form.
     for (let i = 0; i < 9; i++) {
