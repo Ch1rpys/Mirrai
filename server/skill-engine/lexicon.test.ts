@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { collectLexiconCandidates, dropLexiconFragments, mergeLexicon } from "@shared/lexicon";
+import {
+  collectLexiconCandidates,
+  dropLexiconFragments,
+  mergeLexicon,
+  renderLexicon,
+  type LexiconEntry,
+} from "@shared/lexicon";
 import { buildXiaomanRecords } from "../test-fixtures/xiaoman";
 import { mineLexicon } from "./lexicon";
 
@@ -174,5 +180,37 @@ describe("counting the private lexicon", () => {
     );
     expect(merged.map((row) => row.term)).toEqual(["咕咕"]);
     expect(merged[0]?.gloss).toBe("放鸽子");
+  });
+});
+
+describe("rendering the private words", () => {
+  function entry(overrides: Partial<LexiconEntry>): LexiconEntry {
+    return {
+      id: "lexicon-1",
+      term: "咕咕",
+      gloss: "放鸽子",
+      who: "them",
+      count: 15,
+      evidence: [],
+      source: "auto",
+      verified: true,
+      ...overrides,
+    };
+  }
+
+  it("tells the persona that a them-word is its own phrase", () => {
+    // "A phrase between you" left the model unable to tell whose habit it
+    // was reading, so a word the person uses to address the user could come
+    // back as a word about the user (B3.7).
+    expect(renderLexicon([entry({ who: "them" })])).toBe("你平时会这样说：咕咕——放鸽子");
+  });
+
+  it("marks a shared word as shared", () => {
+    expect(renderLexicon([entry({ who: "both" })])).toBe("你们互相这样说：咕咕——放鸽子");
+  });
+
+  it("renders nothing for an unconfirmed word or a user-side word", () => {
+    expect(renderLexicon([entry({ verified: false })])).toBe("");
+    expect(renderLexicon([entry({ who: "me" })])).toBe("");
   });
 });

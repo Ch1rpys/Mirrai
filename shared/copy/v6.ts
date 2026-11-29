@@ -675,9 +675,13 @@ export const V6 = {
       '[{ "term": "", "gloss": "" }]',
     ].join("\n"),
   },
-  "prompt.lexiconLine": {
-    zh: "你们之间的说法：{{term}}——{{gloss}}",
-    en: "A phrase between you: {{term}} — {{gloss}}",
+  "prompt.lexiconLineThem": {
+    zh: "你平时会这样说：{{term}}——{{gloss}}",
+    en: "You yourself say this: {{term}} — {{gloss}}",
+  },
+  "prompt.lexiconLineBoth": {
+    zh: "你们互相这样说：{{term}}——{{gloss}}",
+    en: "The two of you say this to each other: {{term}} — {{gloss}}",
   },
   "prompt.seedTurnsPrefix": {
     zh: "〔旧记录〕",
@@ -758,8 +762,8 @@ export const V6 = {
     en: "you: ",
   },
   "prompt.actClustersHeading": {
-    zh: "【你做这件事时说过的话】",
-    en: "【Lines you used when doing this】",
+    zh: "【你做这件事时的口吻（只是语气参考，不是这轮要说的事）】",
+    en: "【How you sounded when doing this (tone reference only — not this turn's content)】",
   },
   "prompt.coldLinesHeading": {
     zh: "【你冷下来的时候说过的话】",

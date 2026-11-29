@@ -330,7 +330,7 @@ describe("the imperfection in the prompt", () => {
     const prompt = buildSystemPrompt(persona, { locale: "zh", sampledAct: "tease" });
     expect(prompt).toContain("开玩笑、损一下");
     expect(prompt).not.toContain("安慰");
-    expect(prompt).toContain("这一轮只做这件事");
+    expect(prompt).toContain("回应对方时，这一轮的语气和动作是");
   });
 
   it("says nothing for a persona that was distilled before it existed", () => {
@@ -389,7 +389,7 @@ describe("private words in the prompt", () => {
       },
       { locale: "zh" },
     );
-    expect(prompt).toContain("你们之间的说法：咕咕——放鸽子");
+    expect(prompt).toContain("你平时会这样说：咕咕——放鸽子");
     const withoutFence = prompt.replace(/<persona_data>[\s\S]*?<\/persona_data>/g, "");
     expect(withoutFence).not.toContain("咕咕");
   });

@@ -139,11 +139,25 @@ export function verifiedLexiconForPrompt(entries: LexiconEntry[] | null | undefi
     .slice(0, LEXICON_PROMPT_CAP);
 }
 
+/**
+ * Render the confirmed private words for the prompt.
+ *
+ * The direction is part of the material: `them` words are the persona's own
+ * phrases and are meant to be used by the persona; `both` words are shared.
+ * Rendering both as "a phrase between you" left the model unable to tell
+ * whose habit it was reading, so a word the person uses when talking to the
+ * user could come back as a word about the user (B3.7).
+ */
 export function renderLexicon(entries: LexiconEntry[], locale: Locale = "zh"): string {
   const rows = verifiedLexiconForPrompt(entries);
   if (!rows.length) return "";
   return rows
-    .map((row) => copy(locale, "prompt.lexiconLine", { term: row.term, gloss: row.gloss }))
+    .map((row) =>
+      copy(locale, row.who === "them" ? "prompt.lexiconLineThem" : "prompt.lexiconLineBoth", {
+        term: row.term,
+        gloss: row.gloss,
+      }),
+    )
     .join("\n");
 }
 
