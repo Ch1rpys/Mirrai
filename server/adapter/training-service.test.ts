@@ -26,14 +26,14 @@ afterEach(() => {
 });
 
 function downloadFakeModel(root: string): void {
-  const directory = adapterModelDirectory("qwen2.5-1.5b-instruct", root);
+  const directory = adapterModelDirectory("qwen3-4b-instruct-2507", root);
   mkdirSync(directory, { recursive: true });
   writeFileSync(path.join(directory, "config.json"), "{}");
   writeFileSync(path.join(directory, MODEL_MANIFEST_FILE), JSON.stringify({
     version: 1,
-    id: "qwen2.5-1.5b-instruct",
-    repo: "Qwen/Qwen2.5-1.5B-Instruct",
-    revision: "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    id: "qwen3-4b-instruct-2507",
+    repo: "Qwen/Qwen3-4B-Instruct-2507",
+    revision: "cdbee75f17c01a7cc42f958dc650907174af0554",
     endpoint: "https://hf-mirror.com",
     files: [{ name: "config.json", bytes: 2, sha256: "a".repeat(64) }],
     downloadedAt: "2026-11-29T00:00:00.000Z",
@@ -54,13 +54,13 @@ describe("trainAdapterForPersona refusals", () => {
     await expect(trainAdapterForPersona({
       personaId: 7,
       userId: 1,
-      modelId: "qwen2.5-1.5b-instruct",
+      modelId: "qwen3-4b-instruct-2507",
       dataRoot: tempRoot(),
     })).rejects.toBeInstanceOf(TrainingRefusedError);
     await expect(trainAdapterForPersona({
       personaId: 7,
       userId: 1,
-      modelId: "qwen2.5-1.5b-instruct",
+      modelId: "qwen3-4b-instruct-2507",
       dataRoot: tempRoot(),
     })).rejects.toMatchObject({ code: "model-missing" });
   });
@@ -71,7 +71,7 @@ describe("trainAdapterForPersona refusals", () => {
     await expect(trainAdapterForPersona({
       personaId: 7,
       userId: 1,
-      modelId: "qwen2.5-1.5b-instruct",
+      modelId: "qwen3-4b-instruct-2507",
       dataRoot: root,
     })).rejects.toMatchObject({ code: "not-approved" });
   });
@@ -82,13 +82,13 @@ describe("trainAdapterForPersona refusals", () => {
     // An approval for another engine must not unlock the removed route.
     const { writeAdapterApproval } = await import("./state");
     writeAdapterApproval(
-      { action: "training", engine: "peft", modelId: "qwen2.5-1.5b-instruct" },
+      { action: "training", engine: "peft", modelId: "qwen3-4b-instruct-2507" },
       { dataRoot: root },
     );
     await expect(trainAdapterForPersona({
       personaId: 7,
       userId: 1,
-      modelId: "qwen2.5-1.5b-instruct",
+      modelId: "qwen3-4b-instruct-2507",
       engine: "llama.cpp",
       dataRoot: root,
     })).rejects.toMatchObject({ code: "plan-not-ready" });

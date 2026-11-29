@@ -13,14 +13,17 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
+import { statfs } from "node:fs/promises";
+import { rmSync } from "node:fs";
 import { getPersonaById } from "../db";
+import { resolveDataRoot } from "../bootstrap/bootstrap";
 import { adapterStatus } from "../adapter/manifest";
 import { detectTrainingEnvironment } from "../adapter/dependencies";
 import { adapterPlatform, recommendedAdapterEngine } from "../adapter/platform";
 import { resolveAdapterRuntime } from "../adapter/runtime";
 import { detectHardware, type HardwareReport } from "../adapter/hardware";
 import { planAcceleration, readAccelerationState, removeAcceleration, installAcceleration } from "../adapter/acceleration";
-import { ADAPTER_MODELS, adapterModelById, readDownloadedModel, recommendedAdapterModel } from "../adapter/model-registry";
+import { ADAPTER_MODELS, adapterModelById, adapterModelDirectory, readDownloadedModel, recommendedAdapterModel } from "../adapter/model-registry";
 import { downloadAdapterModel } from "../adapter/model-download";
 import { adapterJobs } from "../adapter/jobs";
 import { writeAdapterApproval, writeAdapterRegion, readAdapterRegion, type AdapterRegion } from "../adapter/state";
@@ -69,13 +72,20 @@ function invalidateMachineCaches(): void {
 
 export const adapterRouter = router({
   /** Everything the local-adapter settings page shows above the jobs. */
-  status: protectedProcedure.query(() => {
+  status: protectedProcedure.query(async () => {
     const hardware = hostHardware();
     const runtime = resolveAdapterRuntime();
     const environment = hostEnvironment();
     const acceleration = readAccelerationState();
     const region = readAdapterRegion();
     const chosen = region?.region ?? defaultRegion();
+    let diskFreeMb: number | null = null;
+    try {
+      const info = await statfs(resolveDataRoot());
+      diskFreeMb = Math.round((info.bavail * info.bsize) / (1024 * 1024));
+    } catch {
+      diskFreeMb = null;
+    }
     return {
       platform: adapterPlatform(),
       recommendedEngine: recommendedAdapterEngine(),
@@ -97,6 +107,7 @@ export const adapterRouter = router({
       acceleration,
       accelerationPlan: planAcceleration({ hardware, runtime, region: chosen }),
       region: { chosen, stored: region },
+      diskFreeMb,
       models: ADAPTER_MODELS.map((model) => ({
         ...model,
         downloaded: readDownloadedModel(model.id) !== null,
@@ -146,16 +157,36 @@ export const adapterRouter = router({
           region,
           signal,
           onProgress: (progress) => {
+            const speed = progress.speedBytesPerSecond > 0
+              ? `${(progress.speedBytesPerSecond / 1e6).toFixed(1)} MB/s`
+              : null;
+            const eta = progress.etaSeconds !== null
+              ? `${Math.max(1, Math.ceil(progress.etaSeconds / 60))} min left`
+              : null;
             reporter.progress({
               phase: `model files (${progress.file})`,
               percent: progress.percent,
-              detail: `${(progress.bytesDone / 1e9).toFixed(1)} of ${(progress.totalBytes / 1e9).toFixed(1)} GB`,
+              detail: [
+                `${(progress.bytesDone / 1e9).toFixed(1)} / ${(progress.totalBytes / 1e9).toFixed(1)} GB`,
+                speed,
+                eta,
+              ].filter(Boolean).join(" · "),
             });
           },
         });
         invalidateMachineCaches();
         return { modelId: model.id, files: manifest.files.length, revision: manifest.revision };
       });
+    }),
+
+  deleteModel: protectedProcedure
+    .input(z.object({ modelId: modelIdSchema }))
+    .mutation(({ input }) => {
+      const model = adapterModelById(input.modelId);
+      if (!model) throw new TRPCError({ code: "BAD_REQUEST", message: "Unknown local model." });
+      rmSync(adapterModelDirectory(model.id), { recursive: true, force: true });
+      invalidateMachineCaches();
+      return { deleted: true, modelId: model.id };
     }),
 
   approveTraining: protectedProcedure

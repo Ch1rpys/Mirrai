@@ -137,7 +137,7 @@ async function startFixture(options: FixtureOptions = {}): Promise<Fixture> {
   return { endpoint: `http://127.0.0.1:${address.port}`, fileRequests, apiRequests };
 }
 
-const model = adapterModelById("qwen2.5-1.5b-instruct")!;
+const model = adapterModelById("qwen3-4b-instruct-2507")!;
 
 describe("downloadAdapterModel", () => {
   it("downloads the pinned files, reports progress and writes the manifest", async () => {
@@ -162,6 +162,7 @@ describe("downloadAdapterModel", () => {
     expect(readFileSync(path.join(directory, "config.json"))).toEqual(CONFIG);
     expect(readDownloadedModel(model.id, dataRoot)).toEqual(downloaded);
     expect(progress.at(-1)).toBe(100);
+    expect(progress.some((percent) => percent >= 0)).toBe(true);
     // The pinned revision is what the API and the files were asked for.
     expect(statSync(path.join(directory, MODEL_MANIFEST_FILE)).mode & 0o777).toBe(0o600);
   });

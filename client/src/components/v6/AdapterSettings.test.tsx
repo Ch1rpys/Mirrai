@@ -15,6 +15,7 @@ import { translate } from "@/i18n";
 
 const setRegion = vi.fn();
 const downloadModel = vi.fn();
+const deleteModel = vi.fn();
 const approveTraining = vi.fn();
 const startTraining = vi.fn();
 
@@ -46,17 +47,26 @@ const statusData = {
     targetDirectory: null,
   },
   region: { chosen: "cn", stored: null },
+  diskFreeMb: 200_000,
   models: [
     {
-      id: "qwen2.5-1.5b-instruct",
-      repo: "Qwen/Qwen2.5-1.5B-Instruct",
-      revision: "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+      id: "qwen3-4b-instruct-2507",
+      repo: "Qwen/Qwen3-4B-Instruct-2507",
+      revision: "cdbee75f17c01a7cc42f958dc650907174af0554",
       license: "Apache-2.0",
-      approxDownloadMb: 3099,
-      minRamMb: 8192,
-      recommendedFor: "cpu",
-      label: { zh: "Qwen2.5-1.5B-Instruct（轻量）", en: "Qwen2.5-1.5B-Instruct (small)" },
-      note: { zh: "CPU 训练慢但能跑。", en: "CPU training is slow but works." },
+      approxDownloadMb: 8061,
+      paramsB: 4,
+      contextTokens: 262144,
+      minRamMb: 16384,
+      recommendedVramMb: 12288,
+      recommendedFor: "gpu",
+      label: { zh: "Qwen3-4B-Instruct-2507（固定模型）", en: "Qwen3-4B-Instruct-2507 (pinned)" },
+      note: { zh: "约 8.06 GB，推荐 12 GB 以上显存。", en: "About 8.06 GB; 12 GB+ VRAM recommended." },
+      huggingFaceUrl: "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
+      mirrorUrls: {
+        hfMirror: "https://hf-mirror.com/Qwen/Qwen3-4B-Instruct-2507",
+        modelScope: "https://modelscope.cn/models/Qwen/Qwen3-4B-Instruct-2507",
+      },
       downloaded: true,
       recommended: true,
     },
@@ -77,6 +87,7 @@ vi.mock("@/lib/trpc", () => ({
       personaStatus: { useQuery: () => ({ data: { state: "not-trained", manifest: null, server: { state: "stopped" } } }) },
       setRegion: { useMutation: () => ({ mutate: setRegion, isPending: false }) },
       downloadModel: { useMutation: () => ({ mutate: downloadModel, isPending: false }) },
+      deleteModel: { useMutation: () => ({ mutate: deleteModel, isPending: false }) },
       approveTraining: { useMutation: () => ({ mutateAsync: approveTraining, isPending: false }) },
       startTraining: { useMutation: () => ({ mutateAsync: startTraining, isPending: false }) },
       startServer: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
@@ -113,7 +124,8 @@ describe("AdapterSettings", () => {
     expect(screen.getByText("本地适配器")).toBeInTheDocument();
     expect(screen.getByText(/三步/)).toBeInTheDocument();
     expect(screen.getByText(/NVIDIA GeForce RTX 4070/)).toBeInTheDocument();
-    expect(screen.getByText("已下载")).toBeInTheDocument();
+    expect(screen.getByText("模型已就绪")).toBeInTheDocument();
+    expect(screen.getAllByText(/Qwen3-4B-Instruct-2507/).length).toBeGreaterThan(0);
   });
 
   it("switches the download route", async () => {
@@ -121,6 +133,21 @@ describe("AdapterSettings", () => {
     render(<AdapterSettings />);
     await user.click(screen.getByRole("button", { name: "海外官方源" }));
     expect(setRegion).toHaveBeenCalledWith({ region: "global" });
+  });
+
+  it("asks whether to download the pinned model, then starts on confirmation", async () => {
+    const user = userEvent.setup();
+    const model = statusData.models[0] as Record<string, unknown>;
+    model.downloaded = false;
+    render(<AdapterSettings />);
+    // The dialog opens by itself because the panel has no model.
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("下载本地模型？")).toBeInTheDocument();
+    expect(screen.getAllByText(/Qwen3-4B-Instruct-2507/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/hf-mirror\.com/).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "下载模型" }));
+    expect(downloadModel).toHaveBeenCalledWith({ modelId: "qwen3-4b-instruct-2507" });
+    model.downloaded = true;
   });
 
   it("asks before starting the GPU install", async () => {

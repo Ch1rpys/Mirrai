@@ -77,7 +77,7 @@ adapter-runtime/
 
 `client/src/components/v6/AdapterSettings.tsx` 挂在「设置 → 本地适配器」，对应 `server/routers-v6/adapter.ts`：
 
-1. **下载模型**：模型目录在数据根 `models/<id>/`。目录表在 `server/adapter/model-registry.ts`，两个 Apache-2.0 的 Qwen2.5 模型、revision 固定：1.5B（约 3.1 GB，CPU 也能训练）与 7B（约 15 GB，GPU 推荐）。下载器是 Node 实现（`server/adapter/model-download.ts`）：按 region 选 Hugging Face 官方或 `hf-mirror.com`，逐文件下载、`Range` 断点续传、LFS SHA-256 校验、`.part` 清理，完成才写 `model.json`；只下载、不上传，不发送任何记录。
+1. **下载模型**：模型固定为 **`Qwen/Qwen3-4B-Instruct-2507`**（Apache-2.0，revision `cdbee75f…`，约 8.06 GB，纯文本 `Qwen3ForCausalLM`），目录表、官方地址、`hf-mirror.com` 镜像与 ModelScope 备用页在 `server/adapter/model-registry.ts`；为什么是它、为什么不是 Qwen2.5 / Qwen3.5 / 14B、下载询问流程与进度条设计见 [本地适配器模型设计](local-adapter-model.md)。模型目录在数据根 `models/<id>/`。下载器是 Node 实现（`server/adapter/model-download.ts`）：按 region 选 Hugging Face 官方或 `hf-mirror.com`，逐文件下载、`Range` 断点续传、LFS SHA-256 校验、`.part` 清理，完成才写 `model.json`；只下载、不上传，不发送任何记录。打开设置页时若没有模型会自动弹出确认框（显示体积、许可证、来源、磁盘空间），用户确认后显示总进度条（字节/百分比/速度/预计剩余），可取消并续传。
 2. **训练**：用户选分身与模型，确认后写 `approval.json`（记录 engine/modelId/时间），后台 job 调 `trainAdapterForPersona`：确认批准 → 读记录切训练集 → 在 `adapter-work/<personaId>/` 写 JSONL 与配置 → 用随包 Python 跑训练、逐行解析进度 → 成功后把权重与 `adapter.json` 放进数据目录；**训练集在 finally 里删除**，取消/失败不留半套适配器。CLI 的 `MIRRAI_ADAPTER_TRAINING_APPROVED=yes` 仍然有效（两条批准路径都算用户批准）。
 3. **启用**：回到分身设置打开「让本地适配器只参考语气」。设置页说明了这一点，并给出跳转链接。
 

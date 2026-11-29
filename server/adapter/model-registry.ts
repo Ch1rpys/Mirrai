@@ -23,48 +23,59 @@ export interface AdapterModelSpec {
   /** The exact Hugging Face revision, so the weights cannot drift silently. */
   revision: string;
   license: string;
-  /** The download size from the repository's file list, in MB (decimal). */
+  /** Download size from the repository's file list, in MB (decimal). */
   approxDownloadMb: number;
   /** The RAM the training/inference needs, conservatively. */
   minRamMb: number;
+  /** The VRAM a GPU should have for comfortable full-precision LoRA training. */
+  recommendedVramMb: number | null;
+  /** Number of parameters, for the dialog. */
+  paramsB: number;
+  /** The model's context window, for the dialog. */
+  contextTokens: number;
   recommendedFor: "cpu" | "gpu";
   label: LocalizedText;
   note: LocalizedText;
+  /** The pinned canonical page and the mainland mirrors shown to the user. */
+  huggingFaceUrl: string;
+  mirrorUrls: { hfMirror: string; modelScope: string };
 }
 
+/**
+ * The one model the local adapter uses.
+ *
+ * It is pinned on purpose: one revision, one size, one licence, so the
+ * download, the plan, the manifest and the support instructions all talk
+ * about the same bytes. Qwen3-4B-Instruct-2507 is a plain text causal LM
+ * (`Qwen3ForCausalLM`), which the PEFT route and mlx-lm both load as they are;
+ * the newer Qwen3.5/3.8 releases are multimodal `Qwen3_5ForConditionalGeneration`
+ * models that this text-only stack does not support, and 14B full-precision
+ * LoRA does not fit a normal GPU.
+ */
 export const ADAPTER_MODELS: AdapterModelSpec[] = [
   {
-    id: "qwen2.5-1.5b-instruct",
-    repo: "Qwen/Qwen2.5-1.5B-Instruct",
-    revision: "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    id: "qwen3-4b-instruct-2507",
+    repo: "Qwen/Qwen3-4B-Instruct-2507",
+    revision: "cdbee75f17c01a7cc42f958dc650907174af0554",
     license: "Apache-2.0",
-    approxDownloadMb: 3_099,
-    minRamMb: 8 * 1024,
-    recommendedFor: "cpu",
-    label: {
-      zh: "Qwen2.5-1.5B-Instruct（轻量，CPU 也能训练）",
-      en: "Qwen2.5-1.5B-Instruct (small; trains on a CPU)",
-    },
-    note: {
-      zh: "约 3.1 GB；CPU 训练慢但能跑，适合先验证整条链路。Apache-2.0。",
-      en: "About 3.1 GB; CPU training is slow but works, good for checking the whole chain. Apache-2.0.",
-    },
-  },
-  {
-    id: "qwen2.5-7b-instruct",
-    repo: "Qwen/Qwen2.5-7B-Instruct",
-    revision: "a09a35458c702b33eeacc393d103063234e8bc28",
-    license: "Apache-2.0",
-    approxDownloadMb: 15_243,
-    minRamMb: 24 * 1024,
+    approxDownloadMb: 8_061,
+    minRamMb: 16 * 1024,
+    recommendedVramMb: 12 * 1024,
+    paramsB: 4,
+    contextTokens: 262_144,
     recommendedFor: "gpu",
     label: {
-      zh: "Qwen2.5-7B-Instruct（推荐的 GPU 模型）",
-      en: "Qwen2.5-7B-Instruct (the recommended GPU model)",
+      zh: "Qwen3-4B-Instruct-2507（固定模型）",
+      en: "Qwen3-4B-Instruct-2507 (the pinned model)",
     },
     note: {
-      zh: "约 15 GB；用 NVIDIA/AMD 显卡训练与推理才现实。Apache-2.0。",
-      en: "About 15 GB; realistic only with an NVIDIA/AMD GPU. Apache-2.0.",
+      zh: "约 8.06 GB；纯文本 Qwen3 因果 LM，Apache-2.0。推荐 12 GB 以上显存；纯 CPU 能跑但很慢。",
+      en: "About 8.06 GB; a plain-text Qwen3 causal LM under Apache-2.0. 12 GB+ VRAM recommended; CPU works but is slow.",
+    },
+    huggingFaceUrl: "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
+    mirrorUrls: {
+      hfMirror: "https://hf-mirror.com/Qwen/Qwen3-4B-Instruct-2507",
+      modelScope: "https://modelscope.cn/models/Qwen/Qwen3-4B-Instruct-2507",
     },
   },
 ];
@@ -75,16 +86,14 @@ export function adapterModelById(id: string): AdapterModelSpec | null {
 }
 
 /**
- * Which model the machine should start with.
+ * The model to recommend for this machine.
  *
- * A CPU-only machine gets the small one; a machine with a usable accelerator
- * gets the 7B, because that is the one whose voice is worth the download.
+ * There is exactly one pinned model, so the recommendation is the same
+ * everywhere; the hardware is used by the settings page to warn about slow CPU
+ * training or a small GPU, not to pick a different download.
  */
-export function recommendedAdapterModel(hardware: Pick<HardwareReport, "accelerator" | "totalMemoryMb">): AdapterModelSpec {
-  if (hardware.accelerator !== "cpu" && hardware.totalMemoryMb >= 24 * 1024) {
-    return adapterModelById("qwen2.5-7b-instruct")!;
-  }
-  return adapterModelById("qwen2.5-1.5b-instruct")!;
+export function recommendedAdapterModel(_hardware: Pick<HardwareReport, "accelerator" | "totalMemoryMb">): AdapterModelSpec {
+  return ADAPTER_MODELS[0]!;
 }
 
 /** The directory one downloaded model lives in. */

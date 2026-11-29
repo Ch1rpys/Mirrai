@@ -48,6 +48,10 @@ export interface ModelDownloadProgress {
   bytesDone: number;
   totalBytes: number;
   percent: number;
+  /** Average speed since the download started, for the progress line. */
+  speedBytesPerSecond: number;
+  /** Seconds left at that average speed; null before any bytes arrive. */
+  etaSeconds: number | null;
 }
 
 export interface ModelDownloadDeps {
@@ -263,7 +267,24 @@ export async function downloadAdapterModel(
 
   const totalBytes = list.files.reduce((sum, file) => sum + file.bytes, 0);
   const downloaded: DownloadedModelFile[] = [];
+  const startedAt = Date.now();
   let bytesDone = 0;
+  /** The progress line: bytes, percent, average speed and ETA. */
+  const progress = (file: string, filesDone: number): ModelDownloadProgress => {
+    const seconds = Math.max(0.001, (Date.now() - startedAt) / 1_000);
+    const speed = bytesDone / seconds;
+    return {
+      modelId: model.id,
+      file,
+      filesDone,
+      filesTotal: list.files.length,
+      bytesDone,
+      totalBytes,
+      percent: Math.min(100, Math.round((bytesDone / totalBytes) * 100)),
+      speedBytesPerSecond: Math.round(speed),
+      etaSeconds: speed > 0 ? Math.ceil((totalBytes - bytesDone) / speed) : null,
+    };
+  };
   for (const [index, file] of list.files.entries()) {
     const target = path.join(directory, file.name);
     let existing: DownloadedModelFile | null = null;
@@ -278,15 +299,7 @@ export async function downloadAdapterModel(
     if (existing) {
       downloaded.push(existing);
       bytesDone += file.bytes;
-      deps.onProgress?.({
-        modelId: model.id,
-        file: file.name,
-        filesDone: index + 1,
-        filesTotal: list.files.length,
-        bytesDone,
-        totalBytes,
-        percent: Math.min(100, Math.round((bytesDone / totalBytes) * 100)),
-      });
+      deps.onProgress?.(progress(file.name, index + 1));
       continue;
     }
     const result = await downloadOne({
@@ -299,15 +312,7 @@ export async function downloadAdapterModel(
       signal: deps.signal,
       onBytes: (delta) => {
         bytesDone += delta;
-        deps.onProgress?.({
-          modelId: model.id,
-          file: file.name,
-          filesDone: index,
-          filesTotal: list.files.length,
-          bytesDone,
-          totalBytes,
-          percent: Math.min(100, Math.round((bytesDone / totalBytes) * 100)),
-        });
+        deps.onProgress?.(progress(file.name, index));
       },
       retries: deps.retries ?? 3,
       logger,
