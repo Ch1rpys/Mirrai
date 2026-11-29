@@ -80,6 +80,35 @@ describe("subtraction rules", () => {
     expect(text).toContain("通常接最后一件");
   });
 
+  it("renders the generic multi-point line when no preference was measured", () => {
+    const text = renderSuppressions(
+      [
+        {
+          id: "s5",
+          pattern: "",
+          kind: "multi_point",
+          confidence: 0.55,
+          source: "auto",
+          verified: true,
+          evidence: [],
+        },
+      ],
+      "zh",
+    );
+    expect(text).toContain("只接其中一件");
+    expect(text).not.toContain("通常接最后一件");
+    expect(text).not.toContain("通常接第一件");
+  });
+
+  it("trims a multi-point pattern and keeps the empty pattern only for that kind", () => {
+    const trimmed = normalizeSuppressions([
+      { id: "m1", pattern: "  通常接最后一件  ", kind: "multi_point", verified: true },
+    ]);
+    expect(trimmed[0]?.pattern).toBe("通常接最后一件");
+    expect(normalizeSuppressions([{ id: "m2", pattern: "   ", kind: "multi_point" }])[0]?.pattern).toBe("");
+    expect(normalizeSuppressions([{ id: "m3", pattern: "   ", kind: "no_advice" }])).toEqual([]);
+  });
+
   it("drops a row with no pattern and a row of an unknown kind", () => {
     expect(normalizeSuppressions([{ kind: "no_advice" }, { pattern: "x", kind: "yell" }])).toEqual([]);
   });

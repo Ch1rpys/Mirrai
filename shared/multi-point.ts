@@ -18,9 +18,95 @@ export const MULTI_POINT_CANDIDATE_MAX = 0.5;
 export const MULTI_POINT_PREFER_LAST = 0.65;
 export const MULTI_POINT_PREFER_FIRST = 0.35;
 export const MULTI_POINT_EVIDENCE = 3;
+/**
+ * How many samples must actually show a pick before "which one" is claimed.
+ *
+ * `preferLast` divides by the samples where exactly one point was covered.
+ * A corpus with almost no informative samples can still land on 0.0 or 1.0
+ * by chance (the azhe corpus measured 0.0 on a handful), and the prompt
+ * then told the persona "usually pick the first thing" from noise. Below
+ * this floor the miner leaves the pattern empty, which renders the generic
+ * "pick only one of them" line and records that no preference was measured.
+ */
+export const MULTI_POINT_MIN_DECISIVE = 8;
 
 /** 。！？!?；; and newlines. Commas stay inside a point. */
 const POINT_SPLIT = /[。！？!?；;\n]+/u;
+
+/**
+ * An explicit list inside one message.
+ *
+ * The corpus writes "several things at once" as `1)…2)…3)` about as often
+ * as with sentence punctuation (20.3% of the luchen user lines, and only a
+ * third of those carry the sentence marks the old split saw), so the
+ * sentence split read "三件事：1)客户又改物料 2)我在现场等反馈 3)今晚估计晚一点"
+ * as a single point and the miner never measured the largest multi-point
+ * set in the corpus (B4.7).
+ *
+ * A mark only counts when it starts the message or follows a separator, and
+ * numbered points are taken only as an ascending run from 1 — `(3)` inside
+ * prose or `3.5` is not a list.
+ */
+const NUMBERED_MARK = /([(（]?)([1-9一二三四五六七八九])\s*[)）.．、]\s*/gu;
+const COUNT_PREFIX = /^[^。！？!?；;\n]{0,8}?[两三四五六七八九十几]件事[：:]\s*/u;
+const LIST_BOUNDARY = /[\s：:；;，,、(（]/u;
+const CHINESE_DIGITS: Record<string, number> = {
+  一: 1,
+  二: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+
+function markNumber(text: string): number {
+  const raw = (/[1-9一二三四五六七八九]/u.exec(text) ?? [])[0] ?? "";
+  return CHINESE_DIGITS[raw] ?? Number(raw);
+}
+
+function cleanPoints(parts: string[]): string[] {
+  return parts
+    .map((part) => part.trim().replace(/^[；;，,、\s]+|[；;，,、\s]+$/gu, ""))
+    .filter((part) => compactChars(part).length >= MULTI_POINT_MIN_CHARS);
+}
+
+/** An ascending numbered list: 1)…2)…3), (1)…(2), 一、…二、 */
+function splitNumberedPoints(text: string): string[] {
+  const marks: Array<{ start: number; end: number; number: number }> = [];
+  NUMBERED_MARK.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = NUMBERED_MARK.exec(text)) !== null) {
+    const start = match.index;
+    // A bare "2)" can sit inside prose; "（2）" is unambiguous even glued to
+    // the previous point ("…看展（2）再吃烤肉").
+    const parenthesized = /^[（(]/u.test(match[1] ?? "");
+    if (start > 0 && !parenthesized && !LIST_BOUNDARY.test(text[start - 1] ?? "")) continue;
+    marks.push({ start, end: start + match[0].length, number: markNumber(match[2] ?? "") });
+  }
+  if (marks.length < 2 || marks[0]!.number !== 1) return [];
+  const points: string[] = [];
+  let expected = 1;
+  for (let i = 0; i < marks.length; i++) {
+    const current = marks[i]!;
+    if (current.number !== expected) break;
+    expected += 1;
+    const from = current.end;
+    const to = i + 1 < marks.length ? marks[i + 1]!.start : text.length;
+    points.push(text.slice(from, to));
+  }
+  return points.length >= 2 ? cleanPoints(points) : [];
+}
+
+/** A counted list: 三件事：…；…；… */
+function splitCountedPoints(text: string): string[] {
+  if (!COUNT_PREFIX.test(text)) return [];
+  const body = text.replace(COUNT_PREFIX, "");
+  const parts = body.split(/[；;]/u).map((part) => part.trim());
+  return parts.length >= 2 ? cleanPoints(parts) : [];
+}
 
 export interface MultiPointLine {
   role: string;
@@ -36,10 +122,32 @@ export interface MultiPointExample {
   at?: string;
 }
 
+export interface MultiPointPicks {
+  first: number;
+  last: number;
+  middle: number;
+}
+
 export interface MultiPointProfile {
   samples: number;
   coverageMedian: number;
   preferLast: number;
+  /**
+   * Samples where exactly one point was covered. This is `preferLast`'s
+   * denominator; kept so "no preference was measured" can be told apart
+   * from "no data at all" (B4.7).
+   */
+  decisive: number;
+  /**
+   * The single-pick samples by position.
+   *
+   * `preferLast` divides by every single pick, including the middle ones,
+   * so with three points a persona that picks uniformly lands on 1/3 —
+   * inside the "prefers the first thing" band. The measured preference is
+   * taken from first-vs-last picks only, with the middle picks reported
+   * rather than counted as either side (B4.7).
+   */
+  picks: MultiPointPicks;
   examples: MultiPointExample[];
 }
 
@@ -65,7 +173,13 @@ function tokens(text: string): Set<string> {
 }
 
 export function splitPoints(text: string): string[] {
-  return String(text ?? "")
+  const source = String(text ?? "");
+  const numbered = splitNumberedPoints(source);
+  if (numbered.length >= 2) return numbered;
+  const counted = splitCountedPoints(source);
+  if (counted.length >= 2) return counted;
+  return source
+    .replace(COUNT_PREFIX, "")
     .split(POINT_SPLIT)
     .map((part) => part.trim())
     .filter((part) => compactChars(part).length >= MULTI_POINT_MIN_CHARS);
@@ -135,7 +249,13 @@ export function measureMultiPoint(turns: MultiPointLine[][]): MultiPointProfile 
   if (samples.length < MULTI_POINT_MIN_SAMPLES) return null;
   const rates = samples.map((row) => row.coverage).sort((a, b) => a - b);
   const single = samples.filter((row) => row.covered.filter(Boolean).length === 1);
-  const lastHits = single.filter((row) => row.covered[row.covered.length - 1]).length;
+  const picks: MultiPointPicks = { first: 0, last: 0, middle: 0 };
+  for (const row of single) {
+    const index = row.covered.indexOf(true);
+    if (index === 0) picks.first += 1;
+    else if (index === row.covered.length - 1) picks.last += 1;
+    else picks.middle += 1;
+  }
   const lastOnly = samples.filter(
     (row) => row.covered.filter(Boolean).length === 1 && row.covered[row.covered.length - 1],
   );
@@ -149,9 +269,30 @@ export function measureMultiPoint(turns: MultiPointLine[][]): MultiPointProfile 
   return {
     samples: samples.length,
     coverageMedian: quantile(rates, 0.5),
-    preferLast: single.length > 0 ? lastHits / single.length : 0,
+    preferLast: single.length > 0 ? picks.last / single.length : 0,
+    decisive: single.length,
+    picks,
     examples,
   };
+}
+
+/**
+ * Which point the record says they answer, when the record says anything.
+ *
+ * "none" is an answer, not a failure: it means the measured distribution
+ * does not support a positional habit (or too few samples showed a pick),
+ * so the prompt keeps the generic "pick only one" line instead of
+ * inventing "usually the first/last one" from noise.
+ */
+export type MultiPointPreference = "last" | "first" | "none";
+
+export function multiPointPreference(profile: MultiPointProfile): MultiPointPreference {
+  const positional = profile.picks.first + profile.picks.last;
+  if (positional < MULTI_POINT_MIN_DECISIVE) return "none";
+  const lastShare = profile.picks.last / positional;
+  if (lastShare >= MULTI_POINT_PREFER_LAST) return "last";
+  if (lastShare <= MULTI_POINT_PREFER_FIRST) return "first";
+  return "none";
 }
 
 export function measureMultiPointFromRows(rows: MultiPointLine[]): MultiPointProfile | null {
@@ -164,6 +305,15 @@ export function normalizeMultiPoint(value: unknown): MultiPointProfile | undefin
   const samples = Math.round(Number(source.samples) || 0);
   const coverageMedian = Number(source.coverageMedian);
   const preferLast = Number(source.preferLast);
+  const decisiveRaw = Number(source.decisive);
+  const decisive = Number.isFinite(decisiveRaw) ? Math.max(0, Math.round(decisiveRaw)) : 0;
+  const picksSource =
+    source.picks && typeof source.picks === "object" ? (source.picks as Record<string, unknown>) : {};
+  const count = (key: "first" | "last" | "middle"): number => {
+    const raw = Number(picksSource[key]);
+    return Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+  };
+  const picks: MultiPointPicks = { first: count("first"), last: count("last"), middle: count("middle") };
   if (samples < 1 || !Number.isFinite(coverageMedian) || !Number.isFinite(preferLast)) {
     return undefined;
   }
@@ -180,12 +330,19 @@ export function normalizeMultiPoint(value: unknown): MultiPointProfile | undefin
       if (examples.length >= MULTI_POINT_EVIDENCE) break;
     }
   }
-  return { samples, coverageMedian, preferLast, examples };
+  return { samples, coverageMedian, preferLast, decisive, picks, examples };
 }
 
-function idFor(pattern: string): string {
-  const slug = `multi_point:${pattern}`.toLowerCase().replace(/[^a-z0-9:_-]+/g, "-").slice(0, 48);
-  return `suppression-${slug || "multi_point"}`;
+/**
+ * A stable id per measured answer.
+ *
+ * The pattern is localized prose, so deriving the id from it made the
+ * "last" and "first" candidates share one id (every Chinese character was
+ * stripped), while the rejection key is the pattern. Ids now name the
+ * measured preference itself.
+ */
+function idFor(preference: MultiPointPreference): string {
+  return `suppression-multi_point-${preference}`;
 }
 
 export function mineMultiPoint(params: {
@@ -195,15 +352,16 @@ export function mineMultiPoint(params: {
   const locale = params.locale ?? "zh";
   const profile = measureMultiPointFromRows(params.messages);
   if (!profile || profile.coverageMedian > MULTI_POINT_CANDIDATE_MAX) return [];
+  const preference = multiPointPreference(profile);
   const pattern =
-    profile.preferLast >= MULTI_POINT_PREFER_LAST
+    preference === "last"
       ? copy(locale, "labels.multiPoint.preferLast")
-      : profile.preferLast <= MULTI_POINT_PREFER_FIRST
+      : preference === "first"
         ? copy(locale, "labels.multiPoint.preferFirst")
         : "";
   return [
     {
-      id: idFor(pattern || "any"),
+      id: idFor(preference),
       pattern,
       kind: "multi_point",
       confidence: 0.7,
