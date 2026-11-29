@@ -5572,11 +5572,12 @@ export async function sumLlmUsageByDay(
    */
   const zone = sqlZoneName(timeZone) ?? "UTC";
   /**
-   * The column is UTC wall clock (see the pool in `getDb`), so the
-   * conversion starts from UTC. It used to convert from the database
-   * session's zone, which was the same thing only on a UTC deployment.
+   * This one column is `timestamp with time zone` (the only one), so it
+   * holds an instant and not a wall clock: `AT TIME ZONE` moves it into
+   * the user's calendar directly. The other columns are wall clock and
+   * the pool pins their session to UTC.
    */
-  const day = sql<string>`to_char(${llmUsage.createdAt} AT TIME ZONE 'UTC' AT TIME ZONE ${sql.raw(`'${zone}'`)}, 'YYYY-MM-DD')`;
+  const day = sql<string>`to_char(${llmUsage.createdAt} AT TIME ZONE ${sql.raw(`'${zone}'`)}, 'YYYY-MM-DD')`;
   const rows = await db.select({
     day,
     promptTokens: sum(llmUsage.promptTokens),
