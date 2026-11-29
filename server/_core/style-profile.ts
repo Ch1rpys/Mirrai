@@ -385,10 +385,10 @@ async function applyRerankWeightsFromPairs(
  * Schedule the local adapter's tone summary refresh for a persona (B9.1).
  *
  * The summary follows the records; it is only made when the persona's
- * own switch is on. Every path that appends records calls this, so the
- * per-round sample and the whole-record summary stay in step: the import
- * wizard, appended imports, the collectors' job runner, the persona
- * bundle import and the screenshot import.
+ * own switch is on. The paths that reach `afterRecordsChanged` (the import
+ * wizard and CLI, appended imports, the moments and screenshot routes) call
+ * it through there; the collector job runner and the persona bundle import
+ * write straight through the db helpers, so they call this helper directly.
  */
 export async function refreshAdapterVoiceProfile(params: {
   personaId: number;
@@ -419,10 +419,11 @@ export async function afterRecordsChanged(params: {
   /**
    * The local adapter's tone summary follows the records (B9.1).
    *
-   * Centralised here so every path that appends records — the import
-   * wizard, the CLI, collectors, screenshots, appended imports — refreshes
-   * it, not only one route. It runs in the background and only when the
-   * persona's own switch is on.
+   * This covers the callers that go through `afterRecordsChanged`: the
+   * import wizard and CLI, appended imports, and the moments/screenshot
+   * routes. The collector job runner and the bundle import do not pass
+   * through here; they call `refreshAdapterVoiceProfile` directly. It runs
+   * in the background and only when the persona's own switch is on.
    */
   if (normalizePersonaSettings(persona?.settings).adapterVoice === true) {
     void scheduleAdapterVoiceProfileRefresh({

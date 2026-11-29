@@ -29,7 +29,7 @@
 | **推理加载** | `server/adapter/inference.ts` | `MIRRAI_ADAPTER_INFERENCE`（默认 off，只有字面 `on` 打开）、`MIRRAI_ADAPTER_SERVER_URL`（默认 `http://127.0.0.1:8080/v1`，**只接受本机地址**：127.0.0.1 / ::1 / localhost）；读清单并重新校验权重哈希；给出 `mlx_lm.server --model … --adapter-path …`（或 `llama-server --lora …`）的启动命令 |
 | **本地推理提供者** | `server/adapter/local-provider.ts` | 对本地服务发 OpenAI 兼容请求；`model` 用服务的 `default_model` 别名（mlx-lm 的 `_model_map` 把它指到启动时的模型，不会重新加载），`adapters` 字段指向校验过的适配器目录；不声明 tools/vision 能力 |
 | **回退** | `server/llm/fallback-provider.ts` | 先试本地；失败就用原模型。流式只在「第一个 token 还没发出去」时回退，已经发出半句就报错而不拼接；`name`/`modelName`/`lastUsage` 跟着**真正回答的那个 provider**，用量账本不会把云模型的钱记成本地 |
-| **语气参考：记录总结** | `server/adapter/voice-profile.ts` | 分身设置打开后，本地适配器从 TA 的全部记录里抽样（最多 4000 条文字行 / 12000 字，均匀抽样并保留最近一段），让它写一份「TA 怎么说话」的总结（≤600 字，只描述语气，不复述内容/人名/地点/事实）。存在数据目录 `adapter-voice/<personaId>.json`（0600，进不了数据库和仓库）；记录版本变了就在后台重写，旧总结在新总结出来前继续用；加密账号不生成（明文总结落盘与加密承诺冲突）；失败只是没有总结。首次导入与每次追加记录后自动刷新，打开开关时也会立刻开始。 |
+| **语气参考：记录总结** | `server/adapter/voice-profile.ts` | 分身设置打开后，本地适配器从 TA 的全部记录里抽样（最多 4000 条文字行 / 12000 字，均匀抽样并保留最近一段），让它写一份「TA 怎么说话」的总结（≤600 字，只描述语气，不复述内容/人名/地点/事实）。存在数据目录 `adapter-voice/<personaId>.json`（0600，进不了数据库和仓库）；记录版本变了就在后台重写，旧总结在新总结出来前继续用；加密账号不生成（明文总结落盘与加密承诺冲突）；失败只是没有总结。首次导入与每次追加记录后自动刷新，打开开关时也会立刻开始。刷新触发的准确路径：导入向导/CLI、追加导入、「那年今天」与截图写入走 `afterRecordsChanged`；采集器任务与分身包导入显式调用 `refreshAdapterVoiceProfile`。数据根若在仓库根（开发默认），`.gitignore` 已忽略 `adapter-voice/` 与 `adapters/`。 |
 | **语气参考：本轮示例** | `server/adapter/voice-hint.ts` | 设置打开后、这个分身有校验过的适配器时，用最近几条**文字**消息让本地适配器写一条语气示例（最多 3 行、240 字、2.5 秒超时），清洗后作为一个**带围栏**的 section 加进系统提示词（heading 与说明在围栏外，示例在围栏里；说明写明只参考语气、不要照抄内容/事实/记忆/承诺）。**完整回复仍由设置里的模型生成**；本地失败/超时/空输出 → 不加 section，回复照旧。不读图片、不把图片发给本地模型。 |
 | **路由开关（替换模式）** | `server/adapter/routing.ts` | 默认关时返回原 provider 对象（不读清单、不建第二个 provider）；**分身设置打开语气参考时直接返回原 provider（语气参考模式不接管回复）**；`MIRRAI_ADAPTER_INFERENCE=on` 且适配器可用时本地 provider + 回退包一层，接在 `server/chat/service.ts` 的回复路径上 |
 | **浅融合（最小版）** | `server/adapter/fusion.ts`、`server/adapter/fusion-provider.ts` | 逐 token 的 `fusionBias`/`applyFusionBias` 保留；运行版是「采 3 条 → 字 n-gram 打分（按长度归一）→ 标准化后按权重与原分数混合 → 取最高」。`MIRRAI_ADAPTER_FUSION` 默认 off，且只有适配器开关开着才生效；没有 n-gram 模型（记录不够）时只采一条 |
@@ -120,7 +120,7 @@ export MIRRAI_ADAPTER_SERVER_URL=http://127.0.0.1:8080/v1   # 可省，这是默
 
 **A. 语气参考模式（推荐，完整回复仍走强模型）**
 
-在分身的设置页（编辑人设 →「这个分身的开关」）打开「让本地适配器只参考语气」。打开时会立刻开始在后台生成记录总结；之后每次导入/追加记录都会刷新。
+在分身的设置页（编辑人设 →「这个分身的开关」）打开「让本地适配器只参考语气」。打开时会立刻开始在后台生成记录总结；之后每次导入/追加记录都会刷新（导入向导、截图/「那年今天」写入、采集器任务与分身包导入都覆盖）。
 
 - **记录总结**：本地适配器从 TA 的全部记录里抽样（最多 4000 条文字行 / 12000 字，均匀抽样并保留最近一段），写一份 ≤600 字的「TA 怎么说话」；存在数据目录 `adapter-voice/<personaId>.json`（0600），记录版本变了后台重写，旧总结继续用；加密账号不生成。
 - **本轮示例**：每轮再让本地适配器只用最近几条文字消息写一条「TA 现在会怎么回」的示例（最多 3 行、240 字、2.5 秒超时）。
