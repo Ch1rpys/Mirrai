@@ -3951,6 +3951,26 @@ describe("the landmine turn itself (B4.5)", () => {
     expect(plan.sampledAct).toBe("silence");
   });
 
+  it("takes the opening word from the trigger, deterministically", async () => {
+    /**
+     * The freeze words are not always the first measured one: the same
+     * trigger always says the same word, a different landmine says the
+     * one its own stable index names (here the late-home line lands on
+     * the second measured word, 在忙).
+     */
+    const lateHome = "今晚跟同事聚餐，可能一点多才回";
+    const plan = await planTurn(
+      inputFor({ userMessage: lateHome, seed: "landmine:word-late" }),
+    );
+    expect(plan.cold).toEqual({ turns: 1, trigger: lateHome });
+    expect(plan.ritual?.reply).toBe("在忙");
+
+    const again = await planTurn(
+      inputFor({ userMessage: lateHome, seed: "landmine:word-late" }),
+    );
+    expect(again.ritual?.reply).toBe("在忙");
+  });
+
   it("leaves the landmine turn to the ordinary path when the layer is off", async () => {
     const plan = await planTurn(
       inputFor({

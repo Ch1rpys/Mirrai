@@ -242,3 +242,28 @@ describe("the opening freeze word", () => {
     expect(coldOpeningLineFor({ coldShortLines: [" 嗯 "] })).toBe("嗯");
   });
 });
+
+describe("the opening word follows the trigger", () => {
+  const conflict = { coldShortLines: ["哦", "嗯", "在忙"] };
+
+  /** i18n:allow-input — fixture trigger lines, not copy the app writes. */
+  it("picks a measured word by a stable index over the trigger text", () => {
+    // FNV-1a over the normalized trigger, modulo the measured words.
+    expect(coldOpeningLineFor(conflict, "我前男友居然结婚了，你说巧不巧")).toBe("在忙");
+    expect(coldOpeningLineFor(conflict, "今晚跟同事聚餐，可能一点多才回")).toBe("嗯");
+    expect(coldOpeningLineFor(conflict, "今天我妈又提相亲的事了，说那个男生条件挺好的")).toBe("哦");
+  });
+
+  it("returns the same word for the same trigger, turn after turn", () => {
+    const first = coldOpeningLineFor(conflict, TRIGGER);
+    expect(coldOpeningLineFor(conflict, TRIGGER)).toBe(first);
+    expect(coldOpeningLineFor(conflict, "  ")).toBe("哦");
+  });
+
+  it("varies for different landmine families even at the same word count", () => {
+    expect(coldOpeningLineFor(conflict, "都一点了你还在打游戏")).toBe("在忙");
+    expect(coldOpeningLineFor(conflict, "今晚跟同事聚餐，可能一点多才回")).not.toBe(
+      coldOpeningLineFor(conflict, "都一点了你还在打游戏"),
+    );
+  });
+});

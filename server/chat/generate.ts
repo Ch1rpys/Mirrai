@@ -1605,7 +1605,7 @@ async function coldModeTurnFor(
   if (isColdTrigger(input.userMessage) && !isUserRepair(input.userMessage)) {
     return {
       cold: { turns: 1, trigger: normalizeColdText(input.userMessage) },
-      line: coldOpeningLineFor(conflict),
+      line: coldOpeningLineFor(conflict, input.userMessage),
     };
   }
   return null;

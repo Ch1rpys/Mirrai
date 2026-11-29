@@ -313,35 +313,54 @@ export function detectColdRun(params: {
 /** Punctuation that turns a freeze word into a sentence or a flare（就嗯？). */
 const COLD_WORD_PUNCT = /[。！!？?，,、；;：:…~～\s]/;
 
+/** FNV-1a over the transcript's text: the same line always names the same word. */
+function stableTextHash(text: string): number {
+  let hash = 0x811c9dc5;
+  for (const char of text) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash >>> 0;
+}
+
 /**
  * The word a cold stretch says on the landmine line itself.
  *
  * The records go cold in one or two characters —「哦」「嗯」「在忙」— and
- * `coldShortLines` is that measurement, so its first short word is the
- * opening line. `coldLines` is what the prompt shows (whole sentences
- * ending in a period), which is why it can only answer here in the rare
- * case where the sentence itself is still short enough; otherwise the
- * caller answers with silence.
+ * `coldShortLines` is that measurement. The word is chosen by a stable
+ * hash of the trigger text, so one landmine always gets the same freeze
+ * word and different landmines spread across the measured ones instead of
+ * every fight saying the first entry. `coldLines` is what the prompt
+ * shows (whole sentences ending in a period), which is why it can only
+ * answer here in the rare case where the sentence itself is still short
+ * enough; otherwise the caller answers with silence.
  */
 export function coldOpeningLineFor(
   conflict:
     | { coldShortLines?: string[] | null; coldLines?: string[] | null }
     | null
     | undefined,
+  triggerText?: string | null,
 ): string | null {
   if (!conflict) return null;
-  for (const raw of conflict.coldShortLines ?? []) {
-    const line = normalized(raw);
-    if (!line || replyLength(line) > COLD_REPLY_MAX_CHARS) continue;
-    if (COLD_WORD_PUNCT.test(line)) continue;
-    return line;
-  }
-  for (const raw of conflict.coldLines ?? []) {
-    const line = normalized(raw);
-    if (!line || replyLength(line) > COLD_REPLY_MAX_CHARS) continue;
-    return line;
-  }
-  return null;
+  const shortWords = (conflict.coldShortLines ?? [])
+    .map((raw) => normalized(raw))
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        replyLength(line) <= COLD_REPLY_MAX_CHARS &&
+        !COLD_WORD_PUNCT.test(line),
+    );
+  const words =
+    shortWords.length > 0
+      ? shortWords
+      : (conflict.coldLines ?? [])
+          .map((raw) => normalized(raw))
+          .filter((line) => line.length > 0 && replyLength(line) <= COLD_REPLY_MAX_CHARS);
+  if (words.length === 0) return null;
+  const said = normalized(triggerText ?? "");
+  const index = said ? stableTextHash(said) % words.length : 0;
+  return words[index]!;
 }
 
 /**
