@@ -88,7 +88,7 @@ describe("turning oral accounts into memories (C7.4)", () => {
   it("stores a statement whose quote is in an account, with the teller and their words", async () => {
     invoke.mockResolvedValue(
       JSON.stringify([
-        { kind: "trait", key: "hates_coriander", text: "讨厌香菜。", quote: "小满讨厌香菜" },
+        { kind: "trait", key: "hates_coriander", text: "讨厌香菜。", quote: "小满讨厌香菜", tellerName: "阿树", accountId: 1 },
       ]),
     );
     const result = await extractOralMemories({ persona: persona(), userId: 1, accounts });
@@ -126,7 +126,7 @@ describe("turning oral accounts into memories (C7.4)", () => {
   it("keeps both sides of a disagreement and reports the key", async () => {
     invoke.mockResolvedValue(
       JSON.stringify([
-        { kind: "trait", key: "coriander", text: "讨厌香菜。", quote: "小满讨厌香菜" },
+        { kind: "trait", key: "coriander", text: "讨厌香菜。", quote: "小满讨厌香菜", tellerName: "阿树", accountId: 1 },
         { kind: "trait", key: "coriander", text: "喜欢香菜。", quote: "每次都要加香菜" },
       ]),
     );
@@ -143,7 +143,7 @@ describe("turning oral accounts into memories (C7.4)", () => {
 
   it("does not write the same claim twice when the button is pressed again", async () => {
     const answer = JSON.stringify([
-      { kind: "trait", key: "coriander", text: "讨厌香菜。", quote: "小满讨厌香菜" },
+      { kind: "trait", key: "coriander", text: "讨厌香菜。", quote: "小满讨厌香菜", tellerName: "阿树", accountId: 1 },
     ]);
     invoke.mockResolvedValue(answer);
     await extractOralMemories({ persona: persona(), userId: 1, accounts });
@@ -203,7 +203,7 @@ describe("turning oral accounts into memories (C7.4)", () => {
     ];
     store = seeds.map(([key, text, quote]) => ({
       ...oralMemoryRow(
-        { kind: "trait", key, text, quote, tellerName: "阿树" },
+        { kind: "trait", key, text, quote, tellerName: "阿树", accountId: 1 },
         "zh",
       ),
       status: "active",
@@ -233,7 +233,7 @@ describe("turning oral accounts into memories (C7.4)", () => {
     store = [
       {
         ...oralMemoryRow(
-          { kind: "trait", key: "hates_coriander", text: "讨厌香菜。", quote: "小满讨厌香菜" },
+          { kind: "trait", key: "hates_coriander", text: "讨厌香菜。", quote: "小满讨厌香菜", tellerName: "阿树", accountId: 1 },
           "zh",
         ),
         status: "active",
@@ -255,7 +255,7 @@ describe("turning oral accounts into memories (C7.4)", () => {
     store = [
       {
         ...oralMemoryRow(
-          { kind: "trait", key: "coriander", text: "讨厌香菜。", quote: "小满讨厌香菜" },
+          { kind: "trait", key: "coriander", text: "讨厌香菜。", quote: "小满讨厌香菜", tellerName: "阿树", accountId: 1 },
           "zh",
         ),
         status: "active",
@@ -264,12 +264,16 @@ describe("turning oral accounts into memories (C7.4)", () => {
     ];
     invoke.mockResolvedValue(
       JSON.stringify([
-        { kind: "trait", key: "coriander", text: "喜欢香菜。", quote: "小满讨厌香菜" },
+        { kind: "trait", key: "coriander", text: "小满讨厌香菜。", quote: "小满讨厌香菜" },
       ]),
     );
-    const result = await extractOralMemories({ persona: persona(), userId: 1, accounts });
-    // 阿树's stored claim vs 琪琪's account: same words, different teller is
-    // still the disagreement the conflict panel exists for.
+    const result = await extractOralMemories({
+      persona: persona(),
+      userId: 1,
+      accounts: [{ id: 9, tellerName: "琪琪", body: "小满讨厌香菜" }],
+    });
+    // 阿树's stored claim vs 琪琪's account: the same words from another
+    // teller is still the disagreement the conflict panel exists for.
     expect(result.created).toBe(1);
     expect(result.conflictKeys).toEqual(["coriander"]);
   });
