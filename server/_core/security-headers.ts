@@ -35,17 +35,31 @@ import { ENV } from "./env";
  * inline by React, so `style-src` has to allow them — but it does mean
  * that a file the user uploaded can never be a script.
  */
-export function contentSecurityPolicy(): string {
+export function contentSecurityPolicy(options: { development?: boolean } = {}): string {
+  /**
+   * Development builds need two relaxations that production must not get:
+   *
+   * - Vite's dev server injects an inline `<script type="module">` (the
+   *   react-refresh preamble) into `index.html`; `script-src 'self'` blocks
+   *   it and the page stays blank. That inline script exists only in dev.
+   * - Vite's HMR client opens a WebSocket to the dev server; a strict
+   *   `connect-src 'self'` is not treated as covering `ws://` by every
+   *   browser, so dev also allows `ws:`.
+   *
+   * `NODE_ENV` is the switch rather than `ENV`: the dev server is the only
+   * place these are reachable, and the production bundle never sets it.
+   */
+  const development = options.development ?? process.env.NODE_ENV !== "production";
   const frameAncestors = ["'self'", ...ENV.allowedOrigins];
   return [
     "default-src 'self'",
     // The styles are set inline by React, so they have to be allowed.
     "style-src 'self' 'unsafe-inline'",
-    "script-src 'self'",
+    development ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
     // The app talks to its own server and to nothing else. A file the
     // user uploaded is a file the user uploaded, and it is never a
     // script and never a frame.
-    "connect-src 'self'",
+    development ? "connect-src 'self' ws:" : "connect-src 'self'",
     `img-src 'self' data: blob:${mapImageOrigin()}`,
     "media-src 'self' blob:",
     "font-src 'self'",

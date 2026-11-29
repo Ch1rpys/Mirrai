@@ -51,6 +51,22 @@ describe("the headers every response carries", () => {
     // Without this the app loses every dynamic style it has.
     expect(contentSecurityPolicy()).toContain("style-src 'self' 'unsafe-inline'");
   });
+
+  it("keeps the production script policy free of inline scripts", () => {
+    const policy = contentSecurityPolicy({ development: false });
+    expect(policy).toContain("script-src 'self'");
+    expect(policy).not.toContain("script-src 'self' 'unsafe-inline'");
+    expect(policy).not.toContain("ws:");
+  });
+
+  it("lets Vite's dev server load its inline preamble and HMR socket", () => {
+    // Vite injects an inline module script into index.html and opens a
+    // websocket for HMR. Without these two relaxations the dev server
+    // answers HTML for pages the browser then refuses to run.
+    const policy = contentSecurityPolicy({ development: true });
+    expect(policy).toContain("script-src 'self' 'unsafe-inline'");
+    expect(policy).toContain("connect-src 'self' ws:");
+  });
 });
 
 describe("the map basemap and the content policy", () => {

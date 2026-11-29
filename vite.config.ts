@@ -6,6 +6,39 @@ import { defineConfig, type Plugin } from "vite";
 import { serviceWorkerCacheVersion as computeCacheVersion } from "./client/src/lib/sw-cache-version";
 
 /**
+ * The repository root, found from wherever this config is running.
+ *
+ * The config is loaded two ways: by Vite itself (`vite build`, `vite dev`)
+ * and inlined into the server bundle by esbuild (the hand-rolled dev server
+ * in `server/_core/vite.ts` imports it). In the first case
+ * `import.meta.dirname` is this file's directory — the repository root. In
+ * the second case esbuild rewrites `import.meta.dirname` to the bundle's
+ * output directory (`dist/mirrai-<name>/`), so every path below would point
+ * into a directory that does not exist: Vite's root became
+ * `dist/mirrai-<name>/client`, `/src/main.tsx` fell through to the SPA
+ * fallback and the page loaded HTML where it expected JavaScript. The
+ * candidates are tried in order and the first one that actually contains
+ * the client entry wins; production (`cwd` = repo root) and tsx both pass
+ * the first candidate, the bundle passes the second.
+ */
+const projectRoot = (() => {
+  const candidates = [
+    import.meta.dirname,
+    process.cwd(),
+    path.resolve(import.meta.dirname, "..", ".."),
+  ];
+  return (
+    candidates.find((candidate) => {
+      try {
+        return fs.existsSync(path.resolve(candidate, "client", "index.html"));
+      } catch {
+        return false;
+      }
+    }) ?? import.meta.dirname
+  );
+})();
+
+/**
  * The service worker's cache is named after the release.
  *
  * The name is the whole invalidation mechanism: the activate step
@@ -26,10 +59,10 @@ function serviceWorkerCacheVersion(): Plugin {
      * rather than bundled — and the copy is rewritten afterwards.
      */
     closeBundle() {
-      const publicDir = path.resolve(import.meta.dirname, "client", "public");
+      const publicDir = path.resolve(projectRoot, "client", "public");
       const version = computeCacheVersion(publicDir);
       for (const outDir of [
-        path.resolve(import.meta.dirname, "dist", "public"),
+        path.resolve(projectRoot, "dist", "public"),
       ]) {
         const sw = path.join(outDir, "sw.js");
         if (!fs.existsSync(sw)) continue;
@@ -50,15 +83,15 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), serviceWorkerCacheVersion()],
   resolve: {
     alias: {
-      "@": path.resolve(import.meta.dirname, "client", "src"),
-      "@shared": path.resolve(import.meta.dirname, "shared"),
+      "@": path.resolve(projectRoot, "client", "src"),
+      "@shared": path.resolve(projectRoot, "shared"),
     },
   },
-  envDir: path.resolve(import.meta.dirname),
-  root: path.resolve(import.meta.dirname, "client"),
-  publicDir: path.resolve(import.meta.dirname, "client", "public"),
+  envDir: projectRoot,
+  root: path.resolve(projectRoot, "client"),
+  publicDir: path.resolve(projectRoot, "client", "public"),
   build: {
-    outDir: path.resolve(import.meta.dirname, "dist/public"),
+    outDir: path.resolve(projectRoot, "dist/public"),
     emptyOutDir: true,
     rollupOptions: {
       output: {
