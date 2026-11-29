@@ -52,6 +52,7 @@ import BackupPanel from "@/components/v6/BackupPanel";
 import PersonaBundle from "@/components/v6/PersonaBundle";
 import BotChannels from "@/components/v6/BotChannels";
 import Diagnostics from "@/components/v6/Diagnostics";
+import AdapterSettings from "@/components/v6/AdapterSettings";
 import AccessibilitySettings from "@/components/v6/AccessibilitySettings";
 import type { GraduationMode } from "@shared/graduation-mode";
 import {
@@ -64,6 +65,7 @@ import {
 const TABS = [
   { key: "profile", labelKey: "settings.tabs.profile" },
   { key: "ai", labelKey: "settings.tabs.aiSettings" },
+  { key: "adapter", labelKey: "settings.tabs.adapter" },
   { key: "wechat", labelKey: "settings.tabs.wechat" },
   { key: "channels", labelKey: "settings.tabs.channels" },
   { key: "sources", labelKey: "settings.tabs.sources" },
@@ -3088,6 +3090,7 @@ export default function SettingsPage() {
           transition={{ duration: 0.3, ease: "easeOut" }}>
           {activeTab === "profile" && <ProfileTab />}
           {activeTab === "ai" && <AISettingsTab />}
+          {activeTab === "adapter" && <AdapterSettings />}
           {activeTab === "wechat" && <WeChatTab />}
           {activeTab === "channels" && <ChannelsTab onOpenTab={setActiveTab} />}
           {activeTab === "sources" && <DataSourcesTab />}
