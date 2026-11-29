@@ -3166,6 +3166,7 @@ export const zh = {
     usePhoto: "用这张照片",
     faceButton: "帮我找出 {{name}} 的脸",
     faceHint: "只在你的浏览器里算，结果不会存下来。",
+    faceLimited: "先扫描最近 {{limit}} 张；无关的照片可以先从相册删掉再试。",
     faceFailed: "这次没有看出脸来，换一张试试。",
     faceEmpty: "这些照片里没有找到脸。",
     clusterSize: "这一组有 {{n}} 张",

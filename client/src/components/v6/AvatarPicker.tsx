@@ -376,6 +376,11 @@ export default function AvatarPicker({
               {t("avatar.faceButton", { name })}
             </Button>
             <span className="text-[11px] text-muted-subtle">{t("avatar.faceHint")}</span>
+            {album.length > MAX_FACE_PHOTOS && (
+              <span className="text-[11px] text-muted-subtle">
+                {t("avatar.faceLimited", { limit: MAX_FACE_PHOTOS })}
+              </span>
+            )}
           </div>
           {faceError && <p className="text-xs text-muted-foreground">{t("avatar.faceFailed")}</p>}
           {clusters && clusters.length === 0 && (

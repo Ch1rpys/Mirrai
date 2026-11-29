@@ -3095,6 +3095,7 @@ export const zhHant = {
     "usePhoto": "用這張照片",
     "faceButton": "幫我找出 {{name}} 的臉",
     "faceHint": "只在你的瀏覽器裡算，結果不會存下來。",
+    "faceLimited": "先掃描最近 {{limit}} 張；無關的照片可以先從相簿刪掉再試。",
     "faceFailed": "這次沒有看出臉來，換一張試試。",
     "faceEmpty": "這些照片裡沒有找到臉。",
     "clusterSize": "這一組有 {{n}} 張"

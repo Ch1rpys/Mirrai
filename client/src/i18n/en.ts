@@ -3150,6 +3150,7 @@ export const en = {
     usePhoto: "Use this photo",
     faceButton: "Help me find {{name}}'s face",
     faceHint: "This runs only in your browser; the result is not stored.",
+    faceLimited: "Scans the {{limit}} most recent photos first; remove unrelated photos and try again if that misses.",
     faceFailed: "No face could be found this time. Try another photo.",
     faceEmpty: "No faces were found in these photos.",
     clusterSize: "{{n}} faces in this group",

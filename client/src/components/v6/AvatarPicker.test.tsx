@@ -68,6 +68,27 @@ describe("the avatar picker", () => {
     photos.mockReturnValue(album);
   });
 
+  it("says how many photos the face scan covers when the album is bigger", () => {
+    capabilities.mockReturnValue({ data: { faceModels: true }, isLoading: false });
+    photos.mockReturnValue({
+      ...album,
+      data: {
+        photos: Array.from({ length: 41 }, (_, index) => ({
+          id: index + 1,
+          url: `/uploads/personas/1/5/${index}.jpg`,
+          at: "2022-04-02T04:00:00Z",
+          width: 4,
+          height: 4,
+        })),
+        total: 41,
+      },
+    });
+    render(<AvatarPicker personaId={5} name="小满" avatarUrl={null} />);
+    expect(
+      screen.getByText(translate("zh", "avatar.faceLimited", { limit: 40 })),
+    ).toBeInTheDocument();
+  });
+
   it("shows the current avatar and the album", () => {
     render(
       <AvatarPicker personaId={5} name="小满" avatarUrl="/uploads/personas/1/5/old.png" />,
