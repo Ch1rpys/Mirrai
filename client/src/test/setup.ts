@@ -10,6 +10,20 @@
  * extra assertions, and they only fail when a test uses them.
  */
 import "@testing-library/jest-dom/vitest";
+
+/**
+ * Unit tests must not depend on whatever the developer's machine is running.
+ *
+ * The chat path probes a local Ollama for embeddings before the semantic
+ * crisis layer. On a developer machine that has Ollama up (and this project
+ * ran one for its real-model acceptance round), those probes become real
+ * network I/O — and inside a test that installed fake timers the connection
+ * timers are frozen, so the test hangs until its timeout (the service suite
+ * reproduced this). The default is an unreachable port so tests stay
+ * hermetic; a test that wants embeddings sets OLLAMA_URL/its own fetch mock
+ * itself.
+ */
+if (!process.env.OLLAMA_URL) process.env.OLLAMA_URL = "http://127.0.0.1:9";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
