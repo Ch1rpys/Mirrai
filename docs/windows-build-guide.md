@@ -224,6 +224,20 @@ GUI 启动器按 UTF-8 解码 stdout，但 PowerShell 5.1 默认写 GBK。**在 
 
 ---
 
+
+---
+
+## 适配器运行时（默认打进一键包）
+
+本地适配器（B9.1）在 Windows/Linux 上走 HF PEFT，需要 Python、torch、transformers、peft 与两个自带脚本。发布构建默认把它们打进包：
+
+- 构建脚本在打包前调用 `node scripts/adapter/prepare-runtime.mjs --platform win32-x64 --out "$DistDir\adapter-runtime"`；该脚本下载固定版本 uv（带 SHA-256 校验）、用 uv 安装可搬移的 Python 3.12.10、把 CPU 版训练/推理包装进 `site/`、复制 `train_peft.py` / `serve_peft.py`，并写 `runtime.json`。
+- 首次构建需要网络（GitHub 下载 uv、PyPI 下载 Python 与包），之后 `runtime.json` 匹配时会跳过；`-AdapterRuntimeMirror cn` 可让构建机走阿里云 PyPI。
+- 运行时的体积约 1–1.5 GB（CPU torch 占大部分），打包脚本会打印目录大小，超过 2.5 GB 给警告；zip 与 Inno Setup 安装包都会递归带上它。
+- 启动时 `scripts/windows/start.ps1` 只在 `$Res\adapter-runtime` 存在时设置 `MIRRAI_ADAPTER_RUNTIME` 与 `MIRRAI_ADAPTER_PYTHON`，不改全局 PATH。
+- 确实要一个不含运行时的包（例如用户全部用云端模型）时加 `-SkipAdapterRuntime`；此时 smoke test 会记录「适配器运行时被跳过」。
+- **注意**：本机没有 Windows 实机，这一节里的构建、PowerShell 语法、smoke test、ZIP64/安装包体积都还没有验证过；只在 macOS 上做了 dry-run、真实 uv 下载与桩编排验证。
+
 ## 快速更新流程
 
 如果只改了前端/后端代码，不需要完整重新构建：

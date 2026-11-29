@@ -4,7 +4,9 @@
 >
 > - **训练侧**：训练集切分、训练计划、依赖清单、适配器清单、**mlx-lm 训练配置与命令文件生成**、`pnpm adapter`（`status` / `plan` / `export` / `train`）；`export` 写出 `mlx_lora_config.yaml` 与 `train-command.json`，`train` 跑它们。
 > - **推理侧**：**加载**（校验清单与权重、解析本机服务地址、给出启动本地服务的命令）；**语气参考模式**（在分身设置页打开，默认关；本地适配器先从 TA 的全部记录里总结说话方式并在首次导入/每次追加记录时刷新，再在每轮写一条语气示例，两者都放进系统提示词，**完整回复仍由设置里的强模型生成**；本地失败/超时就不加这一段）；**替换模式**（`MIRRAI_ADAPTER_INFERENCE`，默认关；整个回复交给本地适配器模型，**任何失败回退原模型**）；**浅融合**（`MIRRAI_ADAPTER_FUSION`，默认关，只作用于替换模式；最小版本＝本地模型写 3 条候选、用 TA 自己的字 n-gram 模型重排）。
-> - **没有做的**：没有下载任何模型、**没有真正训练过**、没有权重、没有在真实数据上量过效果。这些都是资源/数据阻塞，不是代码缺漏：真实训练需要你批准下载模型并运行，真实效果需要你自己的记录和认识 TA 的人。
+> - **2026-11-29 补充（用户要求跨平台 + 一键包）**：非 Apple 平台不再走 llama.cpp（上游已移除 `finetune`，官方提交 be6d7c07d / PR #8669），改用 **HF PEFT**（torch + transformers + peft）训练、自带 `serve_peft.py` 推理；发布包（Windows zip/安装包、macOS dmg）新增 `adapter-runtime`：固定版本的 uv、Python 3.12.10、CPU 版训练推理包、两个 Python 脚本；设置页新增「本地适配器」三步（下载模型 / 训练 / 启用），含下载线路（中国大陆镜像或海外官方源）、NVIDIA/AMD 显卡检测与可选加速安装、后台任务进度与取消。**Windows/macOS 的真实构建、真实运行、真实模型下载与 GPU 安装都还没有在这台 Mac 上验过**（见第六节），但代码、构建脚本、dry-run 与单测都在。
+>
+> - **没有做的**：没有下载任何模型、**没有真正训练过**、没有权重、没有在真实数据上量过效果；也没有在 Windows 实机上跑过一键包。真实训练需要你批准下载模型并运行，真实效果需要你自己的记录和认识 TA 的人。
 >
 > 机器验收的边界写在第六节：桩训练命令写出来的 20 字节「权重」不是模型，桩推理服务返回的固定句子不是效果。**不要把这一版的 🟡 读成「已经能用」**——它是「代码完整、测试与桩验收都过，真实数字未量」。
 
@@ -12,7 +14,7 @@
 
 来自 `ideas-v6.md` 的两条建议（v5 起一直 🔒，2026-11-28 用户决定要做）：
 
-- **B9.1 本地适配器。** QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`），其他平台用 llama.cpp 系。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。**两种运行时**：① **语气参考模式**（在分身的设置页打开「让本地适配器只参考语气」，推荐）——本地适配器先从 TA 的记录里总结说话方式（首次导入与每次追加记录时在后台刷新），再在每轮写一条语气示例，两者都放进系统提示词的围栏里，**完整回复仍由设置里的强模型生成**；② **替换模式**（`MIRRAI_ADAPTER_INFERENCE=on`，上一版的最小实现，保留作备选）——这个分身的整个回复由本地适配器模型生成，失败回退原模型。两者默认关、可同时配置但以语气参考模式为准。训练数据本身**只包含文字**（媒体行不进训练，见第五节）。
+- **B9.1 本地适配器。** QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`）；其他平台用 **HF PEFT**（torch + transformers + peft）训练、用自带的 `scripts/adapter/serve_peft.py` 推理——原来的 llama.cpp 训练路线已随上游移除 `finetune` 不可用（[be6d7c07d](https://github.com/ggml-org/llama.cpp/commit/be6d7c079173d941b4f784500f9148f46cec2724)，PR #8669）；旧的 `llama.cpp` 引擎只保留读已有清单。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。**两种运行时**：① **语气参考模式**（在分身的设置页打开「让本地适配器只参考语气」，推荐）——本地适配器先从 TA 的记录里总结说话方式（首次导入与每次追加记录时在后台刷新），再在每轮写一条语气示例，两者都放进系统提示词的围栏里，**完整回复仍由设置里的强模型生成**；② **替换模式**（`MIRRAI_ADAPTER_INFERENCE=on`，上一版的最小实现，保留作备选）——这个分身的整个回复由本地适配器模型生成，失败回退原模型。两者默认关、可同时配置但以语气参考模式为准。训练数据本身**只包含文字**（媒体行不进训练，见第五节）。
 - **B9.2 浅融合。** 完整形态是逐 token 的 logits processor：把 TA 自己的字 n-gram 模型接成处理器，在每个 token 上加权。**这需要本地后端交出每个 token 的 logits**。这一版能接的本地服务是 mlx-lm 的 OpenAI 兼容服务器，它只回文本（`mlx_lm/server.py` 的 `/v1/chat/completions` 不回 logits）——所以按用户批准的「混合/重排最小版本」落地：本地模型写几条候选，n-gram 模型重排。逐 token 的纯函数接口（`fusionBias` + `applyFusionBias`）保留并有测试，等一个能导出 logits 的后端时接上即可。
 
 ## 二、这一版交付了什么（逐文件）
@@ -39,6 +41,56 @@
 | 测试 | `server/adapter/*.test.ts`、`server/llm/fallback-provider.test.ts`、`scripts/adapter.test.ts` | 见第五节 |
 
 开工前已有的实现（训练集、计划、清单、闸门、依赖探测、CLI 前四个子命令）在这一版继续保留，没有删测试、没有放宽断言。
+
+## 二点五、Windows / Linux 路线与一键包运行时（2026-11-29）
+
+### 2.5.1 为什么不是 llama.cpp
+
+v5 的计划是「Apple Silicon 用 MLX，其他平台用 llama.cpp 系」。2026-11-29 核对上游时发现：llama.cpp 在提交 `be6d7c079173d941b4f784500f9148f46cec2724`（PR #8669）里移除了 `finetune` 与 `train-text-from-scratch`，`llama-finetune` 已不存在；继续按旧计划做 Windows 训练会是一条死路。因此非 Apple 平台改为：
+
+- **训练**：HF PEFT（`torch` + `transformers` + `peft` + `accelerate` + `safetensors`）跑 `scripts/adapter/train_peft.py`，LoRA 配置由 `server/adapter/training-config.ts` 生成（`peft_train_config.json`），产物是 `adapter_model.safetensors` + `adapter_config.json`。
+- **推理**：`scripts/adapter/serve_peft.py` 起一个只绑定 loopback 的 OpenAI 兼容服务（`/health`、`/v1/models`、`/v1/chat/completions`，支持流式），`server/adapter/local-provider.ts` 对 PEFT 引擎不再发送 mlx 专用的 `adapters` 字段，因为适配器在服务启动时已经加载。
+- **引擎选择**：`server/adapter/platform.ts` 的 `recommendedAdapterEngine()` 只对 Apple Silicon 返回 `mlx`，其余平台返回 `peft`；`pnpm adapter --engine` 仍可显式指定，`llama.cpp` 仅供读旧清单。
+- **浅融合（B9.2）**：PEFT 服务不导出逐 token logits，所以浅融合仍只适用于能导出 logits 的后端；本次没有为 PEFT 接浅融合。
+
+### 2.5.2 运行时怎么进一键包
+
+构建期由 `scripts/adapter/prepare-runtime.mjs` 生成 `adapter-runtime/`：
+
+```
+adapter-runtime/
+  uv(.exe)              # 固定 0.13.10，带 SHA-256 校验
+  python/               # uv 安装的独立 Python 3.12.10（可搬移）
+  site/                 # CPU 训练/推理包（Windows/Linux: torch 2.9.1 + transformers/peft/accelerate/...；macOS: mlx-lm/mlx）
+  site-gpu/             # 可选加速层，用户确认后由应用写入（不覆盖 site/）
+  scripts/              # train_peft.py + serve_peft.py
+  runtime.json          # 版本、平台、pythonRelPath、siteDir、accelSiteDir、包版本、镜像、builtAt
+```
+
+- **Windows**：`build-windows-app.ps1` 在打包前调用 `prepare-runtime.mjs --platform win32-x64`，把 `adapter-runtime` 放进 `Mirrai-Windows-x64`；`start.ps1` 只在它存在时设 `MIRRAI_ADAPTER_RUNTIME` 与 `MIRRAI_ADAPTER_PYTHON`（不改全局 PATH）。安装包脚本本身递归打包整个目录树，所以 zip 与安装包都带运行时；`-SkipAdapterRuntime` 只留给明确不要运行时的构建。
+- **macOS**：`build-macos-app.sh` 用 `prepare-runtime.mjs --platform darwin-arm64` 放进 `Contents/Resources/adapter-runtime`，`start.sh` 设同样两个变量；`SKIP_ADAPTER_RUNTIME=1` 可跳过。Intel Mac 的构建会跳过（MLX 路线不适用）。
+- **体积**：Windows 运行时估计 1–1.5 GB（CPU torch 占大部分），macOS 约 600–900 MB；构建脚本会打印目录大小，超过 2.5 GB 给警告。
+- **可搬移**：Python 由 uv 的 standalone 构建安装，包在 `site/`，不是 venv 的绝对路径；`runtime.json` 里存的是相对路径。启动脚本按 `runtime.json` 找解释器。
+- **下载源**：构建机默认用官方 PyPI（`--mirror global`），也可以 `--mirror cn` 用阿里云 PyPI。**用户侧**的下载线路在设置页里选（见 2.5.3），运行时构建本身不决定用户线路。
+
+### 2.5.3 设置页的三步（模型 / 训练 / 启用）
+
+`client/src/components/v6/AdapterSettings.tsx` 挂在「设置 → 本地适配器」，对应 `server/routers-v6/adapter.ts`：
+
+1. **下载模型**：模型目录在数据根 `models/<id>/`。目录表在 `server/adapter/model-registry.ts`，两个 Apache-2.0 的 Qwen2.5 模型、revision 固定：1.5B（约 3.1 GB，CPU 也能训练）与 7B（约 15 GB，GPU 推荐）。下载器是 Node 实现（`server/adapter/model-download.ts`）：按 region 选 Hugging Face 官方或 `hf-mirror.com`，逐文件下载、`Range` 断点续传、LFS SHA-256 校验、`.part` 清理，完成才写 `model.json`；只下载、不上传，不发送任何记录。
+2. **训练**：用户选分身与模型，确认后写 `approval.json`（记录 engine/modelId/时间），后台 job 调 `trainAdapterForPersona`：确认批准 → 读记录切训练集 → 在 `adapter-work/<personaId>/` 写 JSONL 与配置 → 用随包 Python 跑训练、逐行解析进度 → 成功后把权重与 `adapter.json` 放进数据目录；**训练集在 finally 里删除**，取消/失败不留半套适配器。CLI 的 `MIRRAI_ADAPTER_TRAINING_APPROVED=yes` 仍然有效（两条批准路径都算用户批准）。
+3. **启用**：回到分身设置打开「让本地适配器只参考语气」。设置页说明了这一点，并给出跳转链接。
+
+**下载线路**：`server/adapter/mirrors.ts` + `state.ts` 的 `region.json`；首次打开按系统时区猜（大陆时区 → 中国大陆），用户可随时切换。中国大陆线路：PyPI 用阿里云 → 清华 → 交大；PyTorch CUDA 轮子用 `mirrors.aliyun.com/pytorch-wheels/<cuXXX>` → 交大 → 官方；模型用 `hf-mirror.com`。海外线路：PyPI / `download.pytorch.org` / `huggingface.co`。
+
+**显卡加速（可选）**：`server/adapter/hardware.ts` 检测 NVIDIA（`nvidia-smi`，带 CUDA 版本）与 AMD（Windows 视频控制器列表）；`acceleration.ts` 生成计划：NVIDIA 按驱动 CUDA 版本选 cu126/cu128/cu130 的 `torch==2.9.1+cuXXX`，AMD 在 Windows x64 上用 AMD 官方 ROCm 7.2.1 轮子（需要 AMD 支持列表内的显卡与 26.2.2+ 驱动）。安装到 `site-gpu` 临时目录 → 用真实 `import torch; torch.cuda.is_available()` 验证 → 才提升为正式层；失败删除临时目录，CPU 运行时不受影响。卸载就是删 `site-gpu` 与状态文件。
+
+**后台任务**：`server/adapter/jobs.ts` 把下载/训练/GPU 安装都做成 job（进度、阶段、日志、取消、磁盘快照）；设置页轮询，应用重启后旧的 running 快照显示为「已中断」而不是永远转圈。
+
+### 2.5.4 这一块的验证边界
+
+- 已验：`prepare-runtime.mjs` 的 dry-run 与真实 uv 下载/校验/解包、桩 Python 下完整编排（runtime.json 被 `server/adapter/runtime.ts` 读取）、构建脚本语法（`bash -n`）、Windows/macOS 打包脚本结构测试；模型下载器用本地 HTTP fixture 验了断点续传/哈希校验/断线重试；加速计划与安装（注入进程 runner）验了验证失败回退；设置页组件与 i18n 测试。
+- 未验：**Windows 实机上的构建、PowerShell 语法解析、smoke test、安装包体积与 ZIP64**；macOS 真实 dmg 构建与嵌套 Python 的签名/公证；真实的模型下载（网络/镜像速度）；真实 GPU 安装（CUDA/ROCm 驱动与轮子）；真实训练（仍然没有模型/权重/训练）。这些都在第六节。
 
 ## 三、依赖、许可证与资源
 
@@ -153,7 +205,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 
 ## 五、测试与机器验收
 
-### 5.1 单元/结构测试（HEAD 实测 **189 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
+### 5.1 单元/结构测试（HEAD 实测 **242 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
 
 | 文件 | 通过数 | 覆盖 |
 |---|---|---|
@@ -166,6 +218,17 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 | `server/adapter/routing.test.ts` | 15 | 默认关时**不读清单不建 provider**、远程地址拒绝、本地失败回退、浅融合开关叠加、聊天路径接线、**带图片的轮次跳过本地适配器**（视觉本地 provider 保留图片）、**语气参考模式优先且不路由回复** |
 | `server/adapter/voice-profile.test.ts` | 19 | 只读 TA 的文字行、长记录的均匀抽样与最近段、字符预算、总结清洗、0600 落盘/坏文件、加密账号/记录太少/无适配器→不生成、旧总结保留、同一分身并发只生成一次、版本变化后台刷新 |
 | `server/adapter/voice-hint.test.ts` | 15 | 开关默认关（设置项）、只取最近 6 条文字、语言随界面、示例清洗（引号/围栏/前缀/persona_data 标签）、行数与长度上限、围栏 section、本地失败/超时/空输出→不加 section、超时与 token 上限 |
+| `server/adapter/platform.test.ts` | 8 | 平台/推荐引擎（只有 Apple Silicon 用 MLX）、Windows 的 venv 路径与 `python`/`.exe` 查找、命令名归一化、runtime 搜索路径 |
+| `server/adapter/runtime.test.ts` | 10 | runtime.json 读取/越界拒绝/缺解释器、GPU 层优先的 `PYTHONPATH`、开发 checkout 的脚本目录回退 |
+| `server/adapter/hardware.test.ts` | 8 | NVIDIA `nvidia-smi` 解析与 CUDA 版本、AMD 视频控制器解析、Apple Silicon、无 GPU/命令失败回退、机器摘要 |
+| `server/adapter/mirrors.test.ts` | 6 | CUDA 版本→轮子标签、中国大陆/海外索引顺序、时区猜线路、AMD 官方轮子 URL 与驱动要求 |
+| `server/adapter/state.test.ts` | 5 | region/approval 0600 原子写、坏文件读成未设置、清空批准 |
+| `server/adapter/model-registry.test.ts` | 5 | 模型 revision/许可证固定、推荐模型、目录安全、只有完整下载才交给训练 |
+| `server/adapter/model-download.test.ts` | 6 | 固定 revision 的下载、进度到 100%、`Range` 续传、SHA-256 拒绝坏字节、端点回退、第二次不重复下载、取消 |
+| `server/adapter/acceleration.test.ts` | 8 | CUDA/AMD 计划、无 runtime/无 uv/无 GPU 的拒绝、临时层验证后提升、验证失败回退、卸载 |
+| `server/adapter/jobs.test.ts` | 5 | 进度/日志/成功/失败/取消、重启后 running 快照变 failed、列表顺序 |
+| `server/adapter/training-service.test.ts` | 4 | 未下载模型、未批准、未知模型、已移除 llama.cpp 路线的拒绝 |
+| `client/src/components/v6/AdapterSettings.test.tsx` | 3 | 三步说明与机器摘要、下载线路切换、GPU 安装确认 |
 | `server/llm/fallback-provider.test.ts` | 11 | 主用成功/失败/双失败、流式「发出前才回退」、用量归属、转录、`skipPrimary`（带图请求直接走原模型，不算失败） |
 | `server/adapter/training-config.test.ts` | 10 | 配置键、步数上限、无记录原文、YAML 引号、命令生成、llama.cpp 路线 |
 | `server/adapter/train.test.ts` | 10 | 每个拒绝路径、失败不留清单、成功写清单、权重路径穿越防护 |
@@ -202,6 +265,9 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 - **带图聊天的端到端没在真实视觉 provider 上跑过**：单测覆盖「含 `image_url` 分片就跳过本地适配器 / 声明 vision 的本地 provider 保留图片」，但没有真实模型+真图跑一轮；真实原模型看图的那条路是应用原有行为。
 - **没有在真实数据上量「更像」**：训练前 `pnpm eval -- --persona <id> --user <id> --save` 存基线，训练后同一套题 `--compare` / `--gate`，再请认识 TA 的人盲测；这些数字现在一个都没有。
 - **语气参考模式的真实效果没量**：没有真实适配器、没有真实强模型，所以「记录总结与示例放进提示词后回复是否更像 TA、强模型会不会照抄总结/示例里的内容/承诺、每轮多一次本地调用在真实对话里是否可接受」都没有数字；单测只覆盖开关、抽样、清洗、围栏、失败降级、刷新触发与提示词接线。
+- **Windows 一键包与运行时没有实机验过**：Windows 构建脚本、PowerShell 语法、smoke test、ZIP64/安装包体积、真实 `adapter-runtime` 内容、Windows 上的 Python/torch 导入都只在本机做了 dry-run/桩验证；没有 Windows 机器，也没有在 macOS 上跑完整 dmg 构建与嵌套二进制签名/公证。
+- **模型下载与 GPU 安装没有真实网络验证**：下载器只用本地 HTTP fixture 验了协议行为；没有从 hf-mirror/Hugging Face 真下过 3–15 GB 模型，也没有在真实 NVIDIA/AMD 机器上装过 CUDA/ROCm 轮子、验证驱动匹配。中国大陆镜像的实际速度与可用性同样没有量。
+- **真实训练仍然没有做**：没有下载模型、没有权重、没有训练耗时/内存/损失；设置页的训练链路只到「拒绝条件 + 配置生成 + 桩 runner」，真实跑一次 PEFT 训练与真实效果都还没有。
 - **本地推理没有对着真模型跑过**：本机没有 mlx 模型，`mlx_lm.server` + 真实适配器的一次真实生成没有发生；桩验收只证明请求形状与回退。
 - **浅融合的真实效果没量**：重排版本比逐 token 版本多花 2 次本地采样；它把回复往 TA 的用字上拉多少，要真实模型 + 真实基线对比才量得出。逐 token 版本要等能导出 logits 的后端。
 - **没有界面**：没有训练按钮、适配器状态页或删除入口；`adapters/<personaId>/` 目前请自己删除。

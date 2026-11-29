@@ -275,6 +275,19 @@ bash build-macos/Mirrai.app/Contents/Resources/start.sh
 
 ---
 
+
+---
+
+## 适配器运行时（默认打进 dmg）
+
+本地适配器（B9.1）在 Apple Silicon 上走 MLX。发布构建默认把运行时放进 `Contents/Resources/adapter-runtime`：
+
+- 构建脚本调用 `node scripts/adapter/prepare-runtime.mjs --platform darwin-arm64 --out "$RESOURCES/adapter-runtime"`；脚本下载固定版本 uv、安装可搬移的 Python 3.12.10、把 `mlx-lm` / `mlx` / `transformers` 装进 `site/`、复制训练与本地服务脚本，并写 `runtime.json`。
+- `start.sh` 只在运行时存在时导出 `MIRRAI_ADAPTER_RUNTIME` 与 `MIRRAI_ADAPTER_PYTHON`，不改全局 PATH。
+- 运行时约 600–900 MB；签名步骤在打包运行时之后，`--deep` 会覆盖嵌套二进制。**嵌套 Python 的签名/公证没有在这台机器上验证过**。
+- 设置 `SKIP_ADAPTER_RUNTIME=1` 可跳过；Intel Mac 构建会自动跳过（MLX 不适用）。
+- 用户侧的模型仍然要自己下载（发布包不带权重），下载线路在设置 → 本地适配器里选。
+
 ## 相关文件
 
 | 文件 | 说明 |
