@@ -1,30 +1,42 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { translate } from "@/i18n";
 
 const placesState: { value: any } = { value: undefined };
 const songsState: { value: any } = { value: undefined };
-const tileLayer = vi.fn(() => ({ addTo: vi.fn() }));
-const map = vi.fn(() => ({ setView: () => ({}) }));
+const tileLayer = vi.fn();
+const map = vi.fn();
 const mergeOptions = vi.fn();
+type MockLayer = { addTo: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> };
+const layers: MockLayer[] = [];
 
-vi.mock("leaflet", () => ({
-  default: {
-    map: () => {
-      map();
-      const instance = { setView: () => instance, tile: undefined as unknown };
-      return instance;
+vi.mock("leaflet", async () => {
+  /**
+   * The real page imports Leaflet as a lazy chunk, so the map exists a moment
+   * after the panel renders. Keeping that delay here is what makes the
+   * switch-before-the-map race testable.
+   */
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  return {
+    default: {
+      map: () => {
+        map();
+        const instance = { setView: () => instance, tile: undefined as unknown };
+        return instance;
+      },
+      tileLayer: () => {
+        tileLayer();
+        const layer: MockLayer = { addTo: vi.fn(() => layer), remove: vi.fn() };
+        layers.push(layer);
+        return layer;
+      },
+      marker: () => ({ addTo: () => ({ bindPopup: () => ({}) }) }),
+      Icon: { Default: { mergeOptions } },
     },
-    tileLayer: () => {
-      tileLayer();
-      return { addTo: vi.fn() };
-    },
-    marker: () => ({ addTo: () => ({ bindPopup: () => ({}) }) }),
-    Icon: { Default: { mergeOptions } },
-  },
-}));
+  };
+});
 
 vi.mock("@/contexts/LocaleContext", () => ({
   useLocale: () => ({
@@ -66,12 +78,48 @@ const place = {
 describe("the places panel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    layers.length = 0;
     placesState.value = {
       data: { places: [place], tileUrl: null },
       isLoading: false,
       isError: false,
       refetch: vi.fn(),
     };
+  });
+
+  it("attaches a basemap switched on before the map finished loading", async () => {
+    placesState.value = {
+      data: { places: [place], tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png" },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+    render(<PlacesPanel personaId={5} />);
+    const toggle = screen.getByLabelText(translate("zh", "report.places.mapToggle"));
+    // The user switches the basemap on in the moment Leaflet is still loading.
+    fireEvent.click(toggle);
+    expect(map).not.toHaveBeenCalled();
+    await waitFor(() => expect(map).toHaveBeenCalled());
+    // The map appearing afterwards must attach the layer the switch asked for.
+    await waitFor(() => expect(tileLayer).toHaveBeenCalled());
+    expect(layers.at(-1)?.addTo).toHaveBeenCalled();
+  });
+
+  it("removes the tile layer when the basemap is switched off", async () => {
+    placesState.value = {
+      data: { places: [place], tileUrl: "https://tiles.example.com/{z}/{x}/{y}.png" },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    };
+    render(<PlacesPanel personaId={5} />);
+    const toggle = screen.getByLabelText(translate("zh", "report.places.mapToggle"));
+    await userEvent.click(toggle);
+    await waitFor(() => expect(tileLayer).toHaveBeenCalled());
+    const layer = layers.at(-1)!;
+    expect(layer.remove).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(layer.remove).toHaveBeenCalled());
   });
 
   it("shows the places and draws the points without a basemap", async () => {

@@ -30,8 +30,21 @@ export function PlacesPanel({ personaId }: { personaId: number }) {
   const day = useDayKey();
   const query = trpc.record.places.useQuery({ personaId }, { enabled: personaId > 0 });
   const [basemap, setBasemap] = useState(false);
+  /**
+   * Whether Leaflet has created the map yet.
+   *
+   * Leaflet is a lazy chunk, so the map appears a moment after the panel
+   * renders. The basemap switch is a separate piece of state, and it used to
+   * be read only when it changed: a user who switched the basemap on in that
+   * moment had the tile layer attached to nothing, and it was never attached
+   * afterwards — the map stayed blank for good until the switch was turned
+   * off and on again.
+   */
+  const [mapReady, setMapReady] = useState(false);
   const container = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<{ tile?: { addTo: (map: unknown) => void } } | null>(null);
+  const mapRef = useRef<{
+    tile?: { addTo: (map: unknown) => void; remove?: () => void };
+  } | null>(null);
 
   useEffect(() => {
     if (!query.data) return;
@@ -62,6 +75,7 @@ export function PlacesPanel({ personaId }: { personaId: number }) {
           leaflet.marker([place.lat!, place.lng!]).addTo(map).bindPopup(place.name);
         }
         mapRef.current = map as never;
+        setMapReady(true);
       } catch {
         /* No map is better than a broken page. */
       }
@@ -72,14 +86,24 @@ export function PlacesPanel({ personaId }: { personaId: number }) {
   }, [query.data]);
 
   useEffect(() => {
-    if (!basemap || !query.data?.tileUrl || !mapRef.current) return;
+    if (!mapReady || !mapRef.current) return;
     let cancelled = false;
     void (async () => {
       try {
         const leaflet = (await import("leaflet")).default;
         if (cancelled || !mapRef.current) return;
-        const layer = leaflet.tileLayer(query.data!.tileUrl!, {
-          attribution: hostOf(query.data!.tileUrl!),
+        if (!basemap || !query.data?.tileUrl) {
+          /**
+           * Switching the basemap off stops the requests as well as hiding
+           * the tiles: the copy promises that the browser only asks the tile
+           * host while the switch is on.
+           */
+          mapRef.current.tile?.remove?.();
+          mapRef.current.tile = undefined;
+          return;
+        }
+        const layer = leaflet.tileLayer(query.data.tileUrl, {
+          attribution: hostOf(query.data.tileUrl),
         });
         layer.addTo(mapRef.current as never);
         mapRef.current.tile = layer as never;
@@ -90,7 +114,7 @@ export function PlacesPanel({ personaId }: { personaId: number }) {
     return () => {
       cancelled = true;
     };
-  }, [basemap, query.data]);
+  }, [basemap, query.data, mapReady]);
 
   if (query.isLoading) return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
   if (query.isError) {
