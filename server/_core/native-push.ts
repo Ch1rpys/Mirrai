@@ -328,11 +328,14 @@ export async function sendApnsNotification(params: {
  * from the request so a network black hole cannot hold a notification
  * job open for ever.
  */
-export function createHttp2ApnsTransport(timeoutMs = 10_000): ApnsTransport {
+export function createHttp2ApnsTransport(
+  timeoutMs = 10_000,
+  connect: typeof http2Connect = http2Connect,
+): ApnsTransport {
   return {
     send(host, request) {
       return new Promise<ApnsResponse>((resolve, reject) => {
-        const client = http2Connect(`https://${host}`);
+        const client = connect(`https://${host}`);
         let settled = false;
         const finish = (fn: () => void) => {
           if (settled) return;

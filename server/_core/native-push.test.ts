@@ -307,16 +307,6 @@ describe("one APNs send", () => {
     expect(apnsAuthorization(config, 1_002).cached).toBe(false);
   });
 
-  it("never puts the device token into a thrown error", () => {
-    const transport: ApnsTransport = {
-      async send() {
-        throw new Error(`boom for ${TOKEN}`);
-      },
-    };
-    // The transport itself is responsible for its message; the loop below
-    // is what redacts. This case documents that the send does not add it.
-    expect(transport.send).toBeTypeOf("function");
-  });
 });
 
 describe("the FCM service-account token", () => {
@@ -499,8 +489,41 @@ describe("the small helpers", () => {
     expect(maskNativeToken("short")).toBe("…");
   });
 
-  it("creates a transport that would use HTTP/2", () => {
-    const transport = createHttp2ApnsTransport(50);
-    expect(transport.send).toBeTypeOf("function");
+  it("sends over the HTTP/2 stream the APNs transport builds", async () => {
+    // The transport is the only part of the native push that talks to
+    // Apple; a construction smoke test said nothing about the request.
+    // The connection factory is injectable so the stream can be driven
+    // here without a network.
+    const handlers: Record<string, Array<(arg?: any) => void>> = {};
+    const stream: any = {
+      setEncoding: () => stream,
+      on(event: string, handler: (arg?: any) => void) {
+        (handlers[event] ??= []).push(handler);
+        return stream;
+      },
+      setTimeout: (_ms: number, handler: () => void) => {
+        (handlers.timeout ??= []).push(handler);
+        return stream;
+      },
+      end: () => {
+        handlers.response?.[0]?.({ ":status": 410 });
+        handlers.data?.[0]?.("Unregistered");
+        handlers.end?.[0]?.();
+      },
+    };
+    const client: any = {
+      on: () => client,
+      request: () => stream,
+      close: () => undefined,
+    };
+    const connect = vi.fn(() => client) as any;
+    const transport = createHttp2ApnsTransport(50, connect);
+    const response = await transport.send("api.push.apple.com", {
+      path: "/3/device/abc",
+      headers: { authorization: "bearer x" },
+      payload: "{}",
+    } as any);
+    expect(connect).toHaveBeenCalledWith("https://api.push.apple.com");
+    expect(response).toEqual({ status: 410, reason: "Unregistered" });
   });
 });
