@@ -11,7 +11,8 @@
  *
  * Rules this module keeps:
  *
- *   - the switch is `MIRRAI_ADAPTER_VOICE=on`, default off, and it does not
+ *   - the switch is the persona's own `settings.adapterVoice` (default off,
+ *     turned on from the persona switches in settings), and it does not
  *     depend on the replace-mode switch (`MIRRAI_ADAPTER_INFERENCE`);
  *   - the sample is fenced as material, and the heading says it is a
  *     reference for tone only — not something they really said;
