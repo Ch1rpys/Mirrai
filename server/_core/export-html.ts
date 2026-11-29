@@ -670,7 +670,7 @@ export function generateManualHTML(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(copy.title.replace("{{name}}", name))}</title>
+<title>${escapeHtml(copy.title.replaceAll("{{name}}", name))}</title>
 <style>
   body { font-family: -apple-system, "Noto Sans CJK SC", sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.7; color: #222; }
   h1 { font-size: 1.6rem; margin-bottom: 0.25rem; }
@@ -683,9 +683,9 @@ export function generateManualHTML(
 </style>
 </head>
 <body>
-<h1>${escapeHtml(copy.title.replace("{{name}}", name))}</h1>
+<h1>${escapeHtml(copy.title.replaceAll("{{name}}", name))}</h1>
 ${body}
-<footer>${escapeHtml(copy.footer.replace("{{name}}", name))}</footer>
+<footer>${escapeHtml(copy.footer.replaceAll("{{name}}", name))}</footer>
 </body>
 </html>`;
 }

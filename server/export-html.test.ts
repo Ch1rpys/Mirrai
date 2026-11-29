@@ -282,6 +282,19 @@ describe("the printable manual", () => {
     expect(html).toContain("小满 的说明书");
   });
 
+  it("puts the name into every place the footer names them", () => {
+    // The footer says the document was not written by them and that it is
+    // no substitute for asking them. String.replace only replaced the
+    // first {{name}}, so the printed page ended "去问 {{name}}。".
+    const html = generateManualHTML(input as never, "zh");
+    expect(html).not.toContain("{{name}}");
+    expect(html).toContain("它不是 小满 本人写的");
+    expect(html).toContain("也不能代替去问 小满。");
+    const english = generateManualHTML(input as never, "en");
+    expect(english).not.toContain("{{name}}");
+    expect(english).toContain("no substitute for asking 小满");
+  });
+
   it("does not print an internal user-act key", () => {
     const withTrigger = {
       ...input,
