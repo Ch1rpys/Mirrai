@@ -18,6 +18,34 @@ function fixtureFingerprint(): StyleFingerprint {
   return fp;
 }
 
+describe("capReply", () => {
+  it("cuts at a clause boundary instead of in the middle of a word", () => {
+    // The persona's own style often has one comma and no sentence end in a
+    // short budget. // Cutting at maxChars returned half a word
+    // ("橘猪一", "宝宝现在") — a place no person typed.
+    const out = capReply("你要是真的想养那只橘猪，我就把阳台让给它", 18);
+    expect(out.capped).toBe(true);
+    expect(out.text.endsWith("，")).toBe(true);
+    expect(out.text).toBe("你要是真的想养那只橘猪，");
+  });
+
+  it("still prefers a sentence boundary over a clause boundary", () => {
+    const out = capReply("好呀。那我先回去了，明天见", 10);
+    expect(out.text).toBe("好呀。");
+    expect(out.capped).toBe(true);
+  });
+
+  it("hard-cuts only when there is no boundary at all", () => {
+    const out = capReply("没有标点的句子会在这个长度被硬切掉", 5);
+    expect(out.capped).toBe(true);
+    expect([...out.text].length).toBe(5);
+  });
+
+  it("leaves a short line alone", () => {
+    expect(capReply("在的", 18)).toEqual({ text: "在的", capped: false });
+  });
+});
+
 describe("replyBudget", () => {
   it("uses ceil(p95 × 1.5) on the fixture fingerprint", () => {
     const fp = fixtureFingerprint();

@@ -13,6 +13,9 @@ import {
 
 /** Sentence ends the cap will cut on, walking backwards from the budget. */
 const SENTENCE_BOUNDARIES = new Set(["。", "！", "？", "!", "?", "…", "\n", " "]);
+/** Ends of a clause: a place a real chat line pauses without ending a sentence. */
+const CLAUSE_BOUNDARIES = new Set(["，", "、", "；", "：", "；", "：", ",", ";"]);
+
 
 export interface ReplyBudget {
   maxTokens: number;
@@ -56,6 +59,20 @@ export function capReply(text: string, maxChars: number): { text: string; capped
   const prefix = chars.slice(0, maxChars);
   for (let i = prefix.length - 1; i >= 0; i--) {
     if (SENTENCE_BOUNDARIES.has(prefix[i]!)) {
+      return { text: prefix.slice(0, i + 1).join(""), capped: true };
+    }
+  }
+  /**
+   * Cut at a clause boundary before cutting a word.
+   *
+   * A comma-heavy draft — the style a real chat line often has — has no
+   * sentence end inside the budget, so the old version hard-cut at
+   * `maxChars` and returned half a word ("橘猪一", "宝宝现在"). A clause
+   * end keeps the cut at a place a person wrote; the hard cut stays as
+   * the last resort for a draft with no boundary at all.
+   */
+  for (let i = prefix.length - 1; i >= 0; i--) {
+    if (CLAUSE_BOUNDARIES.has(prefix[i]!)) {
       return { text: prefix.slice(0, i + 1).join(""), capped: true };
     }
   }
