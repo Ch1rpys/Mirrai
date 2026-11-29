@@ -696,8 +696,16 @@ export const V6 = {
     en: "[earlier]",
   },
   "prompt.seedTurnsNote": {
-    zh: "对话开头有几组带〔旧记录〕标记的往来，那是你和对方以前真实说过的话，放在这里只是让你记起自己说话的样子。里面提到的事不是刚发生的，不要当成现在的话题接着说，也不要提起「刚才」说过它们。",
-    en: "A few exchanges at the start of this conversation are marked [earlier]. Those are things you and they actually said, placed here only so you remember how you talk. What they mention did not just happen. Do not continue them as the present topic, and do not mention having just said them.",
+    zh: "上面那几句是以前真实发生过的，只是给你当语气参照。里面提到的事不是刚发生的，不要把它们当成现在的话题接着说，也不要提起「刚才」说过它们。",
+    en: "The lines above are things that really happened before; they are here only as a reference for how you talk. What they mention did not just happen. Do not continue them as the present topic, and do not mention having just said them.",
+  },
+  "prompt.seedTurnsTargetsHeading": {
+    zh: "【以前遇到类似的话，你是怎么回的】",
+    en: "【How you replied the last time something like this came up】",
+  },
+  "prompt.seedTurnsTargetLine": {
+    zh: "- 对方说「{{context}}」，你回「{{reply}}」",
+    en: '- They said "{{context}}"; you replied "{{reply}}"',
   },
   "prompt.styleReminderHeading": {
     zh: "【你平时的几句话】",
@@ -885,9 +893,9 @@ export const V6 = {
     zh: '不要扮演。只决定这一轮 TA 会做什么、说哪件事。输出 JSON：{ "gist": "不超过 40 字的中性描述", "mentions": [用到的记忆 id], "length": "short|medium|long" }。动作已经定了：{{act}}。不要加入材料里没有的事实。',
     en: 'Do not role-play. Only decide what they would do this turn, and which matter they would speak to. Return JSON: { "gist": "a neutral description of at most 40 characters", "mentions": [memory ids used], "length": "short|medium|long" }. The action is already chosen: {{act}}. Do not add facts that are not in the material.',
   },
-  "prompts.twoStage.voice": {
-    zh: "这一轮要说的意思是：{{gist}}。用你自己的话说出来，不要加别的事。",
-    en: "What this turn is meant to say: {{gist}}. Say it in your own words, and do not add anything else.",
+  "prompts.twoStage.edit": {
+    zh: "这是这一轮已经想好的回答：「{{draft}}」。只改标点、断句、语气词和长短，让语气更像你平时的样子。不要换说法，不要加进新的事，不要删掉内容。直接输出改好的回答，不要解释。",
+    en: 'This is the reply already decided for this turn: "{{draft}}". Only adjust punctuation, line breaks, sentence particles and length so it sounds more like your usual self. Do not rephrase, do not add new facts, do not drop content. Output only the edited reply, with no explanation.',
   },
   "prompts.twoStage.actNone": {
     zh: "未指定",

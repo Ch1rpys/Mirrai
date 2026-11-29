@@ -30,6 +30,7 @@ import type { SpeechAct } from "@shared/speech-acts";
 import { renderExemplars } from "./exemplars";
 import { retrieveExemplarsWithEmbed } from "./embeddings";
 import { retrieveExemplarsFromTable } from "./exemplar-query";
+import { MIN_CONTRAST_PAIRS } from "./contrast-pairs";
 import type { ReanchorIssue } from "@shared/style-reminder";
 import { preferredClockZone, zonedDateKey } from "@shared/timezone";
 import { meetCountdown } from "@shared/persona-state";
@@ -550,10 +551,18 @@ async function contrastSectionFor(
   context: PromptContext,
   locale: Locale,
 ): Promise<string> {
+  /**
+   * The corpus gate applies to every caller (B2.5).
+   *
+   * The main generation path ranks its rows itself and passes the
+   * section in; this fallback stays for the preview and debug callers,
+   * and it must not show a block from one or two marks either.
+   */
   const pairs = await optionalCall(
-    () => db.listFidelityRewritePairs(context.persona.id, context.userId, 3),
+    () => db.listFidelityRewritePairs(context.persona.id, context.userId, MIN_CONTRAST_PAIRS),
     [],
   );
+  if (pairs.length < MIN_CONTRAST_PAIRS) return "";
   return renderContrastPairs(pairs, locale);
 }
 

@@ -18,10 +18,33 @@ import type { SamplePool } from "./sample-pool";
 
 export const STYLE_REMINDER_COUNT = 6;
 export const STYLE_REMINDER_BATCH = 6;
+/** How many recent replies the drift ruler reads at most. */
 export const REANCHOR_WINDOW = 8;
-export const REANCHOR_RESIDUE = 0.3;
+/**
+ * Below this the drift reminder is guessed rather than measured.
+ *
+ * The old ruler needed eight assistant lines, which is more context than
+ * a stored evaluation case carries, so it triggered 0/24 times (bgen
+ * §2.6). Two replies are the smallest window where a *pattern* rather
+ * than one long line is visible.
+ */
+export const REANCHOR_MIN_REPLIES = 2;
+/**
+ * The share of recent replies that must sit measurably away from the
+ * fingerprint before the reminder fires.
+ *
+ * Each reply is judged against thresholds measured from this persona:
+ * length above their p90, an ending class they use in under
+ * `REANCHOR_RARE_ENDING` of lines, a `lineSurprise` above 1.5× their
+ * stored p75, or a formula opening. The aggregate is their share, so
+ * 0.5 means "half of the last few lines do not look like them" — the
+ * point at which a reminder is describing a trend instead of one line.
+ */
+export const REANCHOR_DISTANCE = 0.5;
+/** An ending the person uses on fewer than this share of lines is rare. */
+export const REANCHOR_RARE_ENDING = 0.05;
+/** Surprise has to clear this multiple of their measured 75th percentile. */
 export const REANCHOR_SURPRISE_MULT = 1.5;
-export const REANCHOR_PERIOD_RARE = 0.15;
 
 export const REANCHOR_ISSUES = ["long", "question", "period", "cliche"] as const;
 export type ReanchorIssue = (typeof REANCHOR_ISSUES)[number];
@@ -105,18 +128,111 @@ function assistantLines(
 }
 
 /**
- * Whether the last eight replies have drifted far enough to say so.
+ * How far one reply sits from the persona's measured voice, 0–1.
  *
- * Residue uses the per-state core when there is one; the surprise cut
- * is the overall 75th percentile, which is what B3.2 stored.
+ * Each term is a measured threshold, never a fixed character count:
+ * length past their own p90, an ending class they use on fewer than
+ * 5% of lines, surprise past 1.5× their stored p75, and the two formula
+ * tells `scoreResidue` already counts.
+ */
+export interface ReplyDistance {
+  distance: number;
+  issues: ReanchorIssue[];
+  /** The flags each recent reply raised, for the metadata. */
+  offLines: number;
+  replies: number;
+  terms: { long: number; rareEnding: number; surprise: number; cliche: number };
+}
+
+export function replyFingerprintDistance(params: {
+  replies: string[];
+  core: StyleFingerprintCore;
+  fingerprint?: StyleFingerprint | null;
+}): ReplyDistance {
+  const { core } = params;
+  const ceiling = core.length.p90;
+  const surpriseP75 = params.fingerprint?.surpriseP75;
+  const surpriseCut =
+    typeof surpriseP75 === "number" && surpriseP75 > 0
+      ? REANCHOR_SURPRISE_MULT * surpriseP75
+      : Number.POSITIVE_INFINITY;
+  const terms = { long: 0, rareEnding: 0, surprise: 0, cliche: 0 };
+  const issues = new Set<ReanchorIssue>();
+  let offLines = 0;
+  for (const line of params.replies) {
+    const residue = scoreResidue(line, { ceiling });
+    const ending = endingClassOf(line);
+    const rareEnding = (core.endings[ending] ?? 0) < REANCHOR_RARE_ENDING;
+    const surprise = lineSurprise(line, core);
+    const surpriseFar = Number.isFinite(surpriseCut) && surprise > surpriseCut;
+    const cliche = residue.emotionCliche || residue.listed;
+    const off = residue.tooLong || rareEnding || surpriseFar || cliche;
+    if (!off) continue;
+    offLines += 1;
+    if (residue.tooLong) {
+      terms.long += 1;
+      issues.add("long");
+    }
+    if (rareEnding) {
+      terms.rareEnding += 1;
+      if (ending === "question") issues.add("question");
+      if (ending === "period") issues.add("period");
+    }
+    if (surpriseFar) terms.surprise += 1;
+    if (cliche) {
+      terms.cliche += 1;
+      issues.add("cliche");
+    }
+  }
+  const replies = params.replies.length;
+  return {
+    distance: replies === 0 ? 0 : offLines / replies,
+    issues: REANCHOR_ISSUES.filter((issue) => issues.has(issue)),
+    offLines,
+    replies,
+    terms,
+  };
+}
+
+/**
+ * What fired the drift reminder, kept for the message metadata.
+ *
+ * Measurement used to see only the issue names, so a reminder that never
+ * fired and one that fired for a guessed reason read the same in the
+ * stored cases. The distance and the threshold are both written down.
+ */
+export interface ReanchorTrigger {
+  source: "reply_distance";
+  distance: number;
+  threshold: number;
+  replies: number;
+  offLines: number;
+}
+
+export interface ReanchorDetection {
+  issues: ReanchorIssue[];
+  rollingResidue: number;
+  rollingSurprise: number;
+  trigger: ReanchorTrigger;
+}
+
+/**
+ * Whether the last few replies have drifted far enough to say so.
+ *
+ * The trigger is the measured distance above, not the old "one long
+ * line ended in a question" residue rule: a single assistant-shaped line
+ * is common in a short context and was what made the reminder either
+ * silent or noisy depending on how many lines the case happened to
+ * carry. The trigger still needs a fingerprint — a reminder without a
+ * measured voice would be a guess.
  */
 export function detectReanchor(params: {
   history: Array<{ role?: string; content?: string | null }>;
   fingerprint?: StyleFingerprint | null;
   core?: StyleFingerprintCore | null;
-}): { issues: ReanchorIssue[]; rollingResidue: number; rollingSurprise: number } | null {
+}): ReanchorDetection | null {
   const recent = assistantLines(params.history);
-  if (recent.length < REANCHOR_WINDOW) return null;
+  if (recent.length < REANCHOR_MIN_REPLIES) return null;
   const core = params.core ?? params.fingerprint ?? null;
   if (!core?.endings || !core.length) return null;
   const ceiling = core.length.p90;
@@ -124,20 +240,23 @@ export function detectReanchor(params: {
   const surprises = recent.map((line) => lineSurprise(line, core));
   const rollingResidue = residues.reduce((sum, row) => sum + row.rate, 0) / residues.length;
   const rollingSurprise = surprises.reduce((sum, value) => sum + value, 0) / surprises.length;
-  const surpriseCut =
-    typeof params.fingerprint?.surpriseP75 === "number"
-      ? REANCHOR_SURPRISE_MULT * params.fingerprint.surpriseP75
-      : Number.POSITIVE_INFINITY;
-  if (rollingResidue < REANCHOR_RESIDUE && rollingSurprise < surpriseCut) return null;
-
-  const issues: ReanchorIssue[] = [];
-  if (residues.some((row) => row.tooLong)) issues.push("long");
-  if (residues.some((row) => row.questionEnding)) issues.push("question");
-  const periodEnds = recent.filter((line) => endingClassOf(line) === "period").length;
-  if (periodEnds > 0 && (core.endings.period ?? 0) <= REANCHOR_PERIOD_RARE) {
-    issues.push("period");
-  }
-  if (residues.some((row) => row.emotionCliche)) issues.push("cliche");
-  if (issues.length === 0) return null;
-  return { issues, rollingResidue, rollingSurprise };
+  const measured = replyFingerprintDistance({
+    replies: recent,
+    core,
+    fingerprint: params.fingerprint ?? null,
+  });
+  if (measured.issues.length === 0) return null;
+  if (measured.distance < REANCHOR_DISTANCE) return null;
+  return {
+    issues: measured.issues,
+    rollingResidue,
+    rollingSurprise,
+    trigger: {
+      source: "reply_distance",
+      distance: measured.distance,
+      threshold: REANCHOR_DISTANCE,
+      replies: measured.replies,
+      offLines: measured.offLines,
+    },
+  };
 }

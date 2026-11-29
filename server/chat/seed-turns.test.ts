@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { copy } from "@shared/copy";
 import { retrieveExemplars } from "./exemplars";
-import { selectSeedExchanges, seedMessagesFor } from "./seed-turns";
+import {
+  renderSeedTargets,
+  seedTargetsFor,
+  selectSeedExchanges,
+  seedMessagesFor,
+  type SeedTarget,
+} from "./seed-turns";
 import { buildXiaomanRecords } from "../test-fixtures/xiaoman";
 
 function xiaomanRows() {
@@ -185,5 +191,71 @@ describe("selectSeedExchanges", () => {
     });
     expect(kept).toHaveLength(1);
     expect(kept[0]?.user).toEqual(["你就是个废物"]);
+  });
+});
+
+describe("seed targets", () => {
+  function target(overrides: Partial<SeedTarget> = {}): SeedTarget {
+    return {
+      context: "在吗",
+      reply: "在的呀",
+      recordIds: [1, 2],
+      sceneKey: 1,
+      ...overrides,
+    };
+  }
+
+  it("renders the reply tied to the words that came before it, with the fixed note", () => {
+    const rendered = renderSeedTargets([target()], "zh");
+    expect(rendered).toContain(copy("zh", "prompt.seedTurnsTargetsHeading"));
+    expect(rendered).toContain(
+      copy("zh", "prompt.seedTurnsTargetLine", { context: "在吗", reply: "在的呀" }),
+    );
+    expect(rendered).toContain(copy("zh", "prompt.seedTurnsNote"));
+  });
+
+  it("renders nothing when no exchange passed the cleaning", () => {
+    expect(renderSeedTargets([], "zh")).toBe("");
+  });
+
+  it("keeps the same targets for the same selection (deterministic, no draw)", () => {
+    const exchanges = [
+      {
+        user: ["在吗"],
+        them: ["在的呀"],
+        recordIds: [1, 2],
+        sceneKey: 1,
+        score: 0.9,
+      },
+      {
+        user: ["下班没"],
+        them: ["刚到家"],
+        recordIds: [3, 4],
+        sceneKey: 2,
+        score: 0.8,
+      },
+    ];
+    const first = seedTargetsFor(exchanges);
+    const second = seedTargetsFor(exchanges);
+    expect(first).toEqual(second);
+    expect(renderSeedTargets(first, "zh")).toEqual(renderSeedTargets(second, "zh"));
+  });
+
+  it("caps the block at three targets and at the layer's character budget", () => {
+    const long = "这是一句比较长的上下文原话，用来把每个目标和整个块都推到字数上限";
+    const targets = Array.from({ length: 5 }, (_, i) =>
+      target({ context: `${long}${i}`, reply: `${long}回${i}`, sceneKey: i + 1 }),
+    );
+    const rendered = renderSeedTargets(targets, "zh");
+    const targetLines = rendered.split("\n").filter((line) => line.startsWith("- "));
+    expect(targetLines.length).toBeLessThanOrEqual(3);
+    expect(targetLines.length).toBeGreaterThanOrEqual(1);
+    // Heading + targets + note are not allowed to run away.
+    expect(rendered.length).toBeLessThanOrEqual(620);
+    // Each target keeps both sides of the exchange.
+    for (const line of targetLines) {
+      expect(line).toContain("对方说");
+      expect(line).toContain("你回");
+    }
   });
 });

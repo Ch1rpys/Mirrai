@@ -748,6 +748,8 @@ export async function composeMessages(params: {
   stancesSection?: string | null;
   /** The exemplars already chosen for this turn (C8.7). */
   exemplarSection?: string;
+  /** The unlike/rewrite rows already ranked for this turn (B2.5). */
+  contrastSection?: string | null;
   /**
    * The fenced style reference the local adapter wrote for this turn (B9.1).
    *
@@ -968,6 +970,7 @@ export async function composeMessages(params: {
     peopleSection: params.peopleSection,
     stancesSection: params.stancesSection,
     exemplarSection: params.exemplarSection,
+    contrastSection: params.contrastSection ?? null,
     adapterVoiceSection,
     adapterVoiceProfileSection,
   });
@@ -2637,6 +2640,13 @@ async function* runConversationTurn(
         }
       : {}),
     ...(plan.reanchor && plan.reanchor.length > 0 ? { reanchor: plan.reanchor } : {}),
+    /**
+     * Why the drift reminder fired (B2.6): the measured distance against
+     * the fingerprint and the threshold it crossed. A case that never
+     * fires and a case that fires for a guessed reason used to look the
+     * same in measurement.
+     */
+    ...(plan.reanchorTrigger ? { reanchorTrigger: plan.reanchorTrigger } : {}),
     ...(twoStage === "fallback" ? { twoStage: "fallback" as const } : {}),
     ...(emotionMeta ? { emotion: emotionMeta } : {}),
     ...(plan.closing

@@ -105,14 +105,57 @@ describe("detectReanchor", () => {
     expect(mixed?.issues).toEqual(expect.arrayContaining(["long", "question", "cliche"]));
   });
 
-  it("does not fire with fewer than eight assistant lines", () => {
+  it("fires once two recent replies are measurably off the fingerprint", () => {
+    const longQuestion = "这是一句很长很长很长很长很长很长的问句对不对？";
+    const drifted = detectReanchor({
+      history: [
+        { role: "assistant", content: "在的呀" },
+        { role: "assistant", content: longQuestion },
+      ],
+      fingerprint: fp,
+      core: fp,
+    });
+    expect(drifted).not.toBeNull();
+    expect(drifted?.issues).toEqual(expect.arrayContaining(["long", "question"]));
+    // The reason is written down for measurement: distance over the
+    // measured threshold, how many replies were read, how many were off.
+    expect(drifted?.trigger).toEqual({
+      source: "reply_distance",
+      distance: 0.5,
+      threshold: 0.5,
+      replies: 2,
+      offLines: 1,
+    });
+  });
+
+  it("needs at least two replies before it calls a drift a trend", () => {
     const longQuestion = "这是一句很长很长很长很长很长很长的问句对不对？";
     expect(
       detectReanchor({
-        history: Array.from({ length: 7 }, () => ({ role: "assistant", content: longQuestion })),
+        history: [{ role: "assistant", content: longQuestion }],
         fingerprint: fp,
         core: fp,
       }),
     ).toBeNull();
+    expect(
+      detectReanchor({
+        history: Array.from({ length: 2 }, () => ({ role: "assistant", content: "在的呀" })),
+        fingerprint: fp,
+        core: fp,
+      }),
+    ).toBeNull();
+  });
+
+  it("reports the distance and threshold in every trigger, and names the issues it measured", () => {
+    const longQuestion = "这是一句很长很长很长很长很长很长的问句对不对？";
+    const drifted = detectReanchor({
+      history: Array.from({ length: 3 }, () => ({ role: "assistant", content: longQuestion })),
+      fingerprint: fp,
+      core: fp,
+    });
+    expect(drifted?.trigger.source).toBe("reply_distance");
+    expect(drifted?.trigger.distance).toBeGreaterThanOrEqual(drifted!.trigger.threshold);
+    expect(drifted?.trigger.replies).toBe(3);
+    expect(drifted?.trigger.offLines).toBe(3);
   });
 });

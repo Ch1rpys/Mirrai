@@ -42,14 +42,17 @@ import { sparseModelFromUnknown } from "../eval/ab-pairs";
 import { embedTexts, retrieveExemplarsWithEmbed } from "./embeddings";
 import { retrieveExemplarsFromTable } from "./exemplar-query";
 import { renderExemplars, type Exemplar } from "./exemplars";
-import { buildPromptBundleForPersona } from "./prompt";
+import { contrastPairsForTurn } from "./contrast-pairs";
+import { styleOnlyEdit } from "@shared/constrained-edit";
+import { buildPromptBundleForPersona, renderContrastPairs } from "./prompt";
 import { personaAsOfPeriod } from "@shared/period-boundary";
 import { clipPromptFact, isSafeSeedLine } from "@shared/seed-safety";
 import {
+  renderSeedTargets,
+  seedTargetsFor,
   selectSeedExchanges,
-  seedMessagesFor,
-  spliceAfterSystem,
   type SeedExchange,
+  type SeedTarget,
 } from "./seed-turns";
 import * as db from "../db";
 import {
@@ -103,6 +106,7 @@ import {
   pickStyleReminderLines,
   styleReminderSeed,
   type ReanchorIssue,
+  type ReanchorTrigger,
 } from "@shared/style-reminder";
 import { normalizeAddressHistory } from "@shared/address-history";
 import { renderRecordContent } from "@shared/records";
@@ -218,8 +222,6 @@ export interface TurnPlan {
   userAct?: UserAct;
   ritual?: { trigger: string; reply: string; recordId?: number };
   messages: LLMMessage[];
-  /** Planner-only messages. Set when the two-stage layer is on. */
-  plannerMessages?: LLMMessage[];
   maxTokens?: number;
   stop?: string[];
   /** Character budget from the length cap. Missing means do not cut. */
@@ -251,6 +253,14 @@ export interface TurnPlan {
   }>;
   rng: () => number;
   reanchor?: ReanchorIssue[];
+  /**
+   * What fired the drift reminder this turn (B2.6).
+   *
+   * Measurement used to see only "the reminder was added"; the distance
+   * against the measured fingerprint and the threshold are here so a
+   * stored case can say *why* a reminder appeared.
+   */
+  reanchorTrigger?: ReanchorTrigger;
   /** This turn is closing the chat the way they used to. */
   closing?: boolean;
   /** Why the closing layer let this turn close; absent when it did not. */
@@ -571,8 +581,16 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
   const exemplarSection = layers.exemplars
     ? renderExemplars(promptExemplars, input.locale)
     : "";
-  const seedMsgs = seedMessagesFor(seeds.exchanges, input.locale);
-  const seededOn = seeds.exchanges.length > 0;
+  /**
+   * The unlike/rewrite rows for this turn (B2.5).
+   *
+   * They belong to the exemplars layer, so the same switch and the same
+   * `--without exemplars` ablation turn both off. Retrieval is per turn
+   * now: the block shows the pairs whose situation matches this one,
+   * not the three most recent marks.
+   */
+  const contrastSection = layers.exemplars ? await contrastSectionForTurn(input) : "";
+  const seededOn = seeds.targets.length > 0;
   const reminder = await styleReminderForTurn(input, layers.styleReminder, [
     ...seeds.foundTexts,
     ...seeds.excludeTexts,
@@ -627,6 +645,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       styleReminderLines: reminder.lines,
       reanchorIssues: reminder.issues,
       exemplarSection,
+      contrastSection,
       markRecalled: false,
       history: input.history,
     });
@@ -642,26 +661,12 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
           : row.content,
       };
     });
-    const messages = spliceAfterSystem(
-      [asSystemMessage(built.prompt, built.cacheBreak), ...historyMessages],
-      seedMsgs,
-    );
-    const plannerMessages = twoStageOn
-      ? await plannerMessagesForTurn(
-        input,
-        sampledAct,
-        historyMessages,
-        closingTurn.closing,
-        inSessionShare,
-        layers.people,
-      )
-      : undefined;
+    const messages = [asSystemMessage(built.prompt, built.cacheBreak), ...historyMessages];
     return {
       kind: "model",
       sampledAct,
       ...actMeta,
       messages,
-      plannerMessages,
       ...length,
       layersUsed: withLogitBiasLayer(
         withMeasuredLayers(
@@ -688,6 +693,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       recalled: [],
       rng,
       ...(reminder.issues.length > 0 ? { reanchor: reminder.issues } : {}),
+      ...(reminder.trigger ? { reanchorTrigger: reminder.trigger } : {}),
       ...(closingTurn.closing
         ? {
             closing: true,
@@ -736,26 +742,15 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     styleReminderLines: reminder.lines,
     reanchorIssues: reminder.issues,
     exemplarSection,
+    contrastSection,
     peopleSection: layers.people ? undefined : null,
     stancesSection: layers.people ? undefined : null,
   });
-  const historyMessages = composed.messages.filter((row) => row.role !== "system");
-  const plannerMessages = twoStageOn
-    ? await plannerMessagesForTurn(
-        input,
-        sampledAct,
-        historyMessages,
-        closingTurn.closing,
-        inSessionShare,
-        layers.people,
-      )
-    : undefined;
   return {
     kind: "model",
     sampledAct,
     ...actMeta,
-    messages: spliceAfterSystem(composed.messages, seedMsgs),
-    plannerMessages,
+    messages: composed.messages,
     ...length,
     layersUsed: withLogitBiasLayer(
       withMeasuredLayers(
@@ -781,6 +776,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     recalled: composed.recalled,
     rng,
     ...(reminder.issues.length > 0 ? { reanchor: reminder.issues } : {}),
+    ...(reminder.trigger ? { reanchorTrigger: reminder.trigger } : {}),
     ...(closingTurn.closing
         ? {
             closing: true,
@@ -799,6 +795,8 @@ async function seedPlanForTurn(
   precomputed?: Exemplar[],
 ): Promise<{
   exchanges: SeedExchange[];
+  /** The "they said → you replied" targets rendered for the instruction area. */
+  targets: SeedTarget[];
   excludeIds: number[];
   excludeTexts: string[];
   note: string | null;
@@ -806,6 +804,7 @@ async function seedPlanForTurn(
 }> {
   const empty = {
     exchanges: [] as SeedExchange[],
+    targets: [] as SeedTarget[],
     excludeIds: [] as number[],
     excludeTexts: [] as string[],
     note: null as string | null,
@@ -855,8 +854,10 @@ async function seedPlanForTurn(
     exemplars: found,
     personaData: input.persona.personaData as { harmReport?: never } | null,
   });
+  const targets = seedTargetsFor(exchanges);
   return {
     exchanges,
+    targets,
     excludeIds: exchanges.flatMap((item) => item.recordIds),
     excludeTexts: [
       ...exchanges.flatMap((item) => [...item.user, ...item.them]),
@@ -865,7 +866,7 @@ async function seedPlanForTurn(
       ),
     ],
     foundTexts,
-    note: exchanges.length > 0 ? copy(input.locale, "prompt.seedTurnsNote") : null,
+    note: renderSeedTargets(targets, input.locale) || null,
   };
 }
 
@@ -1027,82 +1028,63 @@ function structuredOutputForTurn(
   return out;
 }
 
-async function plannerMessagesForTurn(
-  input: TurnInput,
-  sampledAct: SpeechAct | null,
-  history: LLMMessage[],
-  closing = false,
-  inSessionShare: string | null = null,
-  peopleEnabled = true,
-): Promise<LLMMessage[]> {
-  const built = await buildPromptBundleForPersona({
-    persona: input.persona,
-    userId: input.userId,
-    locale: input.locale,
-    now: input.now,
-    userMessage: input.userMessage,
-    sampledAct,
-    periodId: input.periodId ?? null,
-    quotedSection: undefined,
-    /**
-     * The same appended instruction the reply carries (C3.2): the
-     * planner decides the gist, and a gist that promises on the
-     * person's behalf is the failure the instruction exists to prevent.
-     */
-    guardInstruction: input.sceneOverlay ?? null,
-    summarySection: "",
-    memories: input.memories as never,
-    promptMode: "planner",
-    skipExemplars: true,
-    markRecalled: false,
-    history: input.history,
-    microRules: null,
-    imperfectionProfile: null,
-    suppressions: null,
-    lexicon: null,
-    peopleSection: peopleEnabled ? undefined : null,
-    stancesSection: peopleEnabled ? undefined : null,
-    closing,
-    inSessionShare,
-  });
-  return [asSystemMessage(built.prompt, built.cacheBreak), ...history];
-}
-
 function asSystemMessage(prompt: string, cacheBreak?: number): LLMMessage {
   return cacheBreak != null
     ? { role: "system", content: prompt, cacheBreak }
     : { role: "system", content: prompt };
 }
 
-function parsePlannerGist(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
-  const body = (fenced?.[1] ?? trimmed).trim();
-  const start = body.indexOf("{");
-  const end = body.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    const parsed = JSON.parse(body.slice(start, end + 1)) as { gist?: unknown };
-    if (typeof parsed.gist !== "string") return null;
-    const gist = parsed.gist.trim();
-    return gist || null;
-  } catch {
-    return null;
-  }
-}
-
-function appendVoiceInstruction(
+/**
+ * The second pass of the two-stage layer: a constrained style edit of
+ * the first pass's own reply (B2.4).
+ *
+ * The old second pass regenerated the reply from a gist and the content
+ * drifted with it — blind likelihood and length were worse on than off
+ * (bgen §2.4). The edit is now quoted into the full prompt and the
+ * caller rejects any answer that changes the content tokens, reorders
+ * them, or rewrites more than half the characters; on a rejection the
+ * first-pass text is the reply.
+ */
+function constrainedEditMessages(
   messages: LLMMessage[],
-  gist: string,
+  draft: string,
   locale: Locale,
 ): LLMMessage[] {
-  const line = copy(locale, "prompts.twoStage.voice", { gist });
+  const line = copy(locale, "prompts.twoStage.edit", { draft });
   const first = messages[0];
   if (!first || first.role !== "system" || typeof first.content !== "string") {
     return [{ role: "system", content: line }, ...messages];
   }
   return [{ ...first, content: `${first.content}\n\n${line}` }, ...messages.slice(1)];
+}
+
+/**
+ * The unlike/rewrite rows for this turn, ranked by the hybrid index.
+ *
+ * The query is the current message plus the last two context lines: the
+ * pair's situation has to be close to *this* moment, not to a later
+ * moment in the same conversation.
+ */
+async function contrastSectionForTurn(input: TurnInput): Promise<string> {
+  const query = [input.userMessage, ...input.history.slice(-2).map((row) => row.content)]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+  if (!query) return "";
+  try {
+    const pairs = await contrastPairsForTurn({
+      personaId: input.persona.id,
+      userId: input.userId,
+      query,
+    });
+    if (!pairs.length) return "";
+    return renderContrastPairs(
+      pairs.map((pair) => ({ unlike: pair.unlike, rewrite: pair.rewrite })),
+      input.locale,
+    );
+  } catch {
+    return "";
+  }
 }
 
 async function historyForReanchor(input: TurnInput): Promise<TurnInput["history"]> {
@@ -1124,7 +1106,7 @@ async function styleReminderForTurn(
   input: TurnInput,
   enabled: boolean,
   foundTexts: string[],
-): Promise<{ lines: string[]; issues: ReanchorIssue[] }> {
+): Promise<{ lines: string[]; issues: ReanchorIssue[]; trigger?: ReanchorTrigger }> {
   if (!enabled) return { lines: [], issues: [] };
   const profile = effectiveStyleProfile(input.persona);
   const skip = new Set<string>([...foundTexts, ...(input.exclude?.texts ?? [])]);
@@ -1142,7 +1124,11 @@ async function styleReminderForTurn(
     fingerprint: profile.fingerprint ?? null,
     core: fingerprintCoreForTurn(input) ?? profile.fingerprint ?? null,
   });
-  return { lines, issues: detected?.issues ?? [] };
+  return {
+    lines,
+    issues: detected?.issues ?? [],
+    ...(detected?.trigger ? { trigger: detected.trigger } : {}),
+  };
 }
 
 function ritualTriggerOf(metadata: unknown): string | null {
@@ -1775,16 +1761,6 @@ export async function* executePlan(
     stop: plan.stop,
     signal: io.signal,
   };
-  const plannerOptions = {
-    provider: io.options.provider,
-    temperature: io.options.temperature,
-    topP: io.options.topP,
-    presencePenalty: io.options.presencePenalty,
-    frequencyPenalty: io.options.frequencyPenalty,
-    extraBody: io.options.extraBody,
-    signal: io.signal,
-    purpose: "plan" as const,
-  };
   const sampling = normalizePersonaSettings(input.persona.settings).sampling;
   const replyOptions = {
     ...invokeOptions,
@@ -1797,27 +1773,36 @@ export async function* executePlan(
   const locale = input.locale;
   const plannerProvider = io.plannerProvider ?? io.provider;
   const voiceProvider = io.voiceProvider ?? io.provider;
-  let replyMessages = plan.messages;
+  const replyMessages = plan.messages;
+  const twoStageOn = plan.layersUsed.includes("twoStage") && plan.kind === "model";
   let twoStage: "ok" | "fallback" | undefined;
-  if (plan.layersUsed.includes("twoStage") && plan.kind === "model") {
-    let gist: string | null = null;
+  /**
+   * The second pass: a punctuation/particle edit of the first pass's
+   * reply, guarded by `styleOnlyEdit`.
+   *
+   * A missing or rejected edit keeps the draft and records
+   * `twoStage: "fallback"` — the user gets the first-pass reply, never a
+   * re-written one that lost its content.
+   */
+  const runStyleEdit = async (
+    draft: string,
+  ): Promise<{ text: string; status: "ok" | "fallback" }> => {
+    const trimmed = String(draft ?? "").trim();
+    if (!twoStageOn || !trimmed) return { text: draft, status: "fallback" };
     try {
-      const raw = await llmService.invokeWithProvider(plannerProvider, {
-        messages: plan.plannerMessages ?? plan.messages,
-        options: { ...plannerOptions, purpose: "plan" },
+      const raw = await llmService.invokeWithProvider(voiceProvider, {
+        messages: constrainedEditMessages(plan.messages, trimmed, locale),
+        options: { ...replyOptions, purpose: "reply" },
         usage,
       });
-      gist = parsePlannerGist(typeof raw === "string" ? raw : "");
+      const edited = typeof raw === "string" ? raw.trim() : "";
+      const guard = styleOnlyEdit(trimmed, edited);
+      if (!guard.ok) return { text: draft, status: "fallback" };
+      return { text: edited, status: "ok" };
     } catch {
-      gist = null;
+      return { text: draft, status: "fallback" };
     }
-    if (!gist || !isSafeSeedLine(gist)) {
-      twoStage = "fallback";
-    } else {
-      twoStage = "ok";
-      replyMessages = appendVoiceInstruction(plan.messages, gist, locale);
-    }
-  }
+  };
   const useRerank = io.rerank && plan.layersUsed.includes("rerank");
   const rerankModel = useRerank
     ? io.trainingTexts
@@ -1913,7 +1898,12 @@ export async function* executePlan(
     if (!picked && !surviving.length) {
       throw new Error("rerank produced no candidates");
     }
-    const replyText = picked?.text || surviving[0] || copy(locale, "prompt.silence");
+    let replyText = picked?.text || surviving[0] || copy(locale, "prompt.silence");
+    if (twoStageOn) {
+      const edited = await runStyleEdit(replyText);
+      twoStage = edited.status;
+      replyText = edited.text;
+    }
     console.info(
       "[Rerank]",
       JSON.stringify({
@@ -1945,6 +1935,7 @@ export async function* executePlan(
     && voiceProvider.stream
     && voiceProvider.capabilities.streaming
     && !rewriteTwoStage
+    && !twoStageOn
   ) {
     let replyText = "";
     const stream = llmService.streamWithProvider(voiceProvider, {
@@ -1987,15 +1978,34 @@ export async function* executePlan(
     return;
   }
 
-  let replyText = await invokeAbortable(voiceProvider, {
-    messages: replyMessages,
-    options: { ...replyOptions, purpose: "reply" },
-    usage,
-  }, io.signal);
+  let replyText = await invokeAbortable(
+    twoStageOn ? plannerProvider : voiceProvider,
+    twoStageOn
+      ? {
+          messages: replyMessages,
+          options: {
+            ...replyOptions,
+            purpose: "plan" as const,
+            maxTokens: tighterTokenBudget(plan.maxTokens, io.options.maxTokens),
+          },
+          usage,
+        }
+      : {
+          messages: replyMessages,
+          options: { ...replyOptions, purpose: "reply" },
+          usage,
+        },
+    io.signal,
+  );
   if (io.emptyAsSilence === false) {
     replyText = typeof replyText === "string" ? replyText : "";
   } else {
     replyText = replyText || copy(locale, "prompt.silence");
+  }
+  if (twoStageOn && replyText) {
+    const edited = await runStyleEdit(replyText);
+    twoStage = edited.status;
+    replyText = edited.text;
   }
   if (plan.layersUsed.includes("factRewrite") && typeof replyText === "string" && replyText) {
     try {
