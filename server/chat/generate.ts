@@ -80,7 +80,11 @@ import {
   COLD_HISTORY_LIMIT,
   COLD_MAX_TURNS,
   coldLineFor,
+  coldOpeningLineFor,
   detectColdRun,
+  isColdTrigger,
+  isUserRepair,
+  normalizeColdText,
   repairLineFor,
   type ColdMessage,
 } from "./cold-state";
@@ -1527,7 +1531,10 @@ export interface ColdTurnDecision {
 }
 
 /**
- * The session-level cold stretch for this turn, if one is active (B4.5).
+ * The session-level cold stretch for this turn, if there is one (B4.5).
+ *
+ * An existing stretch is continued or closed from the transcript read;
+ * a landmine line that lands now opens the stretch on this very turn.
  *
  * The read only runs for a persona whose records measured the behaviour:
  * a conflict profile or a trigger table. Without that evidence an
@@ -1585,6 +1592,21 @@ async function coldModeTurnFor(
   if (run.reason === "cap") {
     const repair = repairLineFor(conflict?.repairLines ?? []);
     if (repair) return { cold: { turns: run.turns + 1, repair: true }, line: repair };
+  }
+  /**
+   * The freeze starts on the landmine line itself (B4.5).
+   *
+   * The records show the first cold reply answering the trigger, before
+   * any repair or follow-up: model-side generation alone only produced a
+   * cold first reply 0/8 times on natural landmines, so the measured rule
+   * — a trigger gets one to three characters or silence — decides this
+   * turn. The state machine above then keeps the stretch going.
+   */
+  if (isColdTrigger(input.userMessage) && !isUserRepair(input.userMessage)) {
+    return {
+      cold: { turns: 1, trigger: normalizeColdText(input.userMessage) },
+      line: coldOpeningLineFor(conflict),
+    };
   }
   return null;
 }

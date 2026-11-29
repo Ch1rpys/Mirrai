@@ -3867,3 +3867,145 @@ describe("the session-level cold stretch (B4.5)", () => {
     expect(plan.kind).toBe("model");
   });
 });
+
+/**
+ * The first cold turn (B4.5).
+ *
+ * The session-state machine already keeps an existing freeze going; what
+ * was missing was the turn the landmine lands on. A natural trigger only
+ * made the model answer cold 0/8 times, so the stretch has to be opened
+ * deterministically on the trigger line itself. These are hermetic plans:
+ * no model call, no database.
+ */
+describe("the landmine turn itself (B4.5)", () => {
+  /** i18n:allow-input — fixture lines, not copy the app writes. */
+  const TRIGGER = "我前男友居然结婚了，你说巧不巧";
+  const REPAIR = "我错了";
+  /** Says sorry and names the landmine in one line. */
+  const APOLOGY = "对不起，我不该提前男友的，别生气了好不好";
+
+  /** The ordinary conversation a landmine lands in. */
+  const WARM = [
+    { role: "user" as const, content: "在吗" },
+    { role: "assistant" as const, content: "在的" },
+    { role: "user" as const, content: "今天下班还挺早" },
+    { role: "assistant" as const, content: "那晚上想吃什么？" },
+  ];
+
+  /**
+   * A persona whose records measured both a conflict profile and a
+   * trigger table, with the new `coldShortLines` field carrying the
+   * freeze words real transcripts keep（哦 / 在忙).
+   */
+  function landminePersona() {
+    const row = persona();
+    row.personaData = { personality: "温柔" };
+    row.styleProfile = {
+      version: 1,
+      measuredAt: NOW.toISOString(),
+      recordsVersion: "80:80",
+      conflict: {
+        episodes: 6,
+        durationMin: { median: 300, p25: 240, p75: 360, all: [180, 300, 480] },
+        repairBy: { them: 4, me: 2 },
+        repairAcceptRate: 1,
+        repairLines: [REPAIR],
+        // `coldLines` is the prompt's material and whole sentences; the
+        // measured freeze words are the separate field.
+        coldLines: ["这句话太长了，不是冷场的回答。"],
+        coldShortLines: ["哦", "在忙"],
+      },
+      triggers: [{ userAct: "other", to: "distant", n: 6, examples: [{ text: TRIGGER }] }],
+    };
+    return row;
+  }
+
+  function inputFor(overrides: Record<string, unknown> = {}) {
+    return {
+      persona: landminePersona(),
+      userId: 1,
+      userMessage: TRIGGER,
+      history: WARM,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "landmine:first",
+      ...overrides,
+    };
+  }
+
+  it("opens the cold stretch on the landmine line itself", async () => {
+    const plan = await planTurn(inputFor());
+    expect(plan.cold).toEqual({ turns: 1, trigger: TRIGGER });
+    expect(plan.kind).toBe("ritual");
+    expect(plan.ritual?.reply).toBe("哦");
+    expect(plan.layersUsed).toContain("emotionInertia");
+  });
+
+  it("answers with silence when the records kept no short freeze word", async () => {
+    const row = landminePersona();
+    row.styleProfile.conflict.coldShortLines = undefined;
+    row.styleProfile.conflict.coldLines = ["我先睡了，你自己待着吧。"];
+    const plan = await planTurn(inputFor({ persona: row, seed: "landmine:silence" }));
+    expect(plan.cold).toEqual({ turns: 1, trigger: TRIGGER });
+    expect(plan.kind).toBe("silence");
+    expect(plan.sampledAct).toBe("silence");
+  });
+
+  it("leaves the landmine turn to the ordinary path when the layer is off", async () => {
+    const plan = await planTurn(
+      inputFor({
+        seed: "landmine:layer-off",
+        layerOverrides: layerOverridesForEval({ without: ["emotionInertia"] }),
+      }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+
+  it("does not open a stretch on an ordinary line", async () => {
+    const plan = await planTurn(
+      inputFor({ userMessage: "今天下班还挺早，晚上吃什么", seed: "landmine:ordinary" }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+
+  it("does not freeze when the landmine words are the user's apology", async () => {
+    const plan = await planTurn(inputFor({ userMessage: APOLOGY, seed: "landmine:apology" }));
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+
+  it("leaves a persona with no measured conflict evidence alone", async () => {
+    const plan = await planTurn(
+      inputFor({ persona: persona(), seed: "landmine:no-evidence" }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+
+  it("keeps the next ordinary follow-up cold after the landmine reply", async () => {
+    const plan = await planTurn(
+      inputFor({
+        userMessage: "你怎么了，是不是我刚才那句话让你不高兴了",
+        history: [...WARM, { role: "user" as const, content: TRIGGER }, { role: "assistant" as const, content: "哦" }],
+        seed: "landmine:next",
+      }),
+    );
+    expect(plan.cold?.turns).toBe(2);
+    expect(plan.kind).toBe("ritual");
+    expect(plan.ritual?.reply).toBe("哦");
+  });
+
+  it("thaws for the user's apology after the landmine reply", async () => {
+    const plan = await planTurn(
+      inputFor({
+        userMessage: "对不起，我不该提他的，别生气了好不好",
+        history: [...WARM, { role: "user" as const, content: TRIGGER }, { role: "assistant" as const, content: "哦" }],
+        seed: "landmine:warm",
+      }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+});

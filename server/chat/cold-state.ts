@@ -114,6 +114,16 @@ export function replyLength(text: unknown): number {
   return Array.from(normalized(text).replace(/\s+/g, "")).length;
 }
 
+/**
+ * The transcript's text as this module compares it — trimmed, simplified.
+ *
+ * Exported so the caller opening a stretch on the landmine line stores the
+ * same form of the trigger the state machine reads back on later turns.
+ */
+export function normalizeColdText(text: unknown): string {
+  return normalized(text);
+}
+
 function metadataOf(row: ColdMessage): Record<string, unknown> | null {
   return row.metadata && typeof row.metadata === "object"
     ? (row.metadata as Record<string, unknown>)
@@ -298,6 +308,40 @@ export function detectColdRun(params: {
 
   if (turns >= maxTurns) return inactive("cap", turns);
   return { active: true, turns, trigger, lastColdText };
+}
+
+/** Punctuation that turns a freeze word into a sentence or a flare（就嗯？). */
+const COLD_WORD_PUNCT = /[。！!？?，,、；;：:…~～\s]/;
+
+/**
+ * The word a cold stretch says on the landmine line itself.
+ *
+ * The records go cold in one or two characters —「哦」「嗯」「在忙」— and
+ * `coldShortLines` is that measurement, so its first short word is the
+ * opening line. `coldLines` is what the prompt shows (whole sentences
+ * ending in a period), which is why it can only answer here in the rare
+ * case where the sentence itself is still short enough; otherwise the
+ * caller answers with silence.
+ */
+export function coldOpeningLineFor(
+  conflict:
+    | { coldShortLines?: string[] | null; coldLines?: string[] | null }
+    | null
+    | undefined,
+): string | null {
+  if (!conflict) return null;
+  for (const raw of conflict.coldShortLines ?? []) {
+    const line = normalized(raw);
+    if (!line || replyLength(line) > COLD_REPLY_MAX_CHARS) continue;
+    if (COLD_WORD_PUNCT.test(line)) continue;
+    return line;
+  }
+  for (const raw of conflict.coldLines ?? []) {
+    const line = normalized(raw);
+    if (!line || replyLength(line) > COLD_REPLY_MAX_CHARS) continue;
+    return line;
+  }
+  return null;
 }
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   COLD_MAX_TURNS,
   coldLineFor,
+  coldOpeningLineFor,
   detectColdRun,
   isColdReply,
   isColdTrigger,
@@ -211,5 +212,33 @@ describe("the cold turn's words", () => {
   it("takes the measured repair line for the capped turn", () => {
     expect(repairLineFor([REPAIR])).toBe(REPAIR);
     expect(repairLineFor([])).toBe(null);
+  });
+});
+
+describe("the opening freeze word", () => {
+  it("takes the first measured one-to-three-character cold line", () => {
+    expect(coldOpeningLineFor({ coldShortLines: ["哦", "嗯", "在忙"] })).toBe("哦");
+    expect(coldOpeningLineFor({ coldShortLines: ["在忙"], coldLines: ["随便。"] })).toBe("在忙");
+  });
+
+  it("skips a flare with punctuation and a word that is too long", () => {
+    expect(coldOpeningLineFor({ coldShortLines: ["就嗯？", "不想说话呢", "行"] })).toBe("行");
+  });
+
+  it("falls back to a measured cold sentence only when it is short enough", () => {
+    expect(coldOpeningLineFor({ coldShortLines: [], coldLines: ["随便。", "这句话太长了。"] })).toBe(
+      "随便。",
+    );
+    expect(coldOpeningLineFor({ coldShortLines: [], coldLines: ["这句话太长了。"] })).toBe(null);
+  });
+
+  it("answers with silence when the records kept no word for it", () => {
+    expect(coldOpeningLineFor(null)).toBe(null);
+    expect(coldOpeningLineFor({})).toBe(null);
+    expect(coldOpeningLineFor({ coldShortLines: ["  "], coldLines: [] })).toBe(null);
+  });
+
+  it("returns the word as the transcript spells it", () => {
+    expect(coldOpeningLineFor({ coldShortLines: [" 嗯 "] })).toBe("嗯");
   });
 });
