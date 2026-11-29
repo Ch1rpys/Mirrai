@@ -44,7 +44,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Locale } from "@shared/copy";
+import { copy, type Locale } from "@shared/copy";
 import {
   LENGTH_HIST_MAX,
   MIN_FINGERPRINT_SAMPLES,
@@ -252,22 +252,52 @@ const LENGTH_BUCKETS: Array<{ from: number; to: number; zh: string; en: string }
   { from: 16, to: LENGTH_HIST_MAX, zh: "16+字", en: "16+" },
 ];
 
-/** The label words the card may contain, besides the particle characters. */
-const STYLE_LABEL_WORDS = [
-  "句长", "连发", "条", "语气词", "句末标点", "句号", "问号", "感叹号",
-  "省略号", "波浪号", "无", "含换行", "逗号", "百字", "笑声", "表情",
-  "len", "burst", "msg", "msgs", "parts", "ends", "period", "question",
-  "exclaim", "ellipsis", "tilde", "none", "newline", "comma", "laugh", "emoji",
-] as const;
+/**
+ * The fixed axis tokens of the model-facing style card.
+ *
+ * Each token carries its English half in the same object, so the card is
+ * bilingual by construction — it is prompt material for the strong model,
+ * not interface copy (the copy table holds the heading and the notice).
+ * Chinese is used for both Chinese locales: the quantized tokens are the
+ * same in simplified and traditional writing, and keeping one fixed
+ * vocabulary is what makes the entity ban a structural check.
+ */
+const AXIS_TOKENS = {
+  length: { zh: "句长", en: "len " },
+  burst: { zh: "连发", en: "burst " },
+  burstOne: { zh: "1条", en: "1msg" },
+  burstTwo: { zh: "2条", en: "2msgs" },
+  burstMany: { zh: "3+条", en: "3+" },
+  particles: { zh: "语气词", en: "parts " },
+  endings: { zh: "句末标点", en: "ends " },
+  period: { zh: "句号", en: "period " },
+  question: { zh: "问号", en: "question " },
+  exclaim: { zh: "感叹号", en: "exclaim " },
+  ellipsis: { zh: "省略号", en: "ellipsis " },
+  tilde: { zh: "波浪号", en: "tilde " },
+  none: { zh: "无", en: "none " },
+  newline: { zh: "含换行", en: "newline " },
+  comma: { zh: "逗号", en: "comma " },
+  perHundred: { zh: "/百字", en: "/100" },
+  laugh: { zh: "笑声", en: "laugh " },
+  emoji: { zh: "表情", en: "emoji " },
+} as const;
+
+type AxisToken = keyof typeof AXIS_TOKENS;
+
+/** The token in the reader's language: Chinese for both Chinese locales. */
+function axis(token: AxisToken, locale: Locale): string {
+  return locale === "en" ? AXIS_TOKENS[token].en : AXIS_TOKENS[token].zh;
+}
 
 /** The label characters plus the particle characters the card may use. */
 const STYLE_SUMMARY_CHARACTERS: ReadonlySet<string> = new Set<string>([
-  ...Array.from(STYLE_LABEL_WORDS.join("")),
+  ...Object.values(AXIS_TOKENS).flatMap((token) => [token.zh, token.en]).join(""),
   ...PARTICLES,
 ]);
 
 /** Characters that only carry numbers and separators, never content. */
-const STYLE_SUMMARY_SYMBOLS = /^[0-9%/\-+.;； 　]$/u;
+const STYLE_SUMMARY_SYMBOLS = /^[0-9%\-+.;； 　]$/u;
 
 /**
  * True when the card is made only of quantized style labels, numbers, the
@@ -305,18 +335,18 @@ function lengthSegment(fingerprint: StyleFingerprint, locale: Locale): string {
     .slice(0, 3)
     .sort((a, b) => a.from - b.from);
   const body = chosen
-    .map((bucket) => locale !== "en"
-      ? `${bucket.zh}${sharePercent(bucket.rate)}`
-      : `${bucket.en} ${sharePercent(bucket.rate)}`)
+    .map((bucket) => locale === "en"
+      ? `${bucket.en} ${sharePercent(bucket.rate)}`
+      : `${bucket.zh}${sharePercent(bucket.rate)}`)
     .join("/");
-  return locale !== "en" ? `句长${body}` : `len ${body}`;
+  return `${axis("length", locale)}${body}`;
 }
 
 function burstSegment(burst: VoiceBurstStats, locale: Locale): string {
-  if (locale !== "en") {
-    return `连发1条${sharePercent(burst.oneLine)}/2条${sharePercent(burst.twoLines)}/3+条${sharePercent(burst.threePlus)}`;
-  }
-  return `burst 1msg${sharePercent(burst.oneLine)}/2msgs${sharePercent(burst.twoLines)}/3+${sharePercent(burst.threePlus)}`;
+  const one = `${axis("burstOne", locale)}${sharePercent(burst.oneLine)}`;
+  const two = `${axis("burstTwo", locale)}${sharePercent(burst.twoLines)}`;
+  const many = `${axis("burstMany", locale)}${sharePercent(burst.threePlus)}`;
+  return `${axis("burst", locale)}${one}/${two}/${many}`;
 }
 
 function particleSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
@@ -326,15 +356,15 @@ function particleSegment(fingerprint: StyleFingerprint, locale: Locale): string 
     .slice(0, 2);
   if (particles.length === 0) return null;
   const body = particles.map(([key, rate]) => `${key}${sharePercent(rate)}`).join("/");
-  return locale !== "en" ? `语气词${body}` : `parts ${body}`;
+  return `${axis("particles", locale)}${body}`;
 }
 
-const MARK_LABELS: Array<{ cls: EndingClass; zh: string; en: string }> = [
-  { cls: "period", zh: "句号", en: "period" },
-  { cls: "question", zh: "问号", en: "question" },
-  { cls: "exclaim", zh: "感叹号", en: "exclaim" },
-  { cls: "ellipsis", zh: "省略号", en: "ellipsis" },
-  { cls: "tilde", zh: "波浪号", en: "tilde" },
+const MARK_LABELS: Array<{ cls: EndingClass; token: AxisToken }> = [
+  { cls: "period", token: "period" },
+  { cls: "question", token: "question" },
+  { cls: "exclaim", token: "exclaim" },
+  { cls: "ellipsis", token: "ellipsis" },
+  { cls: "tilde", token: "tilde" },
 ];
 
 function punctuationSegment(fingerprint: StyleFingerprint, locale: Locale): string {
@@ -346,28 +376,24 @@ function punctuationSegment(fingerprint: StyleFingerprint, locale: Locale): stri
     .sort((a, b) => b.rate - a.rate)
     .slice(0, 2)
     .sort((a, b) => MARK_LABELS.findIndex((m) => m.cls === a.cls) - MARK_LABELS.findIndex((m) => m.cls === b.cls));
-  if (locale !== "en") {
-    const body = shown.map((mark) => `${mark.zh}${sharePercent(mark.rate)}`).join("/");
-    return `句末标点${body ? `${body}/` : ""}无${sharePercent(none)}`;
-  }
-  const body = shown.map((mark) => `${mark.en} ${sharePercent(mark.rate)}`).join("/");
-  return `ends ${body ? `${body}/` : ""}none ${sharePercent(none)}`;
+  const body = shown.map((mark) => `${axis(mark.token, locale)}${sharePercent(mark.rate)}`).join("/");
+  return `${axis("endings", locale)}${body ? `${body}/` : ""}${axis("none", locale)}${sharePercent(none)}`;
 }
 
 function commaSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
   const perHundred = fingerprint.punctuation.commaPerChar * 100;
   if (perHundred < 0.5) return null;
   const rounded = Math.round(perHundred * 10) / 10;
-  return locale !== "en" ? `逗号${rounded}/百字` : `comma ${rounded}/100`;
+  return `${axis("comma", locale)}${rounded}${axis("perHundred", locale)}`;
 }
 
 function laughSegment(fingerprint: StyleFingerprint, locale: Locale): string | null {
   const parts: string[] = [];
   if (fingerprint.laugh.rate >= 0.02) {
-    parts.push(locale !== "en" ? `笑声${sharePercent(fingerprint.laugh.rate)}` : `laugh ${sharePercent(fingerprint.laugh.rate)}`);
+    parts.push(`${axis("laugh", locale)}${sharePercent(fingerprint.laugh.rate)}`);
   }
   if (fingerprint.emoji.rate >= 0.02) {
-    parts.push(locale !== "en" ? `表情${sharePercent(fingerprint.emoji.rate)}` : `emoji ${sharePercent(fingerprint.emoji.rate)}`);
+    parts.push(`${axis("emoji", locale)}${sharePercent(fingerprint.emoji.rate)}`);
   }
   if (parts.length === 0) return null;
   return parts.join("/");
@@ -390,7 +416,7 @@ export function buildVoiceStyleSummary(stats: VoiceStyleStats, locale: Locale): 
     burstSegment(stats.burst, locale),
     particleSegment(stats.fingerprint, locale),
     punctuationSegment(stats.fingerprint, locale),
-    locale !== "en" ? `含换行${sharePercent(stats.newlineRate)}` : `newline ${sharePercent(stats.newlineRate)}`,
+    `${axis("newline", locale)}${sharePercent(stats.newlineRate)}`,
     commaSegment(stats.fingerprint, locale),
     laughSegment(stats.fingerprint, locale),
   ].filter((segment): segment is string => Boolean(segment));
@@ -584,23 +610,11 @@ export interface VoiceProfileSectionInput {
  * lives here (not in the shared `copy` table) because it is only ever used
  * by this module.
  */
-export const VOICE_PROFILE_HEADING: Record<Locale, string> = {
-  zh: "【TA 的说话方式（量化语气参数）】",
-  en: "【How they talk (quantized tone parameters)】",
-  "zh-Hant": "【TA 的說話方式（量化語氣參數）】",
-};
-
-export const VOICE_PROFILE_NOTICE: Record<Locale, string> = {
-  zh: "以下只是语气参数，不是内容，不要照抄其中任何词。",
-  en: "The following are tone parameters only, not content; do not copy any of their words.",
-  "zh-Hant": "以下只是語氣參數，不是內容，不要照抄其中任何詞。",
-};
-
 /** The system-prompt section: heading, tone-only notice, fenced card. */
 export function buildAdapterVoiceProfileSection(summary: string, locale: Locale): string {
   return [
-    VOICE_PROFILE_HEADING[locale],
-    VOICE_PROFILE_NOTICE[locale],
+    copy(locale, "prompt.adapterVoiceProfileHeading"),
+    copy(locale, "prompt.adapterVoiceProfileNotice"),
     asMaterial(summary, locale),
   ].join("\n");
 }

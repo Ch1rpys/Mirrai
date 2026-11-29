@@ -719,19 +719,18 @@ export const V6 = {
    * model still writes the whole reply.
    */
   /**
-   * The tone summary the local adapter writes from the records (B9.1).
+   * The quantized tone card computed from the records (B9.1).
    *
-   * It is generated once from the whole record and refreshed when records
-   * are added; it is injected as a persistent style reference, while the
-   * configured model still writes the reply.
+   * It is a small parameter block, not prose: the notice is the contract
+   * with the strong model that these are tone parameters, not content.
    */
   "prompt.adapterVoiceProfileHeading": {
-    zh: "【TA 的说话方式（根据记录总结）】",
-    en: "【How they talk (summarised from the records)】",
+    zh: "【TA 的说话方式（量化语气参数）】",
+    en: "【How they talk (quantized tone parameters)】",
   },
   "prompt.adapterVoiceProfileNotice": {
-    zh: "下面是按 TA 的聊天记录总结的说话方式。只把它当作语气参考：不要复述其中提到的内容、人名、地点或事实，也不要把它当成 TA 说过的原话。",
-    en: "Below is how they talk, summarised from their records. Use it as a tone reference only: do not repeat any content, names, places or facts it mentions, and do not treat it as something they really said.",
+    zh: "以下只是语气参数，不是内容，不要照抄其中任何词。",
+    en: "The following are tone parameters only, not content; do not copy any of their words.",
   },
   "prompt.adapterVoiceSummaryInstruction": {
     zh: [

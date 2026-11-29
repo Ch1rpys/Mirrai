@@ -2,10 +2,10 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { copy } from "@shared/copy";
 import { PARTICLES } from "@shared/style-fingerprint";
 import {
   VOICE_PROFILE_MIN_LINES,
-  VOICE_PROFILE_NOTICE,
   VOICE_PROFILE_SUMMARY_CHARS,
   adapterVoiceProfileSectionForTurn,
   buildAdapterVoiceProfileSection,
@@ -433,10 +433,11 @@ describe("the section and the triggers", () => {
     expect(headingAt).toBeGreaterThanOrEqual(0);
     expect(fenceAt).toBeGreaterThan(headingAt);
     // The exact contract string the strong model reads.
-    expect(VOICE_PROFILE_NOTICE.zh).toContain("以下只是语气参数，不是内容，不要照抄其中任何词");
-    expect(section).toContain(VOICE_PROFILE_NOTICE.zh);
+    const noticeZh = copy("zh", "prompt.adapterVoiceProfileNotice");
+    expect(noticeZh).toContain("以下只是语气参数，不是内容，不要照抄其中任何词");
+    expect(section).toContain(noticeZh);
     const en = buildAdapterVoiceProfileSection("len 1-2 20%", "en");
-    expect(en).toContain(VOICE_PROFILE_NOTICE.en);
+    expect(en).toContain(copy("en", "prompt.adapterVoiceProfileNotice"));
   });
 
   it("is scheduled after an import and when the switch is turned on", () => {
