@@ -43,6 +43,13 @@ describe("cold reply detection", () => {
     expect(isColdReply(said(""))).toBe(false);
   });
 
+  it("counts a written stage direction for silence as the silence state", () => {
+    expect(isColdReply(said("（沉默）"))).toBe(true);
+    expect(isColdReply(said("（没回）"))).toBe(true);
+    expect(isColdReply(said("没说话，在忙"))).toBe(false);
+    expect(isColdReply(said("沉默了一会儿才回你"))).toBe(false);
+  });
+
   it("does not count a pat, a recall or a sticker as a reply", () => {
     expect(isColdReply({ role: "assistant", content: "[pat]", metadata: { kind: "pat" } })).toBe(false);
     expect(isColdReply({ role: "assistant", content: "[recall]", metadata: { kind: "recall" } })).toBe(false);

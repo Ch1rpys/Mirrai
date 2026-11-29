@@ -61,6 +61,18 @@ export const COLD_REPAIR_RE =
 
 const NON_REPLY_KINDS = new Set(["pat", "recall", "sticker"]);
 
+/**
+ * The ways the model writes silence as words.
+ *
+ * The app's own silence is a plan kind, but the model also answers a
+ * landmine with a stage direction —「（沉默）」— as the whole reply. It
+ * is the same behaviour: the persona said nothing. Read as a sentence it
+ * is four characters and a cold stretch would never start, even though
+ * the only content in it is that the persona is not talking.
+ */
+// i18n:allow-input — stage directions the model writes, not copy.
+const SILENCE_WORDS = new Set(["沉默", "不语", "无言", "无语", "没回", "不说话", "安静"]);
+
 export interface ColdMessage {
   role: string;
   content: string;
@@ -108,6 +120,14 @@ function metadataOf(row: ColdMessage): Record<string, unknown> | null {
     : null;
 }
 
+/** A whole reply that is a stage direction for silence —「（沉默）」. */
+export function isSilenceText(text: unknown): boolean {
+  const said = normalized(text);
+  if (!said) return false;
+  const inner = said.replace(/[（(【\[\]】)）\s。.!！?？…，,、；;：:~～-]+/gu, "");
+  return inner.length > 0 && SILENCE_WORDS.has(inner);
+}
+
 /** The app's silence state, stored as a system notice with its own marker. */
 export function isSilenceReply(row: ColdMessage): boolean {
   if (row.role !== "assistant") return false;
@@ -127,6 +147,7 @@ function isAssistantReply(row: ColdMessage): boolean {
 export function isColdReply(row: ColdMessage): boolean {
   if (isSilenceReply(row)) return true;
   if (!isAssistantReply(row)) return false;
+  if (isSilenceText(row.content)) return true;
   const length = replyLength(row.content);
   return length > 0 && length <= COLD_REPLY_MAX_CHARS;
 }
