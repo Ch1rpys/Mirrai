@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { messages } from "../../drizzle/schema";
-import { dayShiftMinutes } from "@shared/timezone";
 
 /**
  * The day a message belongs to, in the user's own calendar.
@@ -47,35 +46,34 @@ export function userHourColumn(timezone?: string | null) {
    * column does it.
    */
   const userZone = sqlZoneName(timezone);
-  const serverZone = sqlZoneName(serverZoneName()) ?? "UTC";
   if (!userZone) {
     /**
-     * The zone is not a name we can write into the SQL.
+     * No zone name to write into the SQL.
      *
-     * The shift is used then — the same shift as before, with its
-     * daylight-saving blind spot. It is the better of the two for a
-     * zone the runtime does not know.
+     * There is nothing to convert by: the stored wall clock is already
+     * UTC (see STORED_TIME_ZONE), so the hour as stored is the hour.
      */
-    const shift = dayShiftMinutes(timezone);
-    return sql<number>`EXTRACT(HOUR FROM ${messages.createdAt} + (${sql.raw(String(shift))} * INTERVAL '1 minute'))::int`;
+    return sql<number>`EXTRACT(HOUR FROM ${messages.createdAt})::int`;
   }
-  return sql<number>`EXTRACT(HOUR FROM ${messages.createdAt} AT TIME ZONE ${sql.raw(`'${serverZone}'`)} AT TIME ZONE ${sql.raw(`'${userZone}'`)})::int`;
+  return sql<number>`EXTRACT(HOUR FROM ${messages.createdAt} AT TIME ZONE ${sql.raw(`'${STORED_TIME_ZONE}'`)} AT TIME ZONE ${sql.raw(`'${userZone}'`)})::int`;
 }
 
 /**
- * The name of the zone this process runs in.
+ * The zone the stored wall clock is in.
  *
- * The stored wall clock is the *server's* clock — the `pg` driver
- * writes a Date in the process's own zone — so the conversion from it
- * to the user's day has to start from the process's zone.
+ * The timestamp columns are `timestamp without time zone`, and both
+ * writers put UTC in them: the `pg` driver writes `Date.toISOString()`,
+ * and the database's own `now()` / `defaultNow()` writes its session
+ * clock, which is pinned to UTC by the pool in `server/db.ts`. So the
+ * conversion from a stored value to the user's day has to start from
+ * UTC.
+ *
+ * It used to start from the process's zone, on the assumption that the
+ * driver wrote the Date in local time. It does not — it writes UTC —
+ * and a process that was not on UTC read every stored value through the
+ * wrong offset (the check-in quiet window was the visible one, C4.3).
  */
-function serverZoneName(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
+const STORED_TIME_ZONE = "UTC";
 
 /**
  * A zone name that can be written into the SQL.
@@ -133,17 +131,16 @@ export function userDayColumn(
   column: AnyPgColumn = messages.createdAt,
 ) {
   const userZone = sqlZoneName(timezone);
-  const serverZone = sqlZoneName(serverZoneName()) ?? "UTC";
   if (!userZone) {
     /**
-     * The zone is not a name we can write into the SQL.
+     * No zone name to write into the SQL.
      *
-     * The shift is used then — the same shift as before, with its
-     * daylight-saving blind spot. It is the better of the two for a
-     * zone the runtime does not know.
+     * There is nothing to convert by: the stored wall clock is already
+     * UTC (see STORED_TIME_ZONE), so the day as stored is the day. The
+     * shift that used to be here was the process's own offset, which is
+     * not a fact about the reader.
      */
-    const shift = dayShiftMinutes(timezone);
-    return sql<string>`TO_CHAR(${column} + (${sql.raw(String(shift))} * INTERVAL '1 minute'), 'YYYY-MM-DD')`;
+    return sql<string>`TO_CHAR(${column}, 'YYYY-MM-DD')`;
   }
-  return sql<string>`TO_CHAR(${column} AT TIME ZONE ${sql.raw(`'${serverZone}'`)} AT TIME ZONE ${sql.raw(`'${userZone}'`)}, 'YYYY-MM-DD')`;
+  return sql<string>`TO_CHAR(${column} AT TIME ZONE ${sql.raw(`'${STORED_TIME_ZONE}'`)} AT TIME ZONE ${sql.raw(`'${userZone}'`)}, 'YYYY-MM-DD')`;
 }

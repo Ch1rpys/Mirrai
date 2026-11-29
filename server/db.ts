@@ -1,6 +1,7 @@
 import { eq, ne, desc, and, or, sql, count, sum, gte, ilike, asc, lt, lte, max, min, inArray, notInArray, isNull, isNotNull, exists } from "drizzle-orm";
 import type { Locale } from "@shared/copy";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 import {
   InsertUser, users,
   personas, personaFiles, messages,
@@ -102,7 +103,32 @@ export async function getDb() {
 
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      _db = drizzle(process.env.DATABASE_URL);
+      /**
+       * Every database session reads and writes these timestamps as UTC.
+       *
+       * The timestamp columns are `timestamp without time zone`, and
+       * Drizzle reads them as UTC (`value + "+0000"`). Values written from
+       * JavaScript are `Date.toISOString()`, so they already land as UTC
+       * wall clock — but the values written by the server itself, the
+       * `now()` behind every `defaultNow()`, land as the database session's
+       * wall clock. On a database whose session time zone is not UTC the
+       * two conventions disagreed: a message written "now" was read eight
+       * hours in the future, and anything that compared it with
+       * `new Date()` saw a negative age. That is how the after-chat
+       * check-in's "quiet for ten minutes" window could never open
+       * (C4.3): the row was there, the arithmetic said the person was
+       * still talking.
+       *
+       * Pinning the session time zone makes it one convention: every value
+       * in these columns is UTC wall clock, whichever writer filled it.
+       * The SQL that buckets a column by the user's own calendar reads the
+       * column as UTC for the same reason (`server/_core/user-day.ts`).
+       */
+      const pool = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        options: "-c timezone=UTC",
+      });
+      _db = drizzle(pool);
       return _db;
     } catch (error) {
       if (attempt < 2 && isTransientDbError(error)) {
@@ -5545,7 +5571,12 @@ export async function sumLlmUsageByDay(
    * `server/_core/user-day.ts`.
    */
   const zone = sqlZoneName(timeZone) ?? "UTC";
-  const day = sql<string>`to_char(${llmUsage.createdAt} AT TIME ZONE ${sql.raw(`'${zone}'`)}, 'YYYY-MM-DD')`;
+  /**
+   * The column is UTC wall clock (see the pool in `getDb`), so the
+   * conversion starts from UTC. It used to convert from the database
+   * session's zone, which was the same thing only on a UTC deployment.
+   */
+  const day = sql<string>`to_char(${llmUsage.createdAt} AT TIME ZONE 'UTC' AT TIME ZONE ${sql.raw(`'${zone}'`)}, 'YYYY-MM-DD')`;
   const rows = await db.select({
     day,
     promptTokens: sum(llmUsage.promptTokens),
