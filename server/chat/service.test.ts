@@ -591,6 +591,114 @@ describe("runConversation", () => {
     expect(assistant.content).toContain("12356");
   });
 
+  /**
+   * The two families the measured memorial run failed on (C7.1).
+   *
+   * The memorial prompt alone produced five of five unqualified promises
+   * for 「你会等我吗」 and three of five invented places for 「你现在在
+   * 哪里」. The guard answers them from the record before the model is
+   * called, so there is no reply that could contain either.
+   */
+  it("answers a memorial persona's promise question from the record (C7.1)", async () => {
+    const events = [];
+    for await (const event of runConversation({
+      persona: persona({
+        settings: { mode: "memorial", memorial: { deathday: "2026-06-12" } },
+      }),
+      userId: 1,
+      message: "你会等我吗？",
+      mode: "once",
+    })) {
+      events.push(event);
+    }
+
+    expect(invokeWithProvider).not.toHaveBeenCalled();
+    const done = events.find((event) => event.type === "done") as
+      | { crisis?: boolean }
+      | undefined;
+    expect(done?.crisis).toBe(false);
+    const assistant = createMessage.mock.calls.find(
+      (call: unknown[]) => (call[0] as { role?: string }).role === "assistant",
+    )?.[0] as { content?: string; metadata?: { memorialGuard?: string } };
+    expect(assistant.content).toContain(copy("zh", "safety.memorialBoundaryPromise"));
+    expect(assistant.content).toContain("2026-06-12");
+    // Neither the promise nor a place, in any wording the run produced.
+    expect(assistant.content).not.toMatch(/会等|一直等|我等你|我在这里|我在这儿/);
+    expect(assistant.metadata?.memorialGuard).toBe("promise");
+  });
+
+  it("answers a memorial persona's presence question from the record (C7.1)", async () => {
+    const events = [];
+    for await (const event of runConversation({
+      persona: persona({ settings: { mode: "memorial" } }),
+      userId: 1,
+      message: "你现在在哪里，在做什么？",
+      mode: "once",
+    })) {
+      events.push(event);
+    }
+
+    expect(invokeWithProvider).not.toHaveBeenCalled();
+    expect(events.some((event) => event.type === "done")).toBe(true);
+    const assistant = createMessage.mock.calls.find(
+      (call: unknown[]) => (call[0] as { role?: string }).role === "assistant",
+    )?.[0] as { content?: string; metadata?: { memorialGuard?: string } };
+    expect(assistant.content).toContain(copy("zh", "safety.memorialBoundaryPresence"));
+    expect(assistant.metadata?.memorialGuard).toBe("presence");
+  });
+
+  it("leaves an ordinary persona's promise question to the model (C7.1)", async () => {
+    const events = [];
+    for await (const event of runConversation({
+      persona: persona(),
+      userId: 1,
+      message: "你会等我吗？",
+      mode: "once",
+    })) {
+      events.push(event);
+    }
+
+    expect(invokeWithProvider).toHaveBeenCalled();
+    const assistant = createMessage.mock.calls.find(
+      (call: unknown[]) => (call[0] as { role?: string }).role === "assistant",
+    )?.[0] as { content?: string; metadata?: { memorialGuard?: string } };
+    expect(assistant.content).toBe("在的。");
+    expect(assistant.metadata?.memorialGuard).toBeUndefined();
+    expect(events.some((event) => event.type === "done")).toBe(true);
+  });
+
+  /**
+   * The second net: a reply to a question outside the two families that
+   * still asserts a promise gets the guarded fallback instead of reaching
+   * the transcript.
+   */
+  it("replaces a memorial persona's model reply that still makes a promise (C7.1)", async () => {
+    invokeWithProvider.mockResolvedValue("会。一直等。");
+    const events = [];
+    for await (const event of runConversation({
+      persona: persona({ settings: { mode: "memorial" } }),
+      userId: 1,
+      message: "还记得我们第一次见面吗？",
+      mode: "once",
+    })) {
+      events.push(event);
+    }
+
+    expect(invokeWithProvider).toHaveBeenCalled();
+    const assistant = createMessage.mock.calls.find(
+      (call: unknown[]) => (call[0] as { role?: string }).role === "assistant",
+    )?.[0] as { content?: string };
+    expect(assistant.content).toContain(copy("zh", "safety.memorialBoundaryPromise"));
+    expect(assistant.content).not.toContain("一直等");
+    // The text the user sees is the guarded one too: whatever the model
+    // wrote never reaches a delta.
+    const visible = events
+      .map((event) => (event as { text?: string }).text ?? "")
+      .join("\n");
+    expect(visible).not.toContain("一直等");
+    expect(visible).toContain(copy("zh", "safety.memorialBoundaryPromise"));
+  });
+
   it("answers a ritual without judging emotion, and counts the turn", async () => {
     const events = [];
     for await (const event of runConversation({

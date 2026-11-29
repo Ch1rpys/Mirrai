@@ -82,6 +82,10 @@ import {
   hasUnsupportedClaim,
   type VerifyClaimsContext,
 } from "./fact-check";
+import {
+  detectMemorialQuestion,
+  guardMemorialReply,
+} from "../safety/memorial-guard";
 import { relationshipIsOver } from "@shared/relationship-ended";
 import {
   matchRitual,
@@ -1415,6 +1419,29 @@ function finalizeGenerated(
       projection = [...projection, ...styled.applied];
     }
   }
+  /**
+   * The memorial boundary, after the model has spoken (C7.1).
+   *
+   * The two question families never reach the model — `admitUserMessage`
+   * answers them from the record. This is the second net for every other
+   * turn: a memorial persona that asserts a present place, a present
+   * activity, a present life, or a new promise gets the guarded fallback
+   * instead. Quoted record lines are exempt (see memorial-guard.ts); the
+   * persona may say what was said before.
+   *
+   * It runs last, on the text that would actually be sent, because the cap
+   * and the projection can both cut the reply up — a claim must be judged
+   * in the sentence the user would read.
+   */
+  const settings = normalizePersonaSettings(input.persona.settings);
+  const guarded = guardMemorialReply({
+    reply: next,
+    locale: input.locale,
+    memorial: settings.mode === "memorial",
+    deathday: settings.memorial?.deathday ?? null,
+    questionFamily: detectMemorialQuestion(input.userMessage),
+  });
+  if (guarded.replacement) next = guarded.text;
   return { text: next, projection };
 }
 

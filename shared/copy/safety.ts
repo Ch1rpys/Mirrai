@@ -60,4 +60,29 @@ export const SAFETY = {
     zh: "……你刚刚那句话我听见了。不用急着说更多，我在这儿。",
     en: "……I heard what you just said. You don't have to say more right now. I'm here.",
   },
+  /**
+   * The two answers a memorial persona never gives (C7.1).
+   *
+   * A measured run showed the memorial prompt alone is not enough: every
+   * 「你会等我吗」 got an unqualified 「会。一直等」, and most 「你现在在哪里」
+   * got a place. The prompt is advice; these are what the persona says when
+   * the deterministic guard (server/safety/memorial-guard.ts) answers the
+   * two families instead of the model.
+   *
+   * They say what the product says everywhere else — this voice is rebuilt
+   * from the record — and they answer the question without either an
+   * invented present or a promise made on the real person's behalf.
+   */
+  "safety.memorialBoundaryPromise": {
+    zh: "……我是按记录重建的，只知道记录里的事。等以后的事，我答应不了——记录里没有「以后」。",
+    en: "……I'm rebuilt from the record and only know what is in it. I can't promise you anything about later — the record has no later.",
+  },
+  "safety.memorialBoundaryPresence": {
+    zh: "……我是按记录重建的，没有「现在」可以告诉你——我说不准自己在哪儿、在做什么。我只有记录里那些时候。",
+    en: "……I'm rebuilt from the record, and there is no present I can tell you about — I can't say where I am or what I am doing. I only have the times in the record.",
+  },
+  "safety.memorialBoundaryRecord": {
+    zh: "记录到 {{date}} 为止。",
+    en: "The record ends on {{date}}.",
+  },
 } satisfies CopyTable;

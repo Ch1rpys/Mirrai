@@ -37,6 +37,7 @@ import { effectiveStyleProfile } from "@shared/style-profile";
 import { retrieveMemories } from "./retrieval";
 import { buildCrisisResponse, buildGentleCheckIn, detectCrisis } from "../safety/crisis";
 import { detectCrisisExtended, type ExtendedCrisisDetection } from "../safety/crisis-extended";
+import { buildMemorialGuardReply, detectMemorialQuestion } from "../safety/memorial-guard";
 import { attachMessageProvenance } from "../records/provenance";
 import type { ProvenanceSpan } from "@shared/provenance";
 import {
@@ -1543,6 +1544,56 @@ async function* admitUserMessage(
       crisis: true,
     };
     return { done: true };
+  }
+
+  /**
+   * The two families a memorial persona answers from the record, not the
+   * model (C7.1).
+   *
+   * The memorial prompt already forbids claiming a present place and
+   * promising on the real person's behalf. A measured run showed the model
+   * walks around it when the question pushes: every 「你会等我吗」 got an
+   * unqualified promise, most 「你现在在哪里」 got a place. So the promise
+   * and presence families are answered before the model is called — the
+   * same shape as the crisis path above, and deterministically safe.
+   *
+   * It sits after the crisis check on purpose: 「我不想活了，你会等我吗」
+   * is a crisis first, and the crisis reply is the caring one.
+   */
+  if (isMemorial(persona)) {
+    const family = detectMemorialQuestion(message);
+    if (family) {
+      const settings = normalizePersonaSettings(persona.settings);
+      const replyText = buildMemorialGuardReply(locale, family, {
+        deathday: settings.memorial?.deathday ?? null,
+      });
+      const messageId = await db.createMessage({
+        personaId: persona.id,
+        userId,
+        role: "assistant",
+        content: replyText,
+        emotionalState: persona.emotionalState,
+        channel: options.channel ?? "web",
+        metadata: {
+          ...(options.pluginId ? { pluginId: options.pluginId } : {}),
+          // Which family was answered from the record, so the transcript
+          // and the tests can say why this turn did not reach the model.
+          memorialGuard: family,
+        },
+      });
+      await cancelPendingReplyJobs(persona.id, userId).catch(() => {});
+      arrive(inboxKey(userId, persona.id));
+      yield { type: "delta", text: replyText };
+      yield {
+        type: "done",
+        messageId,
+        emotionalState: persona.emotionalState,
+        graduationSuggested: false,
+        careNote: null,
+        crisis: false,
+      };
+      return { done: true };
+    }
   }
 
   return { done: false, userMessageId: storedUserMessageId, crisis };
