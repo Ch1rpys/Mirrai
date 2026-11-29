@@ -86,6 +86,50 @@ function deps(overrides: Partial<MirraiDeps> = {}) {
   return { base, caller };
 }
 
+/**
+ * A persona row that behaves like a real distillation run.
+ *
+ * The route answers before the pipeline's first write, so the first read
+ * after `startPipeline` is still the OLD `ready` state. Any command that
+ * waits on a run has to step through that state — and a fake that only
+ * ever says "ready" would let the old bug pass.
+ */
+function distillLifecycleDeps() {
+  let reads = 0;
+  return deps({
+    getPersonaById: vi.fn().mockImplementation(async (id: number) => {
+      reads += 1;
+      const pre = {
+        id,
+        name: "小满",
+        analysisStatus: "ready",
+        analysisProgress: 100,
+        analysisMessage: "人物已重建",
+        skillJobId: 7,
+      };
+      if (reads === 1) return pre;
+      if (reads === 2) {
+        return {
+          ...pre,
+          analysisStatus: "analyzing",
+          analysisProgress: 5,
+          analysisMessage: "开始重建",
+          skillJobId: 8,
+        };
+      }
+      return {
+        ...pre,
+        analysisProgress: 100,
+        analysisMessage: "人物已重建",
+        skillJobId: 8,
+      };
+    }),
+    distillPollMs: 1,
+    distillStartGraceMs: 50,
+    distillTimeoutMs: 5_000,
+  });
+}
+
 function chatFile(name = "chat.txt"): string {
   const file = path.join(dir, name);
   writeFileSync(file, "[2022-03-01 20:00:00] 小满：在吗\n[2022-03-01 20:00:05] 阿树：在的\n");
@@ -194,7 +238,8 @@ describe("the subcommands call the function behind the route", () => {
   });
 
   it("distill: prints the estimate, asks, then starts the same pipeline", async () => {
-    const { base, caller } = deps({ ask: vi.fn().mockResolvedValue("y") });
+    const { base, caller } = distillLifecycleDeps();
+    (base.ask as ReturnType<typeof vi.fn>).mockResolvedValue("y");
     const { lines, io } = output();
     const code = await runMirrai(
       ["distill", "--persona", "3", "--user", "1", "--mode", "fast"],
@@ -216,12 +261,79 @@ describe("the subcommands call the function behind the route", () => {
   });
 
   it("distill: --yes starts without asking", async () => {
-    const { base, caller } = deps();
+    const { base, caller } = distillLifecycleDeps();
     const { io } = output();
     const code = await runMirrai(["distill", "--persona", "3", "--user", "1", "--yes"], base, io);
     expect(code).toBe(0);
     expect(base.ask).not.toHaveBeenCalled();
     expect(caller.skillEngine.startPipeline).toHaveBeenCalled();
+  });
+
+  it("distill: does not read the old 'ready' as the rebuilt persona", async () => {
+    /**
+     * The bug this pins: the route answers before the pipeline writes,
+     * so the first poll sees the persona's previous "ready". The command
+     * printed "The persona was rebuilt.", exited 0 and killed the run.
+     */
+    const stale = {
+      getPersonaById: vi.fn().mockResolvedValue({
+        id: 3,
+        name: "小满",
+        analysisStatus: "ready",
+        analysisProgress: 100,
+        analysisMessage: "人物已重建",
+        skillJobId: 7,
+      }),
+      distillPollMs: 1,
+      distillStartGraceMs: 30,
+    };
+    const { base, caller } = deps(stale);
+    const { lines, io } = output();
+    const code = await runMirrai(
+      ["distill", "--persona", "3", "--user", "1", "--yes"],
+      base,
+      io,
+    );
+    expect(caller.skillEngine.startPipeline).toHaveBeenCalled();
+    expect(code).not.toBe(0);
+    expect(lines.join("\n")).toContain("did not start");
+    expect(lines.join("\n")).not.toContain("The persona was rebuilt.");
+  });
+
+  it("distill: waits through the stale ready and reports the run's own end", async () => {
+    const { base } = distillLifecycleDeps();
+    const { lines, io } = output();
+    const code = await runMirrai(
+      ["distill", "--persona", "3", "--user", "1", "--yes"],
+      base,
+      io,
+    );
+    expect(code).toBe(0);
+    expect(lines.join("\n")).toContain("analyzing 5%");
+    expect(lines.join("\n")).toContain("The persona was rebuilt.");
+  });
+
+  it("distill: fails loudly when the run is still going at the timeout", async () => {
+    let reads = 0;
+    const { base } = deps({
+      getPersonaById: vi.fn().mockImplementation(async (id: number) => {
+        reads += 1;
+        if (reads === 1) {
+          return { id, name: "小满", analysisStatus: "ready", analysisProgress: 100, analysisMessage: "人物已重建", skillJobId: 7 };
+        }
+        return { id, name: "小满", analysisStatus: "analyzing", analysisProgress: 5, analysisMessage: "开始重建", skillJobId: 8 };
+      }),
+      distillPollMs: 1,
+      distillTimeoutMs: 40,
+    });
+    const { lines, io } = output();
+    const code = await runMirrai(
+      ["distill", "--persona", "3", "--user", "1", "--yes"],
+      base,
+      io,
+    );
+    expect(code).not.toBe(0);
+    expect(lines.join("\n")).toContain("did not finish");
   });
 
   it("measure: calls the style route", async () => {
@@ -308,7 +420,7 @@ describe("the subcommands call the function behind the route", () => {
   });
 
   it("every --json line parses", async () => {
-    const { base } = deps();
+    const { base } = distillLifecycleDeps();
     for (const argv of [
       ["measure", "--persona", "3", "--user", "1", "--json"],
       ["distill", "--persona", "3", "--user", "1", "--yes", "--json"],
@@ -438,7 +550,7 @@ describe("the subcommands call the function behind the route", () => {
   });
 
   it("distill: --json is exactly one JSON line", async () => {
-    const { base } = deps();
+    const { base } = distillLifecycleDeps();
     const { outLines, io } = output();
     const code = await runMirrai(
       ["distill", "--persona", "3", "--user", "1", "--yes", "--json"],

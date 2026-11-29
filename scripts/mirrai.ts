@@ -190,6 +190,10 @@ export interface MirraiDeps {
     id: number;
     name?: string | null;
     analysisStatus?: string | null;
+    /** Read by the `distill` wait loop, so it can tell a new run from the last one. */
+    analysisProgress?: number | null;
+    analysisMessage?: string | null;
+    skillJobId?: number | null;
     settings?: unknown;
     sharedFromPersonaId?: number | null;
   } | undefined>;
@@ -207,6 +211,16 @@ export interface MirraiDeps {
   forward(script: "eval-run" | "backup", argv: string[]): number;
   /** Asks a question and reads a line; null when the terminal is not one. */
   ask(question: string): Promise<string | null>;
+  /**
+   * The `distill` wait loop's timing, injectable for tests.
+   *
+   * The production values are the exported constants below; a test that
+   * pins the "the run never started" branch must not spend a minute in
+   * it.
+   */
+  distillStartGraceMs?: number;
+  distillPollMs?: number;
+  distillTimeoutMs?: number;
 }
 
 function cliContext(user: { id: number }): TrpcContext {
@@ -409,6 +423,24 @@ async function runImport(args: ParsedArgs, deps: MirraiDeps, io: CliIo, userId: 
   );
 }
 
+/**
+ * How long the route is given to show that the run it started is running.
+ *
+ * `skillEngine.startPipeline` starts the pipeline in the background and
+ * answers as soon as it is queued. A persona that is already `ready` —
+ * the normal state after a first build, and the state a re-run starts
+ * from — therefore has a poll window in which the answer is *the old
+ * `ready`*. That is how the command used to print "The persona was
+ * rebuilt." a second after starting a run, and exit, killing the run:
+ * the command line "finished" without the work having begun.
+ *
+ * So the old state has to be remembered, and `ready` only counts as the
+ * end of the run after something in the row shows this run started.
+ */
+export const DISTILL_START_GRACE_MS = 60_000;
+export const DISTILL_POLL_MS = 2_000;
+export const DISTILL_TIMEOUT_MS = 60 * 60 * 1000;
+
 async function runDistill(args: ParsedArgs, deps: MirraiDeps, io: CliIo, userId: number): Promise<number> {
   const personaId = requiredNumber(args, "persona");
   if (personaId == null) return fail(io, "distill needs --persona <id>.");
@@ -430,24 +462,68 @@ async function runDistill(args: ParsedArgs, deps: MirraiDeps, io: CliIo, userId:
       return fail(io, "Not started.");
     }
   }
+  // What the row says before the run, so the loop can tell the new run
+  // from the tail of the last one.
+  const before = await deps.getPersonaById(personaId, userId);
+  if (!before) return fail(io, `No persona ${personaId} for user ${userId}.`);
+  const beforeStatus = String(before.analysisStatus ?? "");
+  const beforeProgress = Number(before.analysisProgress ?? 0);
+  const beforeMessage = String(before.analysisMessage ?? "");
+  const beforeJobId = before.skillJobId ?? null;
+
   await caller.skillEngine.startPipeline({
     personaId,
     ...(mode ? { mode } : {}),
   });
   // The route starts the run in the background; the command line waits,
   // because a terminal command that returns before the work is done is
-  // not usable in a script.
-  const deadline = Date.now() + 60 * 60 * 1000;
+  // not usable in a script. It also has to see the run begin: the route
+  // answers before the pipeline's first write, so the persona can still
+  // say "ready" from before (see DISTILL_START_GRACE_MS).
+  const startGraceMs = deps.distillStartGraceMs ?? DISTILL_START_GRACE_MS;
+  const pollMs = deps.distillPollMs ?? DISTILL_POLL_MS;
+  const deadline = Date.now() + (deps.distillTimeoutMs ?? DISTILL_TIMEOUT_MS);
+  const waitingSince = Date.now();
+  let observedRun = beforeStatus === "analyzing" || beforeStatus === "pending";
   let lastProgress = -1;
   for (;;) {
-    if (Date.now() > deadline) return fail(io, "The distillation did not finish within an hour.");
+    if (Date.now() > deadline) {
+      return fail(io, "The distillation did not finish within an hour.");
+    }
     const row = await deps.getPersonaById(personaId, userId);
     if (!row) return fail(io, `No persona ${personaId} for user ${userId}.`);
-    const status = String((row as { analysisStatus?: string }).analysisStatus ?? "");
-    const progress = Number((row as { analysisProgress?: number }).analysisProgress ?? 0);
-    if (!args.json && progress !== lastProgress) {
+    const status = String(row.analysisStatus ?? "");
+    const progress = Number(row.analysisProgress ?? 0);
+    const message = String(row.analysisMessage ?? "");
+    const jobId = row.skillJobId ?? null;
+    /**
+     * Evidence that this run — not the previous one — has started.
+     *
+     * `analyzing`/`pending` is the pipeline's own claim; a new job id,
+     * a moved progress value or a new status message are the other
+     * traces it leaves. Any one of them is enough.
+     */
+    const started =
+      status === "analyzing"
+      || status === "pending"
+      || progress !== beforeProgress
+      || message !== beforeMessage
+      || jobId !== beforeJobId;
+    if (started) observedRun = true;
+    if (!args.json && observedRun && progress !== lastProgress) {
       lastProgress = progress;
-      io.out(`${status} ${progress}%${(row as { analysisMessage?: string }).analysisMessage ? ` — ${(row as { analysisMessage?: string }).analysisMessage}` : ""}`);
+      io.out(`${status} ${progress}%${message ? ` — ${message}` : ""}`);
+    }
+    if (!observedRun) {
+      if (Date.now() - waitingSince > startGraceMs) {
+        return fail(
+          io,
+          `The distillation did not start: the persona is still "${status || "unknown"}"` +
+            `${jobId === beforeJobId ? " and no new job appeared" : ""}. Nothing was rebuilt.`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      continue;
     }
     if (status === "ready" || status === "error") {
       if (args.json) {
@@ -455,14 +531,14 @@ async function runDistill(args: ParsedArgs, deps: MirraiDeps, io: CliIo, userId:
           estimate,
           personaId,
           status,
-          message: (row as { analysisMessage?: string }).analysisMessage ?? null,
+          message: message || null,
         }));
       } else {
         io.out(status === "ready" ? "The persona was rebuilt." : "The distillation failed.");
       }
       return status === "ready" ? 0 : 1;
     }
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
 }
 
