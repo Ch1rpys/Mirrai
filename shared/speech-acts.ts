@@ -232,7 +232,7 @@ export function isUserAsking(text: string | null | undefined): boolean {
  * `other`, and the caller treats that as no adjacency evidence.
  */
 export function labelUserActForReply(text: string | null | undefined): UserAct {
-  const labelled = labelUserActByRule(text);
+  const labelled = labelUserActByRule(text ?? "");
   if (labelled) return labelled;
   const trimmed = toSimplified(String(text ?? "").trim());
   if (!trimmed) return "other";
