@@ -30,7 +30,12 @@ import { dayPartFromHour } from "../shared/act-profile";
 import { zoneForRecords, zonedHour } from "../shared/timezone";
 import { labelEvalCases } from "../server/eval/act-labels";
 import { labelEvalCasesForRun } from "../server/eval/heavy-mode";
-import { previewLayersUsed, runEval } from "../server/eval/run";
+import {
+  evalSessionStartForCases,
+  previewLayersUsed,
+  runEval,
+  withEvalSessionFixture,
+} from "../server/eval/run";
 import {
   compareMetricCI,
   evaluateGate,
@@ -109,6 +114,18 @@ const pairs = args.includes("--pairs");
 const maxFlag = flag("max");
 const maxCases = maxFlag !== undefined ? Number(maxFlag) : undefined;
 const samplesPerCase = Math.max(1, Number(flag("k") ?? 1));
+/**
+ * Writes a session start so the closing layer can actually fire.
+ *
+ * `closingForTurn` reads the session from the app's `messages` table. An
+ * evaluation database has no conversation, so the layer returned before
+ * its first decision and the closing arms of every earlier measurement
+ * were both silent (bfix1 §8: 0/12 active). With this flag the standard
+ * run seeds one assistant line before the held-out window, through the
+ * production `createMessage` path, and removes it afterwards. It is
+ * opt-in so that the stock eval path keeps its previous numbers.
+ */
+const sessionFixture = args.includes("--session-fixture");
 /**
  * Train the small model that tries to tell a real line from a rebuilt one.
  *
@@ -193,7 +210,7 @@ const flagTolerances = {
 
 if (!Number.isFinite(personaId) || !Number.isFinite(userId)) {
   console.error(
-    "Usage: pnpm eval -- --persona <id> --user <id> [--variant withoutRules|withoutAct|withoutRerank] [--without a,b] [--no-rerank] [--locale zh|en] [--cases] [--pairs] [--save] [--gate] [--compare] [--calibrate] [--calibrate-runs n] [--temperature n] [--topP n] [--k n] [--discriminator] [--drift] [--turns n] [--audition] [--ablate] [--tune] [--yes] [--unlock-check] [--tolerance-overlap n] [--tolerance-likelihood n] [--tolerance-emotion n] [--tolerance-style n]",
+    "Usage: pnpm eval -- --persona <id> --user <id> [--variant withoutRules|withoutAct|withoutRerank] [--without a,b] [--no-rerank] [--session-fixture] [--locale zh|en] [--cases] [--pairs] [--save] [--gate] [--compare] [--calibrate] [--calibrate-runs n] [--temperature n] [--topP n] [--k n] [--discriminator] [--drift] [--turns n] [--audition] [--ablate] [--tune] [--yes] [--unlock-check] [--tolerance-overlap n] [--tolerance-likelihood n] [--tolerance-emotion n] [--tolerance-style n]",
   );
   process.exit(1);
 }
@@ -868,19 +885,46 @@ if (calibrate) {
   process.exit(0);
 }
 
-const metrics = await runEval({
-  persona,
-  userId,
-  cases,
-  trainingTexts: training,
-  variant,
-  without,
-  locale,
-  temperature,
-  rerank,
-  sampleAct: variant !== "withoutAct",
-  samplesPerCase,
-});
+/**
+ * The session fixture, when the run asks for one.
+ *
+ * It is opt-in: the stock `pnpm eval` path keeps measuring exactly what
+ * it measured before. With it, the closing layer sees a session that
+ * started before the held-out window and can actually decide.
+ */
+const sessionFixtureStart = sessionFixture
+  ? evalSessionStartForCases({ persona, cases })
+  : null;
+if (sessionFixture && !sessionFixtureStart) {
+  console.warn(
+    "[eval] --session-fixture: the persona has no measured sessions, so the closing layer stays inactive.",
+  );
+}
+if (sessionFixtureStart) {
+  console.log(
+    `[eval] session fixture: a session starting ${sessionFixtureStart.toISOString()} (removed after the run)`,
+  );
+}
+
+const metrics = await withEvalSessionFixture(
+  sessionFixtureStart
+    ? { personaId, userId, startedAt: sessionFixtureStart }
+    : null,
+  () =>
+    runEval({
+      persona,
+      userId,
+      cases,
+      trainingTexts: training,
+      variant,
+      without,
+      locale,
+      temperature,
+      rerank,
+      sampleAct: variant !== "withoutAct",
+      samplesPerCase,
+    }),
+);
 
 if (wantDiscriminator) {
   const version = await db.getLatestPersonaVersion(personaId, userId);
@@ -911,6 +955,16 @@ if (wantDiscriminator) {
 
 console.log("");
 console.log(`[eval] variant: ${variant}`);
+/**
+ * Which layers this run actually used.
+ *
+ * The closing layer is the one that can be silently absent on this path
+ * (it reads a session from `messages`), so a run that paid for it should
+ * be able to see that it ran.
+ */
+if (metrics.layersUsed?.length) {
+  console.log(`[eval] layers used : ${metrics.layersUsed.join(", ")}`);
+}
 console.log(`[eval] cases scored : ${metrics.cases}`);
 console.log(`[eval] overlap      : ${metrics.overlap.toFixed(4)}  (higher is closer)`);
 console.log(`[eval] likelihood   : ${metrics.likelihoodGap.toFixed(4)}  (zero means indistinguishable)`);

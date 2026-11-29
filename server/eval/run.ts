@@ -14,6 +14,7 @@ import type { LLMProvider } from "../llm/types";
 import { resolveProviderForUser } from "../llm/user-provider";
 import { resolveStageProviders } from "../llm/stage-providers";
 import { executePlan, planTurn } from "../chat/generate";
+import * as db from "../db";
 import { normalizePersonaSettings } from "@shared/persona-settings";
 import {
   aggregateScores,
@@ -210,6 +211,138 @@ export async function previewLayersUsed(
  * `executePlan` takes the smaller of the two.
  */
 export const EVAL_DEFAULT_MAX_TOKENS = 800;
+
+/**
+ * The line the session fixture writes, so it can be recognised in an
+ * audit as a fixture rather than something the user said.
+ */
+export const EVAL_SESSION_FIXTURE_CONTENT = "（评测用的会话起点）";
+
+/**
+ * Where the fixture puts the session start: before the earliest held-out
+ * turn.
+ *
+ * The closing arithmetic (`shouldClose`, B4.6) fires when the session is
+ * longer than the persona's own measured p90, and its condition gate
+ * additionally asks for the session to clear a 45-minute floor. The
+ * fixture therefore starts `max(p90, 45)` minutes before the first case,
+ * plus the 30-minute gap the session ruler uses to split two
+ * conversations — so every replayed turn is in one closing-length
+ * session.
+ */
+const SESSION_FIXTURE_FLOOR_MIN = 45;
+const SESSION_FIXTURE_HEADROOM_MIN = 30;
+
+export interface EvalSessionFixture {
+  personaId: number;
+  userId: number;
+  /** When the seeded session started. Must be before the held-out window. */
+  startedAt: Date;
+}
+
+/**
+ * The session start an evaluation should seed, or null when the persona
+ * has no measured session rhythm to close against.
+ *
+ * `closingForTurn` reads the session start from `messages` — the app's
+ * own conversation table. An evaluation database has no conversation:
+ * the cases are cut from imported records and replayed, so
+ * `db.getSessionStartAt()` returns null and the closing layer returns
+ * before it can decide anything. Both arms of a closing comparison then
+ * run with the layer silent, which is what happened to the bgen/brel
+ * closing numbers (bfix1 §8: 0/12 active on the stock path).
+ *
+ * The fixture is written for the measurement only — see
+ * `withEvalSessionFixture` — and the model never sees it: it enters the
+ * prompt nowhere, and the n-gram model is fitted on `trainingTexts`,
+ * which the caller passes separately.
+ */
+export function evalSessionStartForCases(options: {
+  persona: Persona;
+  cases: EvalCaseData[];
+  /** The clock to fall back to when a case carries no timestamp. */
+  now?: Date;
+}): Date | null {
+  const sessions = normalizeStyleProfile(options.persona.styleProfile).sessions;
+  if (!sessions) return null;
+  const p90 = Number.isFinite(sessions.lengthMin.p90) ? sessions.lengthMin.p90 : 0;
+  let firstTurn: number | null = null;
+  for (const caseData of options.cases) {
+    const at = caseData.expected.timestamp?.getTime();
+    if (at === undefined || !Number.isFinite(at)) continue;
+    if (firstTurn === null || at < firstTurn) firstTurn = at;
+  }
+  const anchor = firstTurn ?? options.now?.getTime() ?? Date.now();
+  const headroom =
+    Math.max(p90, SESSION_FIXTURE_FLOOR_MIN) + SESSION_FIXTURE_HEADROOM_MIN;
+  return new Date(anchor - headroom * 60_000);
+}
+
+/**
+ * Writes the session start through the production `createMessage` path.
+ *
+ * A DB write is the honest way to seed this: `closingForTurn` asks the
+ * same function on the same table in production, so the fixture cannot
+ * drift from what the layer actually reads. If the row cannot be
+ * written the run continues without it — a failed fixture makes the
+ * closing layer inactive, exactly like the stock path, and it does not
+ * turn a measurement into a crash.
+ */
+export async function seedEvalSession(
+  fixture: EvalSessionFixture,
+): Promise<number | null> {
+  try {
+    return await db.createMessage({
+      personaId: fixture.personaId,
+      userId: fixture.userId,
+      role: "assistant",
+      content: EVAL_SESSION_FIXTURE_CONTENT,
+      createdAt: fixture.startedAt,
+    });
+  } catch (error) {
+    console.warn(
+      "[Eval] The session fixture could not be written:",
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  }
+}
+
+/** Removes exactly the line `seedEvalSession` wrote, and nothing else. */
+export async function clearEvalSession(
+  messageId: number,
+  fixture: Pick<EvalSessionFixture, "personaId" | "userId">,
+): Promise<void> {
+  try {
+    await db.purgeMessage(messageId, fixture.userId, fixture.personaId);
+  } catch (error) {
+    console.warn(
+      "[Eval] The session fixture could not be removed:",
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
+
+/**
+ * Runs a measurement with the session fixture in place, and removes it
+ * again even when the run throws.
+ *
+ * A null fixture (a persona with no measured sessions, or a caller that
+ * did not ask for one) simply runs the callback: the stock path is
+ * unchanged.
+ */
+export async function withEvalSessionFixture<T>(
+  fixture: EvalSessionFixture | null,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!fixture) return run();
+  const messageId = await seedEvalSession(fixture);
+  try {
+    return await run();
+  } finally {
+    if (messageId !== null) await clearEvalSession(messageId, fixture);
+  }
+}
 
 export interface EvalRunOptions {
   persona: Persona;
