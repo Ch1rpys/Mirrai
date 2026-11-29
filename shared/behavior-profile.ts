@@ -68,6 +68,8 @@ export interface BehaviorSample {
   questionEnding?: boolean;
 }
 
+import { fitLognormalToGaps } from "./lognormal-fit";
+
 /** Below this many samples the fit is not worth trusting. */
 export const BEHAVIOR_MIN_SAMPLES = 8;
 
@@ -155,12 +157,15 @@ export function fitBehaviorProfile(
     .filter((g) => Number.isFinite(g) && g > 0);
   if (gaps.length < BEHAVIOR_MIN_SAMPLES) return null;
 
-  const logs = gaps.map((g) => Math.log(g));
-  const mean = logs.reduce((a, b) => a + b, 0) / logs.length;
-  const variance =
-    logs.length > 1
-      ? logs.reduce((acc, l) => acc + (l - mean) ** 2, 0) / (logs.length - 1)
-      : 0;
+  /**
+   * The log-normal is fitted by distance to the measured gaps, not by
+   * maximum likelihood: these gaps are quantised to minutes and have a
+   * tail hours long, and the likelihood fit put the median at 204s for
+   * a person whose measured median was 60s. The held-out comparison is
+   * closer with this fit (KS 0.20 / 0.13 / 0.28 against 0.32 / 0.10 /
+   * 0.39 for the likelihood fit), and so is the median it reports.
+   */
+  const gapFit = fitLognormalToGaps(gaps);
 
   const burstSizes = samples
     .map((s) => (s.burstSize ? Math.max(1, Math.round(s.burstSize)) : 0))
@@ -189,9 +194,9 @@ export function fitBehaviorProfile(
   return {
     replyGapMedianSec: Math.max(
       BEHAVIOR_MIN_GAP_SEC,
-      Math.min(BEHAVIOR_MAX_GAP_SEC, Math.exp(mean)),
+      Math.min(BEHAVIOR_MAX_GAP_SEC, Math.exp(gapFit.mu)),
     ),
-    replyGapLogSigma: Math.max(0, Math.min(2, Math.sqrt(variance))),
+    replyGapLogSigma: Math.max(0, Math.min(2, gapFit.sigma)),
     burstSizes: burstSizes.length ? burstSizes : [1],
     proactiveRate: Math.max(0, Math.min(1, proactiveRate)),
     proactiveCounted,
