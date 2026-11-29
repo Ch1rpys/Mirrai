@@ -140,6 +140,22 @@ export class OpenAIProvider implements LLMProvider {
       body.response_format = { type: "json_object" };
     }
     if (stream) body.stream = true;
+    /**
+     * How hard a reasoning model may think before it writes the answer.
+     *
+     * Reasoning models (MiniMax-M3.x and the o-series) put a hidden
+     * `reasoning_content` stream before the visible answer, and those
+     * tokens are billed as completion tokens — a small `max_tokens`
+     * budget can be spent entirely on them, leaving `content` empty.
+     * MiniMax's own recommendation is to keep the effort low on bulk and
+     * structured calls, so an operator can set it once here instead of
+     * on every call site. Unset means "do not send the field at all".
+     *
+     * It is assigned before `extraBody` on purpose: a field typed into a
+     * provider configuration is the more specific intent and wins.
+     */
+    const reasoningEffort = process.env.OPENAI_REASONING_EFFORT?.trim();
+    if (reasoningEffort) body.reasoning_effort = reasoningEffort;
     if (options?.extraBody) {
       Object.assign(body, stripForbiddenExtraBody(options.extraBody));
     }
@@ -255,10 +271,18 @@ export class OpenAIProvider implements LLMProvider {
     } else {
       this.lastToolCalls = null;
     }
-    // Some providers answer with the reasoning in `reasoning_content` and
-    // leave `content` empty. Reading only `content` turned such a reply
-    // into an empty one, which the app then stored as "(silence)".
-    const text = message?.content ?? message?.reasoning_content ?? "";
+    /**
+     * Only `content` is the answer.
+     *
+     * A reasoning model streams its private chain of thought in
+     * `reasoning_content` before the visible answer. Surfacing that as
+     * the reply put English internal monologue in front of the user —
+     * and, when `max_tokens` ran out during the reasoning, the
+     * monologue was stored as the persona's message with the real
+     * answer discarded. If `content` is empty, the reply is empty; the
+     * caller already has an empty/silence path.
+     */
+    const text = message?.content ?? "";
     return typeof text === "string" ? text : "";
   }
 
@@ -285,7 +309,18 @@ export class OpenAIProvider implements LLMProvider {
       try {
         const parsed = JSON.parse(payload);
         const choice = parsed?.choices?.[0]?.delta;
-        const delta = choice?.content ?? choice?.reasoning_content;
+        /**
+         * Only `content` is streamed to the user.
+         *
+         * The reasoning stream arrives first and is not the answer: a
+         * reasoning model writes `reasoning_content` deltas before any
+         * `content`, and yielding both to the caller showed the user
+         * the model thinking out loud (and, when the budget ran out,
+         * nothing else arrived). The caller's delta text is what the
+         * interface and the stored message are built from, so it must
+         * carry the answer only.
+         */
+        const delta = choice?.content;
         if (typeof delta === "string" && delta) yield { text: delta };
       } catch {
         // Skip frames that are not JSON (keep-alives, for instance).
