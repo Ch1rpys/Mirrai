@@ -30,8 +30,8 @@ function profile(overrides: {
 }
 
 const library = [
-  { id: 41, key: "label:狗狗探头", label: "狗狗探头", fileKey: null, enabled: true },
-  { id: 42, key: "label:猫猫叹气", label: "猫猫叹气", fileKey: "personas/1/5/stickers/x.png", enabled: true },
+  { id: 41, key: "label:狗狗探头", label: "狗狗探头", fileKey: null, enabled: true, usesByThem: 12 },
+  { id: 42, key: "label:猫猫叹气", label: "猫猫叹气", fileKey: "personas/1/5/stickers/x.png", enabled: true, usesByThem: 3 },
 ];
 
 describe("choosing a sticker", () => {
@@ -153,4 +153,25 @@ describe("choosing a sticker", () => {
     const second = await pickStickerForTurn(input);
     expect(second).toEqual(first);
   });
+  it("sends the most-used library sticker when the record was never emotion-labelled", async () => {
+    // B1.5's labels are what names a sticker under `byState`. A record
+    // that was imported but not distilled has a measured rate and a
+    // registered library — and used to send nothing for ever.
+    const picked = await pickStickerForTurn({
+      personaId: 5,
+      userId: 1,
+      styleProfile: profile({ rate: 1, byState: {} }),
+      state: "happy",
+      seed: "s",
+      channel: "web",
+      enabled: true,
+    });
+    expect(picked).toEqual({
+      stickerId: 41,
+      label: "狗狗探头",
+      key: "label:狗狗探头",
+      imageUrl: null,
+    });
+  });
+
 });

@@ -6,7 +6,7 @@ import path from "node:path";
 /**
  * The read-aloud, by engine (B7.6).
  *
- * `edge-tts` and `execFile` are mocked: the tests are about which
+ * `edge-tts/out/index.js` and `execFile` are mocked: the tests are about which
  * engine runs, what it is given, and what the cache key is — not about
  * synthesising audio. The files are really written and removed, because
  * the cache is what the URL points at.
@@ -25,7 +25,7 @@ vi.mock("./env", () => ({ ENV: { uploadDir: cacheRoot } }));
 vi.mock("node:child_process", () => ({
   execFile: (...args: unknown[]) => mocks.execFile(...args),
 }));
-vi.mock("edge-tts", () => ({
+vi.mock("edge-tts/out/index.js", () => ({
   tts: (...args: unknown[]) => mocks.edgeTts(...args),
 }));
 vi.mock("./ffmpeg", () => ({ hasFfmpeg: () => mocks.ffmpegAvailable() }));

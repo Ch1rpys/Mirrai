@@ -91,9 +91,26 @@ export async function pickStickerForTurn(params: {
     if (!byName.has(row.label)) byName.set(row.label, row);
     if (!byName.has(row.key)) byName.set(row.key, row);
   }
-  const candidates = (useState ? bucket!.top : pooledTop(stats)).filter((entry) =>
+  /**
+   * Which stickers this mood has a name for.
+   *
+   * The names live under `byState`, which only exists once the record
+   * has been labelled with emotions (B1.5). A persona measured from a
+   * record that was imported but never labelled has a rate and a real
+   * library and no names — and this used to be the end of it: the
+   * switch was on, the rate was measured, every turn said "nothing to
+   * choose", and no sticker was ever sent. The library itself counted
+   * the same rows when it was registered, so it can rank them.
+   */
+  let candidates = (useState ? bucket!.top : pooledTop(stats)).filter((entry) =>
     byName.has(entry.key),
   );
+  if (candidates.length === 0) {
+    candidates = library
+      .filter((row) => row.usesByThem > 0)
+      .map((row) => ({ key: row.label, n: row.usesByThem }))
+      .sort((a, b) => b.n - a.n || a.key.localeCompare(b.key));
+  }
   if (candidates.length === 0) return null;
 
   const chosen = weightedPick(candidates, rng());

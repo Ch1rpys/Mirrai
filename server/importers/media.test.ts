@@ -17,6 +17,8 @@ const uploadRoot = vi.hoisted(
 const db = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   upserted: [] as Array<Record<string, unknown>>,
+  metaPatches: [] as Array<{ id: number; patch: Record<string, unknown> }>,
+  probedDuration: null as number | null,
 }));
 
 vi.mock("../_core/env", () => ({ ENV: { uploadDir: uploadRoot } }));
@@ -28,6 +30,16 @@ vi.mock("../db", () => ({
     db.upserted.push(data);
     return data;
   },
+  updateRecordMeta: async (id: number, _userId: number, patch: Record<string, unknown>) => {
+    db.metaPatches.push({ id, patch });
+    return true;
+  },
+}));
+vi.mock("../_core/ffmpeg", () => ({
+  probe: async () =>
+    db.probedDuration == null
+      ? null
+      : { durationSec: db.probedDuration, width: null, height: null, hasAudio: true, hasVideo: false },
 }));
 
 import { registerMedia, registerUploadedImage } from "./media";
@@ -59,6 +71,7 @@ describe("registering media", () => {
     for (const name of ["a.ogg", "b.ogg", "c.ogg"]) {
       await writeFile(path.join(importDir, name), `bytes of ${name}`);
     }
+    db.metaPatches = [];
     db.rows = [
       row("a.ogg", { id: 1, meta: { path: "a.ogg", durationSec: 12, transcript: "刚下课" } }),
       row("b.ogg", { id: 2, role: "user", meta: { path: "b.ogg", durationSec: 5 } }),
@@ -205,4 +218,20 @@ describe("registering media", () => {
     await registerMedia({ personaId: 5, userId: 1 });
     expect(db.upserted.map((entry) => entry.kind)).toEqual(["photo", "video"]);
   });
+  it("measures a voice note's length when the export gave none", async () => {
+    db.metaPatches = [];
+    db.probedDuration = 7.4;
+    await writeFile(path.join(importDir, "d.ogg"), "real bytes");
+    db.rows = [row("d.ogg", { id: 12, meta: { path: "d.ogg" } })];
+    db.upserted = [];
+    const result = await registerMedia({ personaId: 5, userId: 1 });
+    expect(result.registered).toBe(1);
+    expect(db.upserted[0]!.durationSec).toBe(7);
+    // The measurement of how often and how long they send voice notes
+    // reads the record, not the media row — so the probed length goes
+    // back to the record's meta too.
+    expect(db.metaPatches).toEqual([{ id: 12, patch: { durationSec: 7 } }]);
+    db.probedDuration = null;
+  });
+
 });

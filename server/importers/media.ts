@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { copyFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { iterateRecords, upsertMedia } from "../db";
+import { iterateRecords, updateRecordMeta, upsertMedia } from "../db";
 import type { Media } from "../../drizzle/schema";
 import { ENV } from "../_core/env";
+import { probe } from "../_core/ffmpeg";
 import { fileExtension, resolveUploadPath } from "../_core/filename";
 import { readImageExif } from "../_core/image-exif";
 import { importUnpackRelKey } from "./archive";
@@ -283,7 +284,29 @@ export async function registerMedia(params: {
       }
     }
 
-    const duration = Number(meta.durationSec);
+    const declaredDuration = Number(meta.durationSec);
+    let durationSec =
+      Number.isFinite(declaredDuration) && declaredDuration > 0
+        ? Math.round(declaredDuration)
+        : null;
+    /**
+     * A voice note's length when the export did not carry one.
+     *
+     * Many exports name a voice note without its duration (`[语音]` in a
+     * generic transcript, `<attached: ptt-1.mp3>` in a WhatsApp export).
+     * The measurement that decides whether a persona sends voice notes
+     * reads the duration, so with none it saw a median of 0 and the
+     * feature could never fire; B7.5's prosody needs it too. ffprobe
+     * knows the real length, so it is measured from the file and written
+     * back to the record's `meta`, where `measureVoice` reads it.
+     */
+    if (durationSec == null && kind === "voice") {
+      const probed = await probe(fileKey).catch(() => null);
+      if (probed?.durationSec && probed.durationSec > 0) {
+        durationSec = Math.round(probed.durationSec);
+        await updateRecordMeta(row.id, params.userId, { durationSec }).catch(() => false);
+      }
+    }
     const transcript = typeof meta.transcript === "string" ? meta.transcript : null;
     let at: Date | null = row.timestamp ?? row.createdAt ?? null;
     let width: number | null = null;
@@ -316,7 +339,7 @@ export async function registerMedia(params: {
         recordId: row.id,
         fileId: row.fileId,
         fromThem: row.role === "assistant",
-        durationSec: Number.isFinite(duration) ? Math.round(duration) : null,
+        durationSec,
         width,
         height,
         exif,

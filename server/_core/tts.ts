@@ -371,7 +371,18 @@ export async function generateTTS(
 
   let extension = "mp3";
   if (engine === "edge") {
-    const { tts } = await import("edge-tts");
+    /**
+     * The package's `main` is `index.ts` (the repository builds it with
+     * `bun build`), so a bare `import("edge-tts")` under plain Node
+     * resolves to TypeScript and fails with
+     * `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` — every read-aloud
+     * with the default engine answered 500 on a production start. The
+     * compiled file it ships is `out/index.js`; import that one.
+     *
+     * Found by B7.6's real-media run: the unit tests mock the package,
+     * so the resolution never happened there.
+     */
+    const { tts } = await import("edge-tts/out/index.js");
     const rate = ratePercent === 0 ? undefined : `${ratePercent > 0 ? "+" : ""}${ratePercent}%`;
     const audioBuffer = await tts(trimmed, rate ? { voice, rate } : { voice });
     await writeFile(path.join(dir, `${hash}.mp3`), audioBuffer);
