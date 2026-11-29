@@ -45,9 +45,29 @@ export function quantizeInt8(vec: number[]): Int8Array {
   return out;
 }
 
+/**
+ * Decode a quantized vector back to unit-scale numbers.
+ *
+ * `packEmbedding` stores the int8 vector as a Buffer of two's complement
+ * bytes, so a value that is negative in the vector comes back from the
+ * database as a byte between 128 and 255. An `Int8Array` is already
+ * signed and is read as is; anything else (a Buffer or a Uint8Array) has
+ * to be sign-extended first. Reading those bytes as 0…255 and dividing
+ * by 127 adds a constant +2.0 to every negative component — on a real
+ * bge-m3 vector (most components are small and many are negative) the
+ * dot product stops meaning anything, which is why semantic search found
+ * nothing at all until this decode was fixed.
+ */
 export function dequantizeInt8(vec: Uint8Array | Int8Array | Buffer): number[] {
   const out = new Array<number>(vec.length);
-  for (let i = 0; i < vec.length; i++) out[i] = vec[i] / 127;
+  if (vec instanceof Int8Array) {
+    for (let i = 0; i < vec.length; i++) out[i] = vec[i] / 127;
+    return out;
+  }
+  for (let i = 0; i < vec.length; i++) {
+    const byte = vec[i];
+    out[i] = (byte > 127 ? byte - 256 : byte) / 127;
+  }
   return out;
 }
 
