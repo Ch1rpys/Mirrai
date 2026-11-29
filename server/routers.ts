@@ -224,7 +224,7 @@ import {
   clearProductWrittenImperfection,
 } from "@shared/imperfection";
 import { SPEECH_ACTS, type SpeechAct } from "@shared/speech-acts";
-import { normalizeSuppressions } from "@shared/suppressions";
+import { normalizeEvidenceStamp, normalizeSuppressions, EVIDENCE_STAMP_MAX_CHARS } from "@shared/suppressions";
 import { correctActCount, normalizeActProfile } from "@shared/act-profile";
 import { normalizeLifeEvents } from "@shared/life-events";
 import { mineForgetStyles, mineSuppressions } from "./skill-engine/suppressions";
@@ -7680,7 +7680,19 @@ export const appRouter = router({
           source: z.enum(["auto", "manual"]).default("manual"),
           verified: z.boolean().default(true),
           evidence: z.array(z.object({
-            at: z.string().max(40).optional(),
+            /**
+             * The editor's own confirm button sends this rule back.
+             *
+             * Old rows hold a `Date.toString()` stamp — 56 characters,
+             * and the cap here used to be 40, so saving what
+             * `suppression.list` had just returned was rejected and a
+             * mined subtraction could never be confirmed. The bound is
+             * wider now and the value is normalised to ISO on the way
+             * in, so a legacy row round-trips and the next save stores
+             * the bounded form.
+             */
+            at: z.string().max(EVIDENCE_STAMP_MAX_CHARS).optional()
+              .transform((value) => normalizeEvidenceStamp(value)),
             snippet: z.string().max(1000),
           })).max(20).default([]),
         }).superRefine((rule, ctx) => {

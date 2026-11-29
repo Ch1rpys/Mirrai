@@ -57,6 +57,36 @@ function toText(value: unknown): string {
   return "";
 }
 
+/**
+ * The longest evidence stamp the editor's save schema accepts.
+ *
+ * It used to be forty characters, while the miner wrote `String(date)` —
+ * a 56-character `Date.toString()` such as
+ * `Thu Oct 03 2024 08:15:02 GMT+0800 (China Standard Time)`. The list
+ * route returned that row, and saving the exact row back (the editor's
+ * confirm button) was rejected by the schema: the user could never
+ * confirm a mined subtraction (B4.7).
+ */
+export const EVIDENCE_STAMP_MAX_CHARS = 80;
+
+/**
+ * An evidence timestamp, in a form both the editor and the save schema
+ * accept.
+ *
+ * A date string is parsed and written as ISO; a `Date.toString()` old
+ * rows may already hold is parsed the same way. A string that is not a
+ * date is kept (bounded), because the evidence quote matters more than
+ * the stamp.
+ */
+export function normalizeEvidenceStamp(value: unknown): string | undefined {
+  const text = toText(value);
+  if (!text) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, EVIDENCE_STAMP_MAX_CHARS);
+  const date = new Date(text);
+  if (!Number.isNaN(date.getTime())) return date.toISOString();
+  return text.slice(0, EVIDENCE_STAMP_MAX_CHARS);
+}
+
 function toEvidence(value: unknown): SuppressionEvidence[] {
   if (!Array.isArray(value)) return [];
   const out: SuppressionEvidence[] = [];
@@ -65,7 +95,7 @@ function toEvidence(value: unknown): SuppressionEvidence[] {
     const record = item as Record<string, unknown>;
     const snippet = toText(record.snippet);
     if (!snippet) continue;
-    const at = toText(record.at);
+    const at = normalizeEvidenceStamp(record.at);
     out.push(at ? { at, snippet } : { snippet });
   }
   return out;

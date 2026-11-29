@@ -40,8 +40,20 @@ function theirs(
     .filter((row) => row.role === "assistant" && isTextRecord(row) && String(row.content ?? "").trim())
     .map((row) => ({
       content: String(row.content).trim(),
-      ...(row.timestamp ? { at: String(row.timestamp) } : {}),
+      ...(row.timestamp ? { at: evidenceStamp(row.timestamp) } : {}),
     }));
+}
+
+/**
+ * The timestamp the editor shows next to an evidence quote.
+ *
+ * It used to be `String(row.timestamp)` — `Date.toString()`, 56
+ * characters — which the save schema rejected, so a mined subtraction
+ * could not be confirmed. ISO fits the schema and sorts.
+ */
+function evidenceStamp(value: Date | string): string {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value).slice(0, 80) : date.toISOString();
 }
 
 function idFor(kind: string, pattern: string): string {
