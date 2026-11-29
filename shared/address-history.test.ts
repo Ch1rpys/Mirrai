@@ -68,6 +68,76 @@ describe("mineAddressForms", () => {
     expect(mined.filter((entry) => entry.direction === "them_to_me")).toEqual([]);
   });
 
+  it("does not take a filler opening or a clause for a form of address (B3.8)", () => {
+    /**
+     * On the tone-controlled corpus the latest quarter was dominated by
+     * lines like 「要得 我到了喊你」 and 「你胃不好 少吃点辣」. Both start
+     * with a short Chinese run followed by a space, and the miner counted
+     * them as vocatives — so the nickname line in the prompt said
+     * 「称呼对方：要得」 / 「称呼对方：你胃不好」.
+     *
+     * A form of address has to look like a name (a known term, a
+     * reduplication, a surname, or a 阿/小/老 opening), not like any short
+     * clause that happens to start the line.
+     */
+    const filler = Array.from({ length: 12 }, () => ({
+      role: "assistant" as const,
+      content: "要得 我到了喊你",
+      timestamp: new Date("2026-09-01T04:00:00.000Z"),
+      kind: "text" as const,
+      emotion: "warm" as const,
+    }));
+    const clause = Array.from({ length: 10 }, () => ({
+      role: "assistant" as const,
+      content: "你胃不好 少吃点辣",
+      timestamp: new Date("2026-09-02T04:00:00.000Z"),
+      kind: "text" as const,
+      emotion: "warm" as const,
+    }));
+    const fillerBare = Array.from({ length: 10 }, () => ({
+      role: "assistant" as const,
+      content: "莫得事",
+      timestamp: new Date("2026-09-03T04:00:00.000Z"),
+      kind: "text" as const,
+      emotion: "warm" as const,
+    }));
+    const mined = mineAddressForms([...filler, ...clause, ...fillerBare], ["宝宝", ...ADDRESS_WORDS_ZH], {
+      timeZone: "Asia/Shanghai",
+    });
+    const forms = mined.filter((entry) => entry.direction === "them_to_me").map((entry) => entry.form);
+    expect(forms).not.toContain("要得");
+    expect(forms).not.toContain("你胃不好");
+    expect(forms).not.toContain("莫得事");
+  });
+
+  it("does not take a reduplicated common word as a name (B3.8)", () => {
+    // 林晚 writes whole-line 「谢谢。」 replies; 谢谢 reduplicates like a
+    // name, but it is a courtesy, not a way of addressing anybody.
+    const thanks = Array.from({ length: 10 }, () => ({
+      role: "assistant" as const,
+      content: "谢谢。",
+      timestamp: new Date("2026-06-01T04:00:00.000Z"),
+      kind: "text" as const,
+      emotion: "warm" as const,
+    }));
+    const mined = mineAddressForms(thanks, [], { timeZone: "Asia/Shanghai" });
+    expect(mined.map((entry) => entry.form)).not.toContain("谢谢");
+  });
+
+  it("still counts a real address term at the start of a line", () => {
+    const rows = Array.from({ length: 12 }, () => ({
+      role: "assistant" as const,
+      content: "宝宝 早点睡",
+      timestamp: new Date("2026-09-01T04:00:00.000Z"),
+      kind: "text" as const,
+      emotion: "warm" as const,
+    }));
+    const mined = mineAddressForms(rows, ["宝宝", ...ADDRESS_WORDS_ZH], { timeZone: "Asia/Shanghai" });
+    expect(
+      mined.filter((entry) => entry.direction === "them_to_me").map((entry) => entry.form),
+    ).toContain("宝宝");
+  });
+
   it("files a Shanghai morning in that morning's quarter", () => {
     const rows = Array.from({ length: 10 }, () => ({
       role: "assistant" as const,

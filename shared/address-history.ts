@@ -43,7 +43,36 @@ const SURNAMES = new Set(
 );
 
 // i18n:allow-input — laugh and backchannel sounds, not a repeated given name.
-const NOT_NAME_REDUP = new Set(["哈", "呵", "嘿", "啊", "嗯", "哦", "呃", "呀"]);
+const NOT_NAME_REDUP = new Set([
+  "哈",
+  "呵",
+  "嘿",
+  "啊",
+  "嗯",
+  "哦",
+  "呃",
+  "呀",
+  // Reduplicated common words that the tone-controlled corpus uses as
+  // whole replies. 谢谢 is the one that reached the prompt: 林晚 writes
+  // 「谢谢。」 as a line, and the miner read it as a name (B3.8).
+  "谢",
+  "拜",
+  "慢",
+  "刚",
+  "常",
+  "好",
+  "看",
+  "想",
+  "聊",
+  "说",
+  "走",
+  "试",
+  "等",
+  "天",
+  "个",
+  "稍",
+  "再",
+]);
 
 // i18n:allow-input — short, common nickname openings such as 小明 / 阿树 / 老王.
 // A bare line that starts with one of these is treated as a name; a bare
@@ -254,6 +283,16 @@ function vocativesIn(text: string, known: Set<string>): string[] {
     const token = chars.slice(0, n).join("");
     const next = chars[n];
     if (!isVocativeToken(token)) continue;
+    /**
+     * A short Chinese run followed by a space is not a name by itself.
+     *
+     * 「要得 我到了」 and 「你胃不好 少吃点辣」 are two common openings in
+     * the tone-controlled corpus; the miner counted them as vocatives and
+     * the nickname line became 「称呼对方：要得」 (B3.8). A form of address
+     * has to be a known term or look like a name; the rest of the line is
+     * speech.
+     */
+    if (!looksLikeAddress(token, known)) continue;
     if (next !== undefined && !(START_AFTER.has(next) || /\s/.test(next))) continue;
     if (bare && !keepBare(token, known)) continue;
     found.add(token);
@@ -262,6 +301,9 @@ function vocativesIn(text: string, known: Set<string>): string[] {
     const token = chars.slice(chars.length - n).join("");
     const before = chars[chars.length - n - 1]!;
     if (!isVocativeToken(token) || !(before === "," || before === "，" || /\s/.test(before))) continue;
+    // The same rule for a token at the end of the line: a known address
+    // term or a name, never a clause that happens to follow a space.
+    if (!looksLikeAddress(token, known)) continue;
     if (bare && !keepBare(token, known)) continue;
     found.add(token);
   }
@@ -286,8 +328,31 @@ function isBareReply(text: string): boolean {
   return edged === core;
 }
 
+/**
+ * Whether a token can be a form of address at all.
+ *
+ * A known term (the nickname, the two names, the address-word list)
+ * always can. A name read from the line has to look like one: two
+ * characters opening with 阿/小/老 or a surname, or a reduplication such
+ * as 树树. Anything longer is speech unless it is already known — the
+ * corpus's 「要得」「莫得事」「你胃不好」 all start sentences and none of
+ * them is a name (B3.8).
+ */
+function looksLikeAddress(token: string, known: Set<string>): boolean {
+  if (known.has(token)) return true;
+  const chars = Array.from(token);
+  if (chars.length !== 2) return false;
+  /**
+   * A reduplicated pair is a name only when it is not a common word
+   * (树树 yes, 谢谢 no). The surname branch must not resurrect it: 谢谢
+   * starts with the surname 谢, and 刚刚 with 刚 — neither is a name.
+   */
+  if (chars[0] === chars[1]) return isNameReduplication(token);
+  return NICKNAME_PREFIXES.has(chars[0]!) || SURNAMES.has(chars[0]!);
+}
+
 function keepBare(token: string, known: Set<string>): boolean {
-  return known.has(token) || isNameLike(token);
+  return looksLikeAddress(token, known);
 }
 
 function isNameLike(token: string): boolean {
