@@ -29,3 +29,10 @@ build-artifacts/
 docs/.vitepress/dist/
 docs/.vitepress/cache/
 docs/.vitepress/.temp/
+
+# Local adapter artefacts (B9.1). They live under the data root, which in
+# development is the repository root when MIRRAI_DATA_ROOT is unset: the
+# whole-record tone summaries and any trained adapter weights must never be
+# committed.
+adapter-voice/
+adapters/
