@@ -102,10 +102,27 @@ function kindAndContent(
   }
   if (record.location_information || record.place_name) {
     const place = typeof record.place_name === "string" ? record.place_name : text;
+    /**
+     * The point itself, not only the name.
+     *
+     * `record.places` puts a map marker only where a place has
+     * coordinates; the Telegram export carries them in
+     * `location_information.latitude/longitude` and they were dropped,
+     * so a location message could list a place but never show it on the
+     * map.
+     */
+    const info = asObject(record.location_information);
+    const lat = Number(info?.latitude ?? info?.lat);
+    const lng = Number(info?.longitude ?? info?.lng ?? info?.lon);
+    const point = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {};
+    const meta = {
+      ...(place ? { name: place } : {}),
+      ...point,
+    };
     return {
       kind: "location",
       content: place ? `[location:${place}]` : "[location]",
-      meta: place ? { name: place } : undefined,
+      meta: Object.keys(meta).length > 0 ? meta : undefined,
     };
   }
   if (path && !text) {

@@ -46,6 +46,55 @@ describe("telegram-json", () => {
     expect(one.records[0]?.content).toBe("大家好");
   });
 
+  it("keeps the coordinates of a location message", async () => {
+    // The map in the record report only draws a marker where a place has
+    // coordinates. The name alone was kept, so Telegram locations could
+    // list a place but never show it on the map.
+    const exportJson = JSON.stringify({
+      name: "小满",
+      id: "chat",
+      messages: [
+        {
+          id: 1,
+          type: "message",
+          from: "小满",
+          from_id: "user1",
+          date_unixtime: "1646136000",
+          text: "",
+          location_information: { latitude: 30.657, longitude: 104.081, address: "春熙路" },
+          place_name: "春熙路",
+        },
+        {
+          id: 2,
+          type: "message",
+          from: "小满",
+          from_id: "user1",
+          date_unixtime: "1646136060",
+          text: "",
+          place_name: "人民公园",
+        },
+        {
+          id: 3,
+          type: "message",
+          from: "小满",
+          from_id: "user1",
+          date_unixtime: "1646136120",
+          text: "",
+          location_information: { latitude: 31.2, longitude: 121.5 },
+        },
+      ],
+    });
+    const parsed = await parseTelegramJson(exportJson);
+    const [named, nameOnly, pointOnly] = parsed.records;
+    expect(named).toMatchObject({
+      kind: "location",
+      content: "[location:春熙路]",
+      meta: { name: "春熙路", lat: 30.657, lng: 104.081 },
+    });
+    expect(nameOnly?.meta).toEqual({ name: "人民公园" });
+    expect(pointOnly?.meta).toEqual({ lat: 31.2, lng: 121.5 });
+  });
+
   it("is detected from its sample with confidence of at least 0.6", () => {
     const hits = detectFormat(importSourceFrom("result.json", Buffer.from(SAMPLE, "utf8"), SAMPLE));
     expect(hits[0]?.id).toBe("telegram-json");
