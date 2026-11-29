@@ -32,6 +32,28 @@ export interface DelayBucket {
    */
   medianSec?: number;
   p90Sec?: number;
+  /**
+   * The measured inverse CDF of the gaps, in seconds.
+   *
+   * The log-normal is the shape this profile used to sample from, and
+   * on the acceptance records it could not reach the records: the reply
+   * gaps are quantised to whole minutes and pile up on a handful of
+   * values (a large share of them exactly 60 s, another pile at 120 s,
+   * and a tail hours long). A continuous log-normal has no way to put
+   * twenty percent of its mass on one second value, so its fitted CDF
+   * stays a fixed distance from the measured one — the KS floor seen on
+   * the records was 0.19 for one persona, and the model could not tell
+   * a measured 43 s median apart from a fitted 57 s one.
+   *
+   * This table is the measured CDF itself, read backwards: point i is
+   * the gap at probability (i + 0.5) / K for K = DELAY_QUANTILE_POINTS.
+   * Sampling then draws one table point with weight 1/K, which puts a
+   * run of equal gaps on as many table points as it occupies order
+   * statistics — the atom keeps its measured share, without a shape
+   * being fitted to it. Missing on profiles measured before this was
+   * stored; those buckets still sample from the log-normal.
+   */
+  quantileSec?: number[];
 }
 
 export interface DelayBuckets {
@@ -99,6 +121,29 @@ export const DELAY_SAMPLE_MIN = 30;
 export const DELAY_BANDS = ["night", "morning", "afternoon", "evening"] as const;
 export type DelayBand = (typeof DELAY_BANDS)[number];
 
+/**
+ * How many points of the measured inverse CDF a bucket keeps.
+ *
+ * 64 equal-probability slices are enough for the atoms of these
+ * records: a gap value that takes a share p of the gaps occupies about
+ * p * 64 table points, so its sampled share is off by at most half a
+ * slice (1/128, under one percent) plus the sampling noise of the
+ * records themselves. Raising it sharpens the reproduction and grows
+ * every stored bucket; 64 already puts the in-sample reproduction below
+ * the two percent the acceptance test asks for.
+ */
+export const DELAY_QUANTILE_POINTS = 64;
+
+/** Below this a stored table is a rumour, not a distribution. */
+const DELAY_QUANTILE_MIN = 8;
+
+/**
+ * Above this the array is not one this module wrote: a stored profile
+ * that someone edited or a field from another schema. It is ignored and
+ * the bucket keeps its log-normal.
+ */
+const DELAY_QUANTILE_MAX = 1024;
+
 const LAYERS = [
   "band|state|asking|media",
   "band|state|asking",
@@ -135,14 +180,64 @@ function isState(value: string | null | undefined): value is (typeof STATES)[num
   return typeof value === "string" && (STATES as readonly string[]).includes(value);
 }
 
+/**
+ * The measured inverse CDF, one point per equal-probability slice.
+ *
+ * `sorted` must already be ascending. The convention is deliberately
+ * interpolation-free: table point i is the order statistic at the
+ * middle of slice i, `floor((i + 0.5) * n / K)`. Sampling the table
+ * with weight 1/K then gives a gap value the number of points it
+ * occupies in the record — an atom of k equal gaps gets about k / n of
+ * the draws, not a smoothed approximation of it. Interpolating between
+ * table points (as `sortedQuantile` does for the median and p90 of the
+ * fit) would smear exactly the minute atoms this table exists to keep.
+ *
+ * Buckets the picker will never use (fewer than DELAY_BUCKET_MIN gaps)
+ * keep no table: the profile is stored in the persona row, and 64
+ * points on a bucket that is skipped anyway is dead weight.
+ */
+function measuredQuantiles(sorted: number[]): number[] | undefined {
+  if (sorted.length < DELAY_BUCKET_MIN) return undefined;
+  const table: number[] = [];
+  for (let i = 0; i < DELAY_QUANTILE_POINTS; i++) {
+    const index = Math.min(
+      sorted.length - 1,
+      Math.floor(((i + 0.5) * sorted.length) / DELAY_QUANTILE_POINTS),
+    );
+    table.push(Number(sorted[index]!.toFixed(3)));
+  }
+  return table;
+}
+
+/**
+ * The stored table, if it is one the sampler can use.
+ *
+ * A malformed table is ignored rather than partly repaired: drawing
+ * from half a distribution would invent a shape the records do not
+ * have, and the log-normal is the safer stand-in.
+ */
+function usableQuantiles(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  if (value.length < DELAY_QUANTILE_MIN || value.length > DELAY_QUANTILE_MAX) return null;
+  const table: number[] = [];
+  for (const point of value) {
+    if (typeof point !== "number" || !Number.isFinite(point) || point <= 0) return null;
+    table.push(point);
+  }
+  return table;
+}
+
 function fit(gaps: number[]): DelayBucket {
-  const fit = fitLognormalToGaps(gaps);
+  const sorted = [...gaps].sort((a, b) => a - b);
+  const fit = fitLognormalToGaps(sorted);
+  const quantileSec = measuredQuantiles(sorted);
   return {
     n: gaps.length,
     mu: fit.mu,
     sigma: fit.sigma,
     medianSec: fit.medianSec,
     p90Sec: fit.p90Sec,
+    ...(quantileSec ? { quantileSec } : {}),
   };
 }
 
@@ -262,9 +357,21 @@ function standardNormal(rng: () => number): number {
   return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
 }
 
-/** Milliseconds. Clamped to 1 second … 6 hours. */
+/**
+ * Milliseconds. Clamped to 1 second … 6 hours.
+ *
+ * The measured inverse CDF wins whenever the bucket has a usable one:
+ * drawing a table point is what lets a reply land on the whole minutes
+ * the records actually land on — the log-normal smooths those away and
+ * its CDF was measured 0.19 away from one persona's record. Buckets
+ * measured before the table was stored keep the old path, so an old
+ * profile samples exactly as it did.
+ */
 export function sampleDelayMs(bucket: DelayBucket, rng: () => number): number {
-  const seconds = Math.exp(bucket.mu + bucket.sigma * standardNormal(rng));
+  const table = usableQuantiles(bucket.quantileSec);
+  const seconds = table
+    ? table[Math.min(table.length - 1, Math.floor(rng() * table.length))]!
+    : Math.exp(bucket.mu + bucket.sigma * standardNormal(rng));
   const clamped = Math.max(1, Math.min(BEHAVIOR_MAX_GAP_SEC, seconds));
   return Math.round(clamped * 1000);
 }
@@ -286,12 +393,14 @@ export function normalizeReplyDelay(value: unknown): DelayBuckets | null {
     if (n > 0 && Number.isFinite(mu) && Number.isFinite(sigma) && sigma >= 0) {
       const medianSec = Number(bucket.medianSec);
       const p90Sec = Number(bucket.p90Sec);
+      const quantileSec = usableQuantiles(bucket.quantileSec);
       buckets[key] = {
         n,
         mu,
         sigma,
         ...(Number.isFinite(medianSec) && medianSec > 0 ? { medianSec } : {}),
         ...(Number.isFinite(p90Sec) && p90Sec > 0 ? { p90Sec } : {}),
+        ...(quantileSec ? { quantileSec } : {}),
       };
     }
   }
