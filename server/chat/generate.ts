@@ -1393,17 +1393,29 @@ function finalizeGenerated(
   plan: TurnPlan,
   input: TurnInput,
 ): { text: string; projection: string[] } {
-  let next = text;
-  let projection: string[] = [];
+  /**
+   * The cap runs first and the projection last.
+   *
+   * The other order was not a fixed point: the projection strips the mark the
+   * bubble really ends on, then the cap cuts the reply back to a sentence
+   * boundary — and a cut can land right after a `？` or `。` the projection had
+   * just taken off the *old* end. The final text then carried terminal
+   * punctuation again, so the deterministic habit the layer exists for was
+   * undone by a later step. Capping first means the projection sees the text
+   * that actually goes out.
+   */
+  const capped = applyLengthCap(text, plan, []);
+  let next = capped.text;
+  let projection: string[] = [...capped.projection];
   if (plan.layersUsed.includes("projection")) {
     const core = fingerprintCoreForTurn(input);
     if (core) {
       const styled = projectStyle(next, core, seededRandom(input.seed));
       next = styled.text;
-      projection = [...styled.applied];
+      projection = [...projection, ...styled.applied];
     }
   }
-  return applyLengthCap(next, plan, projection);
+  return { text: next, projection };
 }
 
 function tighterTokenBudget(plan: number | undefined, requested: number | undefined): number | undefined {

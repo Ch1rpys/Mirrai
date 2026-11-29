@@ -871,6 +871,53 @@ describe("the length cap layer", () => {
     expect(final?.projection).toContain("length_cap");
   });
 
+  it("projects the punctuation the cap exposes (B3.4 fixed point)", async () => {
+    // The projection ran before the cap: the cap then cut the reply back to a
+    // sentence boundary, and a cut could end the final text on a 「。」 the
+    // projection had just removed from the old end. The behaviour the layer
+    // exists for was undone by a later step. Cap first, project last.
+    const withFp = personaWithFingerprint();
+    withFp.styleProfile.fingerprint.endings = {
+      period: 0,
+      ellipsis: 0,
+      question: 0,
+      exclaim: 0,
+      tilde: 0,
+      emoji: 0,
+      particle: 0,
+      other: 1,
+    };
+    withFp.styleProfile.fingerprint.punctuation = {
+      commaPerChar: 0.01,
+      spaceAsComma: 0,
+      ellipsisForms: { unicode: 0, dots: 0, cjkDots: 0 },
+      exclaimRuns: [],
+      questionRuns: [],
+      halfWidthRate: 0.5,
+      markCount: 0,
+    };
+    withFp.styleProfile.fingerprint.laugh = { rate: 0, forms: {}, haRuns: [] };
+    withFp.styleProfile.fingerprint.emoji = { rate: 0.2, perLine: 0, top: [] };
+    const input = {
+      persona: withFp,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "projection:after-cap",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const plan = await planTurn(input);
+    expect(plan.layersUsed).toContain("projection");
+    plan.maxChars = 7;
+    invokeWithProvider.mockResolvedValue("第一句在这里。第二句在这里。");
+    const final = await lastFinal(plan, input);
+    expect(final?.text).toBe("第一句在这里");
+    expect(final?.projection).toContain("length_cap");
+    expect(final?.projection).toContain("strip_period");
+  });
+
   it("projects a period off when the layer is on", async () => {
     const withFp = personaWithFingerprint();
     withFp.styleProfile.fingerprint.endings = {
