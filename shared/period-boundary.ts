@@ -150,6 +150,27 @@ export function eventKnownBy(
   return isOnOrBefore(happenedAt, to);
 }
 
+/**
+ * The narrative fields that cannot be dated, so they cannot be clipped.
+ *
+ * They are distilled from the whole record as prose. The one the
+ * acceptance caught was a persona selected at a stretch that ended
+ * before the cat was adopted, still telling the user the cat's name:
+ * the cut filtered events, people, stances and memories, but the
+ * undated self-description ("养了一只叫吨吨的猫") went into the prompt
+ * whole. A pure prompt builder cannot tell which sentence in a
+ * paragraph is from when, so in a selected stretch those paragraphs
+ * are left out; what is left is the voice (personality, speaking
+ * style, catchphrases) and the dated material that was clipped above.
+ */
+const UNDATED_NARRATIVE_FIELDS = [
+  "memories",
+  "touchingMoments",
+  "loveLanguage",
+  "conflictStyle",
+  "attachmentStyle",
+] as const;
+
 export function personaAsOfPeriod<T extends {
   togetherTo?: string | null;
   personaData?: unknown;
@@ -161,24 +182,26 @@ export function personaAsOfPeriod<T extends {
   const to = periodToInstant(period?.to, timeZone);
   if (!to) return persona;
   const data = (persona.personaData ?? {}) as Record<string, unknown>;
+  const filtered: Record<string, unknown> = {
+    ...data,
+    lifeEvents: normalizeLifeEvents(data.lifeEvents).filter((row) =>
+      knownByFirstEvidence(row.evidence, [], to),
+    ),
+    people: normalizePeople(data.people).filter((row) =>
+      knownByFirstEvidence(row.evidence, [], to),
+    ),
+    stances: normalizeStances(data.stances).filter((row) =>
+      knownByFirstEvidence(row.evidence, [], to),
+    ),
+    lexicon: normalizeLexicon(data.lexicon).filter((row) =>
+      knownByFirstEvidence(row.evidence, [row.firstAt], to),
+    ),
+  };
+  for (const field of UNDATED_NARRATIVE_FIELDS) delete filtered[field];
   return {
     ...persona,
     togetherTo: clipTogetherTo(persona.togetherTo, to, timeZone) || null,
-    personaData: {
-      ...data,
-      lifeEvents: normalizeLifeEvents(data.lifeEvents).filter((row) =>
-        knownByFirstEvidence(row.evidence, [], to),
-      ),
-                      people: normalizePeople(data.people).filter((row) =>
-        knownByFirstEvidence(row.evidence, [], to),
-      ),
-      stances: normalizeStances(data.stances).filter((row) =>
-        knownByFirstEvidence(row.evidence, [], to),
-      ),
-      lexicon: normalizeLexicon(data.lexicon).filter((row) =>
-        knownByFirstEvidence(row.evidence, [row.firstAt], to),
-      ),
-    },
+    personaData: filtered,
   };
 }
 
