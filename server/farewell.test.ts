@@ -97,6 +97,11 @@ function persona(overrides: Record<string, any> = {}) {
     emotionalState: "warm",
     llmProvider: null,
     personaData: { personality: "温柔", speakingStyle: "口语" },
+    // The prompt renders "now" in the persona's time zone; without one it
+    // falls back to the host TZ and the snapshot differs between a
+    // developer machine in Asia/Shanghai and CI in UTC. 12:00Z is 20:00
+    // there, which is the 傍晚 the snapshot was written for.
+    timezone: "Asia/Shanghai",
     ...overrides,
   } as any;
 }

@@ -49,8 +49,6 @@ describe.skipIf(!DATABASE_URL)("exemplars from the index against the old path", 
           personaId,
           userId,
           userMessage: question,
-          now: new Date("2024-11-01T12:00:00.000Z"),
-          timeZone: "Asia/Shanghai",
         });
         expect(newFound).not.toBeNull();
         const oldIds = oldFound.map((item) => item.id);
