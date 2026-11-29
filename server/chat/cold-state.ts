@@ -1,0 +1,304 @@
+/**
+ * The cold stretch between a landmine and the repair, kept across turns.
+ *
+ * The records have a shape the mood layer cannot reproduce on its own: a
+ * line about the ex, the late night, or the game opens a cold stretch
+ * that lasts hours or days. The person answers in one or two characters,
+ * or not at all, and does not thaw until somebody says sorry — often the
+ * persona itself, but not immediately.
+ *
+ * The generation used to reproduce only the first turn of it. A trigger
+ * line made the model answer 「哦」 once; the next turn the same
+ * persona was warm and caring again. The emotion classifier re-reads
+ * each exchange from scratch, and the "lines from when you went cold"
+ * material in the prompt is evidence, not an instruction, so nothing
+ * carried the state.
+ *
+ * This module is that missing session state, as a deterministic read of
+ * the recent transcript: the last assistant replies are one to three
+ * characters or silence, the line that opened the stretch is inside the
+ * last few messages, and nobody has made up since. Callers turn an
+ * active stretch into a cold plan; they do not ask the model to stay
+ * cold and hope.
+ *
+ * The words are input, not copy: they are matched against what the user
+ * typed. `i18n:allow-input`.
+ */
+import { toSimplified } from "@shared/han-normalize";
+
+/** How many assistant turns one stretch may stay cold before it is capped. */
+export const COLD_MAX_TURNS = 6;
+/** How many messages before the first cold reply the opening line may be. */
+export const COLD_TRIGGER_WINDOW = 6;
+/** A reply this short (in characters) is a cold reply, not a sentence. */
+export const COLD_REPLY_MAX_CHARS = 3;
+/** How much of the transcript is read to find a stretch. */
+export const COLD_HISTORY_LIMIT = 40;
+
+/**
+ * The four landmine families, and the words a fight uses.
+ *
+ * The records put the opening in the user's own words; there is no
+ * label to read at generation time. These are the same families the
+ * corpus mines: the ex (前任/相亲), coming home late without saying so,
+ * gaming at night and ignoring them, and the words a fight is spoken
+ * with. The list is deliberately about the subject, not about mood: a
+ * short tired reply to 「今天好累」 is not a fight.
+ */
+// i18n:allow-input — matched against what the user typed.
+export const COLD_TRIGGER_RE =
+  /(前任|前女友|前男友|前妻|前夫|初恋|相亲|介绍对象|前同事|结婚照|晚归|不报备|没报备|报备|这么晚|几点回|才回来|才回|去哪了|打游戏|游戏|半夜|凌晨|熬夜|冷战|吵架|吵过|吵了|不理我|不理你|别理我|生气|气死|气人|滚|分手|翻脸|骗我|凶我)/;
+
+/**
+ * The words that end a stretch: an apology from either side, or the
+ * acceptance of one. The profile's own `repairLines` are checked too, so
+ * a measured line such as 「我错了」 is a repair even when it does not
+ * carry one of these words.
+ */
+// i18n:allow-input — matched against what was said.
+export const COLD_REPAIR_RE =
+  /(对不起|抱歉|我错了|是我不好|是我的错|我的错|怪我|原谅我|原谅你|别生气|别气了|消消气|不气了|不要生气|我道歉|和好|哄你|哄我|sorry)/i;
+
+const NON_REPLY_KINDS = new Set(["pat", "recall", "sticker"]);
+
+export interface ColdMessage {
+  role: string;
+  content: string;
+  origin?: string | null;
+  metadata?: unknown;
+  emotionalState?: string | null;
+}
+
+export type ColdExitReason =
+  | "no-history"
+  | "no-cold-reply"
+  | "no-trigger"
+  | "repaired"
+  | "user-repair"
+  | "cap";
+
+export type ColdRun =
+  | {
+      active: true;
+      /** Consecutive cold assistant replies ending at the newest one. */
+      turns: number;
+      /** The user line that opened the stretch. */
+      trigger: string;
+      /** The newest cold reply's words, when it had any. */
+      lastColdText: string | null;
+    }
+  | {
+      active: false;
+      reason: ColdExitReason;
+      turns: number;
+    };
+
+function normalized(text: unknown): string {
+  return toSimplified(String(text ?? "")).trim();
+}
+
+/** Characters, not UTF-16 units: an emoji or a surrogate pair counts once. */
+export function replyLength(text: unknown): number {
+  return Array.from(normalized(text).replace(/\s+/g, "")).length;
+}
+
+function metadataOf(row: ColdMessage): Record<string, unknown> | null {
+  return row.metadata && typeof row.metadata === "object"
+    ? (row.metadata as Record<string, unknown>)
+    : null;
+}
+
+/** The app's silence state, stored as a system notice with its own marker. */
+export function isSilenceReply(row: ColdMessage): boolean {
+  if (row.role !== "assistant") return false;
+  const meta = metadataOf(row);
+  if (meta?.sampledAct === "silence") return true;
+  return row.origin === "system-notice" && meta?.kind === "silence";
+}
+
+/** A row that is the persona's own words, not a pat, a recall or a sticker. */
+function isAssistantReply(row: ColdMessage): boolean {
+  if (row.role !== "assistant") return false;
+  const kind = metadataOf(row)?.kind;
+  return !(typeof kind === "string" && NON_REPLY_KINDS.has(kind));
+}
+
+/** One to three characters, or the silence state. */
+export function isColdReply(row: ColdMessage): boolean {
+  if (isSilenceReply(row)) return true;
+  if (!isAssistantReply(row)) return false;
+  const length = replyLength(row.content);
+  return length > 0 && length <= COLD_REPLY_MAX_CHARS;
+}
+
+/** Whether this line says sorry; measured repair lines count as well. */
+export function isRepairLine(text: unknown, repairLines: string[] = []): boolean {
+  const said = normalized(text);
+  if (!said) return false;
+  if (COLD_REPAIR_RE.test(said)) return true;
+  const bare = said.replace(/[。！!？?，,、；;：:\s]+$/u, "");
+  for (const raw of repairLines) {
+    const line = normalized(raw).replace(/[。！!？?，,、；;：:\s]+$/u, "");
+    if (line.length >= 2 && (bare === line || bare.includes(line))) return true;
+  }
+  return false;
+}
+
+/** Whether the current user line is itself the repair that ends a stretch. */
+export function isUserRepair(text: unknown): boolean {
+  const said = normalized(text);
+  if (!said) return false;
+  return COLD_REPAIR_RE.test(said);
+}
+
+/** Whether a user line is one of the trigger families this run can start from. */
+export function isColdTrigger(text: unknown): boolean {
+  const said = normalized(text);
+  return said.length > 0 && COLD_TRIGGER_RE.test(said);
+}
+
+/**
+ * Reads the transcript for an active cold stretch.
+ *
+ * The walk is backwards from the newest message: every assistant reply
+ * that is cold counts, until one is not a cold reply. A silence row is a
+ * cold reply; a pat, a recall or a sticker is skipped, not counted. The
+ * opening line has to be within `COLD_TRIGGER_WINDOW` messages before the
+ * first cold reply, and a repair after it — from either side — ends the
+ * stretch. `turns >= maxTurns` reports `cap` so the caller can close the
+ * stretch instead of thinning it indefinitely.
+ */
+export function detectColdRun(params: {
+  messages: ColdMessage[];
+  userMessage?: string;
+  repairLines?: string[];
+  maxTurns?: number;
+}): ColdRun {
+  const messages = Array.isArray(params.messages) ? params.messages : [];
+  const repairLines = params.repairLines ?? [];
+  const maxTurns = Math.max(1, params.maxTurns ?? COLD_MAX_TURNS);
+  const inactive = (reason: ColdExitReason, turns = 0): ColdRun => ({
+    active: false,
+    reason,
+    turns,
+  });
+
+  /**
+   * Their apology ends the stretch before any counting: it is the one
+   * thing that lets the persona be warm again on its own terms.
+   */
+  if (isUserRepair(params.userMessage)) return inactive("user-repair");
+
+  let turns = 0;
+  let firstCold = -1;
+  let lastColdText: string | null = null;
+  let last = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const row = messages[i]!;
+    if (isSilenceReply(row)) {
+      turns += 1;
+      if (last < 0) {
+        last = i;
+        lastColdText = null;
+      }
+      firstCold = i;
+      continue;
+    }
+    if (!isAssistantReply(row)) continue;
+    if (!isColdReply(row)) break;
+    turns += 1;
+    if (last < 0) {
+      last = i;
+      lastColdText = normalized(row.content) || null;
+    }
+    firstCold = i;
+  }
+  if (turns === 0 || firstCold < 0) return inactive("no-cold-reply");
+
+  /**
+   * The opening line is looked for before the newest cold reply, as far
+   * back as the start of this cold run plus the window. Searching from
+   * the run's start would miss the ordinary case where the reply before
+   * the trigger —「在的」— is itself only two characters and therefore
+   * counted as cold.
+   */
+  const windowStart = Math.max(0, firstCold - COLD_TRIGGER_WINDOW);
+  let triggerIndex = -1;
+  let trigger = "";
+  for (let i = last - 1; i >= windowStart; i--) {
+    const row = messages[i]!;
+    if (row.role === "user" && isColdTrigger(row.content)) {
+      triggerIndex = i;
+      trigger = normalized(row.content);
+      break;
+    }
+  }
+  if (triggerIndex < 0) return inactive("no-trigger", turns);
+
+  /**
+   * Only the cold replies after the opening line are this stretch. A
+   * short greeting from before it is not.
+   */
+  let stretch = 0;
+  for (let i = last; i > triggerIndex; i--) {
+    const row = messages[i]!;
+    if (isSilenceReply(row)) {
+      stretch += 1;
+      continue;
+    }
+    if (!isAssistantReply(row)) continue;
+    if (!isColdReply(row)) break;
+    stretch += 1;
+  }
+  turns = Math.max(1, stretch);
+
+  for (let i = triggerIndex + 1; i < messages.length; i++) {
+    const row = messages[i]!;
+    if (isAssistantReply(row) && isRepairLine(row.content, repairLines)) {
+      return inactive("repaired", turns);
+    }
+  }
+
+  if (turns >= maxTurns) return inactive("cap", turns);
+  return { active: true, turns, trigger, lastColdText };
+}
+
+/**
+ * The line a cold turn says, in order of preference.
+ *
+ * The profile's own measured cold lines come first — they are the
+ * persona's words — but only when one to three characters long, because
+ * anything longer is a sentence, not a freeze. When the records kept no
+ * such line (the miner only keeps lines that end in a period, and a
+ * one-character reply does not), the newest cold reply from this very
+ * conversation is repeated: the persona already chose that word. No
+ * words at all is not a failure — the caller answers with silence.
+ */
+export function coldLineFor(
+  run: Extract<ColdRun, { active: true }>,
+  coldLines: string[] = [],
+): string | null {
+  const measured = coldLines
+    .map((line) => normalized(line))
+    .filter((line) => line.length > 0 && replyLength(line) <= COLD_REPLY_MAX_CHARS);
+  if (measured.length > 0) return measured[run.turns % measured.length]!;
+  if (run.lastColdText && replyLength(run.lastColdText) <= COLD_REPLY_MAX_CHARS) {
+    return run.lastColdText;
+  }
+  return null;
+}
+
+/**
+ * The persona's own repair line, for the turn the cap is reached.
+ *
+ * The records have the persona apologise first more often than the user
+ * does; closing the stretch with one of the measured lines is the way
+ * the freeze actually ended.
+ */
+export function repairLineFor(repairLines: string[] = []): string | null {
+  for (const raw of repairLines) {
+    const line = normalized(raw);
+    if (line) return line;
+  }
+  return null;
+}

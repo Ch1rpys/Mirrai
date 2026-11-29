@@ -77,6 +77,14 @@ import {
 } from "@shared/conflicts";
 import { normalizeEmotionDynamics } from "@shared/emotion-dynamics";
 import {
+  COLD_HISTORY_LIMIT,
+  COLD_MAX_TURNS,
+  coldLineFor,
+  detectColdRun,
+  repairLineFor,
+  type ColdMessage,
+} from "./cold-state";
+import {
   CLOSER_PROMPT_MAX,
   normalizeSessionProfile,
   shouldClose,
@@ -124,6 +132,12 @@ export interface TurnInput {
     mediaUrl?: string | null;
     timestamp?: Date | string | null;
     metadata?: unknown;
+    /**
+     * The stored origin, when the caller has the database rows. A silence
+     * turn is stored as a system notice; the session-level cold mode reads
+     * it back as a cold reply rather than as the persona's words.
+     */
+    origin?: string | null;
   }>;
   now: Date;
   locale: Locale;
@@ -267,6 +281,24 @@ export interface TurnPlan {
   closingConditions?: ClosingConditions;
   /** Confirmed routine window this clock is inside. */
   routine?: string;
+  /**
+   * The session is inside a cold stretch this turn, and this plan was
+   * decided by it rather than by the model (B4.5).
+   *
+   * The defect it fixes is a cold stretch that lasted exactly one turn:
+   * the trigger line made the model answer 「哦」 once, and the very next
+   * turn was warm again, while the records stay cold until a repair. The
+   * flag is how measurement tells a forced cold turn from an ordinary
+   * short reply.
+   */
+  cold?: {
+    /** Consecutive cold replies including this turn's, from the trigger line. */
+    turns: number;
+    /** The user line that opened the stretch (missing on the capped turn). */
+    trigger?: string;
+    /** This turn closes the stretch with the persona's own repair line. */
+    repair?: boolean;
+  };
 }
 
 function periodForTurn(
@@ -476,6 +508,61 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
    * property, not the turn's.
    */
   const logitBiasOn = Boolean(layers.logitBias && structuredOutputDataFor(input.persona));
+
+  /**
+   * A cold stretch is session state, not a mood (B4.5).
+   *
+   * It runs before the act the sampler drew and before the ritual table:
+   * while it lasts the persona answers one to three characters or not at
+   * all, does not explain itself and does not start caring. Six turns is
+   * the cap, and the measured repair line closes it when there is one;
+   * an apology from the user, or a repair line already said, ends the
+   * stretch in `detectColdRun` before this block.
+   */
+  const coldTurn = await coldModeTurnFor(input, layers.emotionInertia);
+  if (coldTurn) {
+    const coldLayers = withMeasuredLayers(
+      layersUsed,
+      {},
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    );
+    const coldMeta = coldTurn.cold;
+    if (coldTurn.line == null) {
+      return {
+        kind: "silence",
+        sampledAct: "silence",
+        ...actMeta,
+        messages: [],
+        layersUsed: coldLayers,
+        exemplarIds: [],
+        seedRecordIds: [],
+        recalled: [],
+        rng,
+        cold: coldMeta,
+      };
+    }
+    return {
+      kind: "ritual",
+      sampledAct,
+      ...actMeta,
+      ritual: { trigger: coldMeta.repair ? "cold-repair" : "cold", reply: coldTurn.line },
+      messages: [],
+      layersUsed: coldLayers,
+      exemplarIds: [],
+      seedRecordIds: [],
+      recalled: [],
+      rng,
+      cold: coldMeta,
+    };
+  }
 
   if (sampled?.act === "silence" && timingEnabled && !input.exclude && !conflictTurn.forceRepair) {
     return {
@@ -1431,6 +1518,75 @@ function conflictMaterialForTurn(
     triggerLines,
     forceRepair,
   };
+}
+
+export interface ColdTurnDecision {
+  cold: NonNullable<TurnPlan["cold"]>;
+  /** The line this turn says. `null` is a silence turn. */
+  line: string | null;
+}
+
+/**
+ * The session-level cold stretch for this turn, if one is active (B4.5).
+ *
+ * The read only runs for a persona whose records measured the behaviour:
+ * a conflict profile or a trigger table. Without that evidence an
+ * ordinary short reply —「嗯」 to「吃饭了吗」— is not a fight, and no
+ * session state is imposed on a persona that never had one.
+ *
+ * The transcript is the caller's `history` when it has one, and the
+ * stored conversation otherwise. Chat leaves `history` empty because the
+ * prompt builder reads the conversation itself, so the database read is
+ * the production path; the evaluation and group turns are excluded before
+ * it happens.
+ */
+async function coldModeTurnFor(
+  input: TurnInput,
+  enabled: boolean,
+): Promise<ColdTurnDecision | null> {
+  if (!enabled) return null;
+  if (input.exclude || input.providedHistoryOnly) return null;
+  if (input.forcedAct || input.sceneOverlay) return null;
+  const profile = effectiveStyleProfile(input.persona);
+  const conflict = normalizeConflictProfile(profile.conflict);
+  const triggers = normalizeTriggers(profile.triggers) ?? [];
+  if (!conflict && triggers.length === 0) return null;
+  let messages: ColdMessage[] = input.history;
+  if (messages.length === 0) {
+    try {
+      const rows = await db.getMessagesByPersonaId(
+        input.persona.id,
+        input.userId,
+        COLD_HISTORY_LIMIT,
+      );
+      messages = Array.isArray(rows) ? (rows as ColdMessage[]) : [];
+    } catch {
+      messages = [];
+    }
+  }
+  const run = detectColdRun({
+    messages,
+    userMessage: input.userMessage,
+    repairLines: conflict?.repairLines ?? [],
+    maxTurns: COLD_MAX_TURNS,
+  });
+  if (run.active) {
+    return {
+      cold: { turns: run.turns + 1, trigger: run.trigger },
+      line: coldLineFor(run, conflict?.coldLines ?? []),
+    };
+  }
+  /**
+   * The cap closes the stretch the way the records usually did: the
+   * persona says the measured repair line. A persona with no measured
+   * repair line has no words to end it with, so the cap simply lets the
+   * ordinary warm generation take over.
+   */
+  if (run.reason === "cap") {
+    const repair = repairLineFor(conflict?.repairLines ?? []);
+    if (repair) return { cold: { turns: run.turns + 1, repair: true }, line: repair };
+  }
+  return null;
 }
 
 function sinceStamp(persona: { emotionalStateSince?: Date | string | null }): { at: number; iso: string } | null {

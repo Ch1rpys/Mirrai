@@ -3663,3 +3663,207 @@ describe("the shape grammar layer", () => {
     expect(replyOptions().extraBody).toBeUndefined();
   });
 });
+
+describe("the session-level cold stretch (B4.5)", () => {
+  /**
+   * i18n:allow-input — fixture lines, not copy the app writes.
+   */
+  const TRIGGER = "我前男友居然结婚了，你说巧不巧";
+  const REPAIR = "我错了";
+
+  function coldPathPersona(state = "distant") {
+    const row = persona();
+    row.emotionalState = state;
+    row.emotionalStateSince = new Date(NOW.getTime() - 30 * 60_000);
+    row.personaData = { personality: "温柔" };
+    row.styleProfile = {
+      version: 1,
+      measuredAt: NOW.toISOString(),
+      recordsVersion: "80:80",
+      conflict: {
+        episodes: 6,
+        durationMin: { median: 300, p25: 240, p75: 360, all: [180, 300, 480] },
+        repairBy: { them: 4, me: 2 },
+        repairAcceptRate: 1,
+        repairLines: [REPAIR],
+        coldLines: [],
+      },
+      triggers: [
+        {
+          userAct: "other",
+          to: "distant",
+          n: 6,
+          examples: [{ text: TRIGGER }],
+        },
+      ],
+    };
+    return row;
+  }
+
+  function inputFor(overrides: Record<string, unknown>) {
+    return {
+      persona: coldPathPersona(),
+      userId: 1,
+      userMessage: "你怎么了，不说话",
+      history: [
+        { role: "assistant" as const, content: "在的" },
+        { role: "user" as const, content: TRIGGER },
+        { role: "assistant" as const, content: "哦" },
+      ],
+      now: NOW,
+      locale: "zh" as const,
+      seed: "cold:turn",
+      ...overrides,
+    };
+  }
+
+  it("stays cold on the turn after a landmine went cold", async () => {
+    const plan = await planTurn(inputFor({}));
+    expect(plan.cold?.turns).toBe(2);
+    expect(plan.kind).toBe("ritual");
+    expect(plan.ritual?.reply).toBe("哦");
+    expect(plan.layersUsed).toContain("emotionInertia");
+  });
+
+  it("stays cold for the turns after that, not only one", async () => {
+    const plan = await planTurn(
+      inputFor({
+        userMessage: "你说话啊",
+        history: [
+          { role: "assistant" as const, content: "在的" },
+          { role: "user" as const, content: TRIGGER },
+          { role: "assistant" as const, content: "哦" },
+          { role: "user" as const, content: "你怎么了，不说话" },
+          { role: "assistant" as const, content: "哦" },
+        ],
+        seed: "cold:turn-2",
+      }),
+    );
+    expect(plan.cold?.turns).toBe(3);
+    expect(plan.kind).toBe("ritual");
+    expect(plan.ritual?.reply).toBe("哦");
+  });
+
+  it("answers with silence when the persona only went quiet", async () => {
+    const plan = await planTurn(
+      inputFor({
+        userMessage: "你怎么了",
+        history: [
+          { role: "assistant" as const, content: "在的" },
+          { role: "user" as const, content: TRIGGER },
+          {
+            role: "assistant" as const,
+            content: "TA 这会儿没回",
+            origin: "system-notice",
+            metadata: { sampledAct: "silence" },
+          },
+        ],
+        seed: "cold:silence",
+      }),
+    );
+    expect(plan.cold?.turns).toBe(2);
+    expect(plan.kind).toBe("silence");
+  });
+
+  it("thaws for a user apology", async () => {
+    const plan = await planTurn(
+      inputFor({ userMessage: "对不起，我不该提他的，别生气了好不好", seed: "cold:apology" }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+    expect(String(plan.messages[0]?.content ?? "")).toContain("温柔");
+  });
+
+  it("thaws when the persona already said its repair line", async () => {
+    const plan = await planTurn(
+      inputFor({
+        userMessage: "那就好",
+        history: [
+          { role: "assistant" as const, content: "在的" },
+          { role: "user" as const, content: TRIGGER },
+          { role: "assistant" as const, content: "哦" },
+          { role: "user" as const, content: "还在生气吗" },
+          { role: "assistant" as const, content: REPAIR },
+        ],
+        seed: "cold:repaired",
+      }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+
+  it("is capped, and the capped turn says the measured repair line", async () => {
+    const history: Array<Record<string, unknown>> = [
+      { role: "assistant" as const, content: "在的" },
+      { role: "user" as const, content: TRIGGER },
+      { role: "assistant" as const, content: "哦" },
+    ];
+    for (let i = 0; i < 5; i++) {
+      history.push({ role: "user" as const, content: "你说话啊" });
+      history.push({ role: "assistant" as const, content: "哦" });
+    }
+    const plan = await planTurn(
+      inputFor({ userMessage: "你说话啊", history: history as never, seed: "cold:cap" }),
+    );
+    expect(plan.cold?.repair).toBe(true);
+    expect(plan.kind).toBe("ritual");
+    expect(plan.ritual?.reply).toBe(REPAIR);
+
+    // The next turn reads the repair line back and is warm again.
+    const next = await planTurn(
+      inputFor({
+        userMessage: "那我晚上做你爱吃的",
+        history: [...history, { role: "user" as const, content: "你说话啊" }, { role: "assistant" as const, content: REPAIR }] as never,
+        seed: "cold:after-cap",
+      }),
+    );
+    expect(next.cold).toBeUndefined();
+    expect(next.kind).toBe("model");
+  });
+
+  it("leaves an ordinary short reply alone when no trigger opened it", async () => {
+    const plan = await planTurn(
+      inputFor({
+        userMessage: "吃了没",
+        history: [
+          { role: "assistant" as const, content: "在的" },
+          { role: "user" as const, content: "吃饭了吗" },
+          { role: "assistant" as const, content: "嗯" },
+        ],
+        seed: "cold:no-trigger",
+      }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+
+  it("leaves a persona without a measured conflict profile alone", async () => {
+    const plain = persona();
+    const plan = await planTurn({
+      persona: plain,
+      userId: 1,
+      userMessage: "你怎么了",
+      history: [
+        { role: "assistant" as const, content: "在的" },
+        { role: "user" as const, content: TRIGGER },
+        { role: "assistant" as const, content: "哦" },
+      ],
+      now: NOW,
+      locale: "zh",
+      seed: "cold:other-persona",
+    });
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+
+  it("is off when the emotion-inertia layer is off", async () => {
+    const plan = await planTurn(
+      inputFor({
+        seed: "cold:layer-off",
+        layerOverrides: layerOverridesForEval({ without: ["emotionInertia"] }),
+      }),
+    );
+    expect(plan.cold).toBeUndefined();
+    expect(plan.kind).toBe("model");
+  });
+});
