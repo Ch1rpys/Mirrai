@@ -123,12 +123,20 @@ export function measureMirror(
       const theirs = turns[index + 1] as unknown as MirrorRow[];
       const last = mine[mine.length - 1];
       const text = last?.content?.trim() ?? "";
+      if (mine[0]?.role !== "user" || theirs[0]?.role !== "assistant") continue;
+      /**
+       * The examples are the user's own lines.
+       *
+       * The ids were collected before the role check, so a text the
+       * other person also uses ("嗯", "早。") pointed its examples at
+       * their turns: the page said "you reply 早。 28 times" and the
+       * links opened the persona's 早。, not the user's.
+       */
       if (last?.id != null) {
         const ids = shortIds.get(text) ?? [];
         if (!ids.includes(last.id)) ids.push(last.id);
         shortIds.set(text, ids);
       }
-      if (mine[0]?.role !== "user" || theirs[0]?.role !== "assistant") continue;
       if (charsOf(text) === 0 || charsOf(text) > SHORT_MAX_CHARS) continue;
       const state = theirs[0]?.emotion ?? null;
       if (state) {

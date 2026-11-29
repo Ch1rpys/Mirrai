@@ -34,6 +34,20 @@ describe("measureMirror", () => {
     expect(uh!.exampleIds.length).toBeGreaterThan(0);
   });
 
+  it("points a short reply's examples at the user's own lines", () => {
+    // The persona also says "嗯" in this fixture (distant replies). The
+    // example ids used to include those turns.
+    const source = rows();
+    const byId = new Map(source.map((row) => [row.id, row]));
+    const mirror = measureMirror(source, { personaTimeZone: "Asia/Shanghai" });
+    for (const entry of mirror!.shortReplies) {
+      expect(entry.exampleIds.length).toBeGreaterThan(0);
+      for (const id of entry.exampleIds) {
+        expect(byId.get(id)?.role).toBe("user");
+      }
+    }
+  });
+
   it("counts who repairs first from the episodes", () => {
     const mirror = measureMirror(rows(), { personaTimeZone: "Asia/Shanghai" });
     expect(mirror!.repairBy).toEqual({ me: 2, them: 4 });
