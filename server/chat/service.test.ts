@@ -2241,6 +2241,57 @@ describe("runConversation", () => {
     expect(stored?.[0].content).toContain("我确实看见了");
   });
 
+  it("does not append the app's caring notes to a cold turn", async () => {
+    /**
+     * The cold plan answers with one character. The check-in, the care
+     * note and the trajectory note are the app's words, and appending
+     * them to that reply is proactive care — the one thing a cold
+     * stretch does not do. It also made the stored reply long, so the
+     * next turn could no longer read the stretch as active.
+     */
+    getLatestGraduationAssessment.mockResolvedValue({
+      createdAt: new Date(),
+      trajectory: "worsening",
+    });
+    getMessagesByPersonaId.mockResolvedValue([
+      { id: 1, role: "user", content: "我前男友居然结婚了，你说巧不巧" },
+      { id: 2, role: "assistant", content: "哦", emotionalState: "distant" },
+    ]);
+    const frozen = persona({
+      emotionalState: "distant",
+      emotionalStateSince: new Date(Date.now() - 30 * 60_000),
+    });
+    frozen.styleProfile = {
+      version: 1,
+      measuredAt: new Date().toISOString(),
+      recordsVersion: "80:80",
+      conflict: {
+        episodes: 6,
+        durationMin: { median: 300, p25: 240, p75: 360, all: [180, 300, 480] },
+        repairBy: { them: 4, me: 2 },
+        repairAcceptRate: 1,
+        repairLines: ["我错了"],
+        coldLines: [],
+      },
+      triggers: [{ userAct: "other", to: "distant", n: 6, examples: [{ text: "我前男友居然结婚了" }] }],
+    };
+
+    for await (const _ of runConversation({
+      persona: frozen,
+      userId: 1,
+      message: "你怎么了，不说话",
+      mode: "once",
+      locale: "zh",
+      now: new Date(),
+    })) {
+      // Drain the generator.
+    }
+
+    const stored = createMessage.mock.calls.find((c) => c[0].role === "assistant");
+    expect(stored?.[0].content).toBe("哦");
+    expect(stored?.[0].content).not.toContain("我确实看见了");
+  });
+
   it("gives the care note a translation key and the client's language", async () => {
     const now = new Date("2026-01-15T12:00:00Z");
     getSessionStartAt.mockResolvedValue(new Date(now.getTime() - 3 * 60 * 60 * 1000));

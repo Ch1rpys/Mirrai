@@ -2487,10 +2487,22 @@ async function* runConversationTurn(
   // Even a partial answer is kept — half a sentence is still worth more than
   // nothing when the user is waiting.
   const baseText = replyText || copy(locale, "prompt.silence");
-  const appended = [gentleCheckIn, careNote?.text].filter((part): part is string => !!part);
+  /**
+   * A cold stretch does not get the app's caring notes (B4.5).
+   *
+   * The plan answered with one character or with the measured repair
+   * line; appending a check-in, a care note or the trajectory note turns
+   * that into exactly what the cold state is not — proactive care. It
+   * also broke the state itself: the stored reply was no longer short,
+   * so the next turn read the stretch as already over.
+   */
+  const coldTurn = Boolean(plan.cold);
+  const appended = coldTurn
+    ? []
+    : [gentleCheckIn, careNote?.text].filter((part): part is string => !!part);
   // A worsening trajectory is only worth mentioning when the persona is not
   // already saying something caring — two notes in one reply is a lecture.
-  if (worsening && !careNote) {
+  if (worsening && !careNote && !coldTurn) {
     appended.push(worseningTrajectoryNote(locale));
   }
   const finalText = appended.length > 0 ? `${baseText}\n\n${appended.join("\n\n")}` : baseText;
@@ -3077,7 +3089,7 @@ async function* runConversationTurn(
   // The streaming path already emitted the reply text; the check-in and the
   // care note have to be pushed as well so the user sees the same thing
   // either way.
-  if (gentleCheckIn) {
+  if (gentleCheckIn && !plan.cold) {
     yield { type: "delta", text: `\n\n${gentleCheckIn}` };
   }
   /**
@@ -3091,10 +3103,10 @@ async function* runConversationTurn(
    * end and the record did not — and every message of the day was two
    * lines apart from itself.
    */
-  if (careNote?.text) {
+  if (careNote?.text && !plan.cold) {
     yield { type: "delta", text: `\n\n${careNote.text}` };
   }
-  if (worsening && !careNote) {
+  if (worsening && !careNote && !plan.cold) {
     yield { type: "delta", text: `\n\n${worseningTrajectoryNote(locale)}` };
   }
 
