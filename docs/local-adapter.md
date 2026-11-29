@@ -205,7 +205,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 
 ## 五、测试与机器验收
 
-### 5.1 单元/结构测试（HEAD 实测 **242 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
+### 5.1 单元/结构测试（HEAD 实测 **248 通过** + 2 个带库跳过；另有 `prompt-layout.test.ts` 13 与 `chat/service.test.ts` 113 覆盖提示词接线）
 
 | 文件 | 通过数 | 覆盖 |
 |---|---|---|
@@ -228,6 +228,7 @@ pnpm eval -- --unlock-check --persona <id> --user <id>
 | `server/adapter/acceleration.test.ts` | 8 | CUDA/AMD 计划、无 runtime/无 uv/无 GPU 的拒绝、临时层验证后提升、验证失败回退、卸载 |
 | `server/adapter/jobs.test.ts` | 5 | 进度/日志/成功/失败/取消、重启后 running 快照变 failed、列表顺序 |
 | `server/adapter/training-service.test.ts` | 4 | 未下载模型、未批准、未知模型、已移除 llama.cpp 路线的拒绝 |
+| `server/adapter/server-manager.test.ts` | 5 | 后台启动/健康检查后 running、同一分身不重复启动、换分身停旧服务、没有适配器/子进程早退的失败、停止 |
 | `client/src/components/v6/AdapterSettings.test.tsx` | 3 | 三步说明与机器摘要、下载线路切换、GPU 安装确认 |
 | `server/llm/fallback-provider.test.ts` | 11 | 主用成功/失败/双失败、流式「发出前才回退」、用量归属、转录、`skipPrimary`（带图请求直接走原模型，不算失败） |
 | `server/adapter/training-config.test.ts` | 10 | 配置键、步数上限、无记录原文、YAML 引号、命令生成、llama.cpp 路线 |
