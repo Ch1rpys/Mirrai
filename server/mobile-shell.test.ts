@@ -5,11 +5,12 @@ import path from "node:path";
 /**
  * The phone shells (C8.8).
  *
- * They cannot be built on this machine — no Apple/Google accounts, no
- * signing, no real phone — so what is guarded here is the part that can
- * be wrong in a review: the files exist, the two platforms really carry
- * a WebView and the push plumbing, the bridge names match the web side,
- * the app only loads HTTPS, no secret or tracking SDK is committed, and
+ * Both shells have been built and launched on a Simulator/emulator (see
+ * docs/native-shells.md), but neither has been signed for or run on a real
+ * phone, and no real APNs/FCM push has been delivered. What is guarded here is
+ * the part that can be wrong in a review: the files exist, the two platforms
+ * really carry a WebView and the push plumbing, the bridge names match the web
+ * side, the app only loads HTTPS, no secret or tracking SDK is committed, and
  * the documentation says honestly what has not been verified.
  */
 
@@ -20,8 +21,20 @@ function read(relative: string): string {
   return readFileSync(path.join(ROOT, relative), "utf8");
 }
 
+/**
+ * Generated output is not source.
+ *
+ * A real Android build writes .class/.dex files under mobile/android/app/build,
+ * a real Xcode build writes DerivedData and a generated .xcodeproj; scanning
+ * those for vendor names or "committed secrets" only produces false positives
+ * (a dex file containing the string "sEntry" was the first one). Only the
+ * checked-in sources are meant to be inspected here.
+ */
+const GENERATED_DIRECTORIES = new Set(["build", ".gradle", "DerivedData", "xcuserdata", ".idea"]);
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
+    if (GENERATED_DIRECTORIES.has(entry) || entry.endsWith(".xcodeproj")) continue;
     const full = path.join(dir, entry);
     if (statSync(full).isDirectory()) walk(full, out);
     else out.push(full);
