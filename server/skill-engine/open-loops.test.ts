@@ -16,6 +16,15 @@ describe("unfinished business", () => {
     expect(mined[0].evidence[0].snippet).toContain("改天一起吃饭");
   });
 
+  it("writes the evidence stamp as ISO so the editor can save it back", () => {
+    const mined = mineOpenLoops({
+      messages: [
+        { role: "user", content: "改天一起吃饭", timestamp: new Date("2026-01-01T08:00:00Z") },
+      ],
+    });
+    expect(mined[0]?.evidence[0]?.at).toBe("2026-01-01T08:00:00.000Z");
+  });
+
   it("drops a line that is not from either side", () => {
     expect(mineOpenLoops({ messages: [{ role: "other", content: "下次一起" }] })).toEqual([]);
   });

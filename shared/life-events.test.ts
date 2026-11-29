@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   currentRoutines,
   inProgressLife,
+  normalizeLifeEventStamp,
   normalizeLifeEvents,
 } from "./life-events";
 
@@ -70,5 +71,35 @@ describe("the clock falling inside a confirmed routine", () => {
   it("omits an unconfirmed window", () => {
     const events = normalizeLifeEvents([{ ...routine, verified: false }]);
     expect(currentRoutines(events, new Date("2026-11-18T07:00:00Z"), "Asia/Shanghai")).toEqual([]);
+  });
+});
+
+describe("the evidence stamp an editor can save back", () => {
+  it("turns a legacy Date.toString() stamp into ISO", () => {
+    // The open-loop miner used to write `String(date)` (56 characters).
+    // The editor listed it and sent it straight back, so the save schema
+    // rejected the row and a mined open loop could never be confirmed.
+    expect(normalizeLifeEventStamp("Thu Oct 03 2024 08:15:02 GMT+0800 (China Standard Time)")).toBe(
+      "2024-10-03T00:15:02.000Z",
+    );
+  });
+
+  it("keeps an ISO stamp and bounds a stamp that is not a date", () => {
+    expect(normalizeLifeEventStamp("2024-10-03T00:15:02.000Z")).toBe("2024-10-03T00:15:02.000Z");
+    expect(normalizeLifeEventStamp("x".repeat(200))?.length).toBe(80);
+    expect(normalizeLifeEventStamp("")).toBeUndefined();
+    expect(normalizeLifeEventStamp(undefined)).toBeUndefined();
+  });
+
+  it("normalises the evidence of a stored event on read", () => {
+    const events = normalizeLifeEvents([
+      {
+        id: "e1",
+        kind: "open_loop",
+        title: "改天一起吃饭",
+        evidence: [{ at: "Thu Oct 03 2024 08:15:02 GMT+0800 (China Standard Time)", snippet: "改天一起吃饭" }],
+      },
+    ]);
+    expect(events[0]?.evidence[0]?.at).toBe("2024-10-03T00:15:02.000Z");
   });
 });

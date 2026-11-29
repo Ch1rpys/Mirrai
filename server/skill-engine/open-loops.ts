@@ -5,7 +5,7 @@
  * with no original sentence is dropped. Confirmed rows survive a
  * re-distillation through mergeUserDecisions.
  */
-import { normalizeLifeEvents, type LifeEvent } from "@shared/life-events";
+import { normalizeLifeEventStamp, normalizeLifeEvents, type LifeEvent } from "@shared/life-events";
 
 const MARKERS = /(说好|改天|下次|等你|later|next time|we should|remind me)/i;
 
@@ -18,7 +18,7 @@ export function mineOpenLoops(params: {
     if (!content || !MARKERS.test(content)) return;
     const whoSaid = row.role === "assistant" ? "them" : row.role === "user" ? "me" : null;
     if (!whoSaid) return;
-    const at = row.timestamp ? String(row.timestamp) : undefined;
+    const at = row.timestamp ? normalizeLifeEventStamp(row.timestamp) : undefined;
     out.push({
       id: `open-loop-${index + 1}`,
       kind: "open_loop",

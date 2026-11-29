@@ -47,6 +47,34 @@ function toText(value: unknown): string {
   return "";
 }
 
+/**
+ * The longest evidence stamp the life-event save schema accepts.
+ *
+ * It used to match the suppression editor's forty characters, while the
+ * open-loop miner wrote `String(date)` — a 56-character `Date.toString()`.
+ * The list route returned that candidate, and confirming it sent the same
+ * stamp back, so the save was rejected and a mined open loop could never
+ * become visible in a prompt. Eighty characters fit both the legacy form
+ * and ISO; the normalised form is ISO because it sorts.
+ */
+export const LIFE_EVENT_EVIDENCE_STAMP_MAX = 80;
+
+/**
+ * A life-event evidence timestamp in the form the editor and the save
+ * schema both accept: ISO for anything that parses as a date, the bounded
+ * original otherwise (the quote matters more than the stamp).
+ */
+export function normalizeLifeEventStamp(value: unknown): string | undefined {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value.toISOString();
+  const text = toText(value);
+  if (!text) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, LIFE_EVENT_EVIDENCE_STAMP_MAX);
+  const date = new Date(text);
+  return Number.isNaN(date.getTime())
+    ? text.slice(0, LIFE_EVENT_EVIDENCE_STAMP_MAX)
+    : date.toISOString();
+}
+
 function toEvidence(value: unknown): LifeEventEvidence[] {
   if (!Array.isArray(value)) return [];
   const out: LifeEventEvidence[] = [];
@@ -55,7 +83,7 @@ function toEvidence(value: unknown): LifeEventEvidence[] {
     const record = item as Record<string, unknown>;
     const snippet = toText(record.snippet);
     if (!snippet) continue;
-    const at = toText(record.at);
+    const at = normalizeLifeEventStamp(record.at);
     out.push(at ? { at, snippet } : { snippet });
   }
   return out;

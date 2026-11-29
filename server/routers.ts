@@ -7296,7 +7296,11 @@ export const appRouter = router({
           source: z.enum(["auto", "manual"]).default("manual"),
           verified: z.boolean().default(true),
           evidence: z.array(z.object({
-            at: z.string().max(40).optional(),
+            // A legacy Date.toString() stamp is 56 characters; the list
+            // route returns it and the editor sends it back, so the cap has
+            // to admit it and normalizeLifeEvents stores ISO (shared/life-
+            // events.ts, LIFE_EVENT_EVIDENCE_STAMP_MAX).
+            at: z.string().max(80).optional(),
             snippet: z.string().max(1000),
           })).max(20).default([]),
         })).max(200),
@@ -7776,7 +7780,11 @@ export const appRouter = router({
           count: z.number().int().min(0).default(0),
           firstAt: z.string().max(40).optional(),
           evidence: z.array(z.object({
-            at: z.string().max(40).optional(),
+            // A legacy Date.toString() stamp is 56 characters; the list
+            // route returns it and the editor sends it back, so the cap has
+            // to admit it and normalizeLifeEvents stores ISO (shared/life-
+            // events.ts, LIFE_EVENT_EVIDENCE_STAMP_MAX).
+            at: z.string().max(80).optional(),
             snippet: z.string().max(1000),
           })).max(20).default([]),
           source: z.enum(["auto", "manual"]).default("manual"),
@@ -7862,7 +7870,11 @@ export const appRouter = router({
           mentions: z.number().int().min(0).default(0),
           lastMentionedAt: z.string().max(40).optional(),
           evidence: z.array(z.object({
-            at: z.string().max(40).optional(),
+            // A legacy Date.toString() stamp is 56 characters; the list
+            // route returns it and the editor sends it back, so the cap has
+            // to admit it and normalizeLifeEvents stores ISO (shared/life-
+            // events.ts, LIFE_EVENT_EVIDENCE_STAMP_MAX).
+            at: z.string().max(80).optional(),
             snippet: z.string().max(1000),
           })).max(20).default([]),
           source: z.enum(["auto", "manual"]).default("manual"),
@@ -7946,7 +7958,11 @@ export const appRouter = router({
           polarity: z.enum(["like", "dislike", "fear", "care", "opinion"]),
           statement: z.string().min(1).max(240),
           evidence: z.array(z.object({
-            at: z.string().max(40).optional(),
+            // A legacy Date.toString() stamp is 56 characters; the list
+            // route returns it and the editor sends it back, so the cap has
+            // to admit it and normalizeLifeEvents stores ISO (shared/life-
+            // events.ts, LIFE_EVENT_EVIDENCE_STAMP_MAX).
+            at: z.string().max(80).optional(),
             snippet: z.string().max(1000),
           })).max(20).default([]),
           source: z.enum(["auto", "manual"]).default("manual"),
@@ -8039,7 +8055,11 @@ export const appRouter = router({
           source: z.enum(["auto", "manual"]).default("manual"),
           verified: z.boolean().default(true),
           evidence: z.array(z.object({
-            at: z.string().max(40).optional(),
+            // A legacy Date.toString() stamp is 56 characters; the list
+            // route returns it and the editor sends it back, so the cap has
+            // to admit it and normalizeLifeEvents stores ISO (shared/life-
+            // events.ts, LIFE_EVENT_EVIDENCE_STAMP_MAX).
+            at: z.string().max(80).optional(),
             snippet: z.string().max(1000),
           })).max(20).default([]),
           schedule: z.object({
