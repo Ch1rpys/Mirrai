@@ -184,6 +184,19 @@ describe("buildTrainingCommand", () => {
       device: "auto",
     });
     expect(config.lora.r).toBeGreaterThan(0);
+    // The model tier chooses the sequence budget that keeps it in VRAM:
+    // 1.7B on an 8 GB card uses more sequence than the 4B on 16 GB.
+    const small = buildPeftTrainingConfig({
+      engine: "peft",
+      baseModel: "/models/instruct",
+      datasetDir: "/tmp/data",
+      adapterDir: "/tmp/data/adapter",
+      estimate: { steps: 400, batchSize: 1 },
+      maxSeqLength: 1_536,
+    });
+    expect(small.maxSeqLength).toBe(1_536);
+    expect(small.batchSize).toBe(1);
+    expect(config.maxSeqLength).toBe(2_048);
     expect(describePeftTrainingConfig(config)).toContain("LoRA");
   });
 

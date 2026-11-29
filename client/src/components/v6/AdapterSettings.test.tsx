@@ -50,6 +50,30 @@ const statusData = {
   diskFreeMb: 200_000,
   models: [
     {
+      id: "qwen3-1.7b",
+      repo: "Qwen/Qwen3-1.7B",
+      revision: "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+      license: "Apache-2.0",
+      approxDownloadMb: 4080,
+      paramsB: 1.7,
+      contextTokens: 40960,
+      minRamMb: 8192,
+      minVramMb: 6144,
+      recommendedVramMb: 8192,
+      recommendedFor: "cpu",
+      training: { batchSize: 1, maxSeqLength: 1536, gradientCheckpointing: true },
+      label: { zh: "Qwen3-1.7B（8 GB 显存 / CPU 用）", en: "Qwen3-1.7B (8 GB VRAM / CPU)" },
+      note: { zh: "约 4.08 GB，8 GB 显存可以训练。", en: "About 4.08 GB; trains on 8 GB VRAM." },
+      huggingFaceUrl: "https://huggingface.co/Qwen/Qwen3-1.7B",
+      mirrorUrls: {
+        hfMirror: "https://hf-mirror.com/Qwen/Qwen3-1.7B",
+        modelScope: "https://modelscope.cn/models/Qwen/Qwen3-1.7B",
+      },
+      downloaded: true,
+      recommended: false,
+      fitsHardware: true,
+    },
+    {
       id: "qwen3-4b-instruct-2507",
       repo: "Qwen/Qwen3-4B-Instruct-2507",
       revision: "cdbee75f17c01a7cc42f958dc650907174af0554",
@@ -69,8 +93,10 @@ const statusData = {
       },
       downloaded: true,
       recommended: true,
+      fitsHardware: true,
     },
   ],
+  recommendedModelId: "qwen3-4b-instruct-2507",
   jobs: [],
 };
 
@@ -137,7 +163,7 @@ describe("AdapterSettings", () => {
 
   it("asks whether to download the pinned model, then starts on confirmation", async () => {
     const user = userEvent.setup();
-    const model = statusData.models[0] as Record<string, unknown>;
+    const model = statusData.models[1] as Record<string, unknown>;
     model.downloaded = false;
     render(<AdapterSettings />);
     // The dialog opens by itself because the panel has no model.

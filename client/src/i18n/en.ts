@@ -752,6 +752,7 @@ export const en = {
       serverStopped: "Local inference service is not running",
       serverFailed: "Local inference service failed to start",
       startServer: "Start the local service",
+      modelAutoTier: "The model is chosen from your hardware: an 8 GB GPU or a CPU-only machine gets Qwen3-1.7B (4.08 GB); a 16 GB+ GPU gets Qwen3-4B (8.06 GB). The larger model is not offered on a machine that cannot train it.",
       modelDialogTitle: "Download the local model?",
       modelDialogBody: "Training the local adapter needs a local instruct model. The release does not ship the weights, so they have to be downloaded once; nothing starts until you confirm, and you can come back later.",
       modelDoneTitle: "Model downloaded",

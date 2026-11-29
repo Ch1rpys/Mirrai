@@ -753,6 +753,7 @@ export const zh = {
       serverStopped: "本地推理服务未启动",
       serverFailed: "本地推理服务启动失败",
       startServer: "启动本地服务",
+      modelAutoTier: "模型按你的硬件自动选择：8 GB 显存或纯 CPU 用 Qwen3-1.7B（4.08 GB）；16 GB 以上显存用 Qwen3-4B（8.06 GB）。不会在装不下的机器上推荐大模型。",
       modelDialogTitle: "下载本地模型？",
       modelDialogBody: "训练本地适配器需要一个本机 instruct 模型。发布包不自带权重，需要现在下载一次；不下载不会开始，也可以稍后再来。",
       modelDoneTitle: "模型下载完成",

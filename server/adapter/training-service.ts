@@ -133,6 +133,10 @@ export async function trainAdapterForPersona(input: TrainingRequest): Promise<Tr
     baseModel: modelPath,
     approved: true,
     environment,
+    // The model's defaults keep the run inside the memory budget the settings
+    // page quotes: an 8 GB card gets batch 1 / seq 1536 with the 1.7B, a 16 GB
+    // card batch 1 / seq 1024 with the 4B.
+    batchSize: model.training.batchSize,
   });
   if (!plan.ready) {
     throw new TrainingRefusedError("plan-not-ready", `The training plan is not ready: ${plan.blockers.join(", ")}`);
@@ -190,6 +194,7 @@ export async function trainAdapterForPersona(input: TrainingRequest): Promise<Tr
         adapterDir: outputDir,
         estimate: plan.estimate,
         python,
+        maxSeqLength: model.training.maxSeqLength,
       });
       writeFileSync(peftConfigPath(workDir), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     }

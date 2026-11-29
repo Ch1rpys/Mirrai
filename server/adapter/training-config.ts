@@ -232,7 +232,7 @@ export function buildPeftTrainingConfig(input: TrainingConfigInput): PeftTrainin
     epochs: PLAN_EPOCHS,
     batchSize: Math.max(1, Math.floor(input.estimate.batchSize || 1)),
     maxSteps: clampTrainingSteps(input.estimate.steps),
-    maxSeqLength: PEFT_DEFAULT_MAX_SEQ_LENGTH,
+    maxSeqLength: Math.max(128, Math.floor(input.maxSeqLength ?? PEFT_DEFAULT_MAX_SEQ_LENGTH)),
     learningRate: PEFT_DEFAULT_LEARNING_RATE,
     seed: Math.floor(input.seed ?? MLX_DEFAULT_SEED),
     lora: { ...PEFT_DEFAULT_LORA },

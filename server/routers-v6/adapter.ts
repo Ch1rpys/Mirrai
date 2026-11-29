@@ -23,7 +23,7 @@ import { adapterPlatform, recommendedAdapterEngine } from "../adapter/platform";
 import { resolveAdapterRuntime } from "../adapter/runtime";
 import { detectHardware, type HardwareReport } from "../adapter/hardware";
 import { planAcceleration, readAccelerationState, removeAcceleration, installAcceleration } from "../adapter/acceleration";
-import { ADAPTER_MODELS, adapterModelById, adapterModelDirectory, readDownloadedModel, recommendedAdapterModel } from "../adapter/model-registry";
+import { ADAPTER_MODELS, adapterModelById, adapterModelDirectory, modelFitsHardware, readDownloadedModel, recommendedAdapterModel } from "../adapter/model-registry";
 import { downloadAdapterModel } from "../adapter/model-download";
 import { adapterJobs } from "../adapter/jobs";
 import { writeAdapterApproval, writeAdapterRegion, readAdapterRegion, type AdapterRegion } from "../adapter/state";
@@ -108,10 +108,12 @@ export const adapterRouter = router({
       accelerationPlan: planAcceleration({ hardware, runtime, region: chosen }),
       region: { chosen, stored: region },
       diskFreeMb,
+      recommendedModelId: recommendedAdapterModel(hardware).id,
       models: ADAPTER_MODELS.map((model) => ({
         ...model,
         downloaded: readDownloadedModel(model.id) !== null,
         recommended: recommendedAdapterModel(hardware).id === model.id,
+        fitsHardware: modelFitsHardware(model, hardware),
       })),
       jobs: adapterJobs.list(10),
     };
@@ -210,6 +212,12 @@ export const adapterRouter = router({
       if (!persona) throw new TRPCError({ code: "NOT_FOUND" });
       const model = adapterModelById(input.modelId);
       if (!model) throw new TRPCError({ code: "BAD_REQUEST", message: "Unknown local model." });
+      if (!modelFitsHardware(model, hostHardware())) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `${model.label.en} needs more memory than this machine was detected with; use the recommended smaller model.`,
+        });
+      }
       const running = adapterJobs.list(30).find(
         (job) => job.kind === "training" && job.status === "running",
       );

@@ -27,8 +27,12 @@ export interface AdapterModelSpec {
   approxDownloadMb: number;
   /** The RAM the training/inference needs, conservatively. */
   minRamMb: number;
+  /** The VRAM needed to load and train this model with full-precision LoRA. */
+  minVramMb: number | null;
   /** The VRAM a GPU should have for comfortable full-precision LoRA training. */
   recommendedVramMb: number | null;
+  /** Training defaults that keep the run inside the memory budget. */
+  training: { batchSize: number; maxSeqLength: number; gradientCheckpointing: boolean };
   /** Number of parameters, for the dialog. */
   paramsB: number;
   /** The model's context window, for the dialog. */
@@ -54,23 +58,52 @@ export interface AdapterModelSpec {
  */
 export const ADAPTER_MODELS: AdapterModelSpec[] = [
   {
+    id: "qwen3-1.7b",
+    repo: "Qwen/Qwen3-1.7B",
+    revision: "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+    license: "Apache-2.0",
+    approxDownloadMb: 4_080,
+    minRamMb: 8 * 1024,
+    minVramMb: 6 * 1024,
+    recommendedVramMb: 8 * 1024,
+    paramsB: 1.7,
+    contextTokens: 40_960,
+    recommendedFor: "cpu",
+    training: { batchSize: 1, maxSeqLength: 1_536, gradientCheckpointing: true },
+    label: {
+      zh: "Qwen3-1.7B（8 GB 显存 / CPU 用）",
+      en: "Qwen3-1.7B (for 8 GB VRAM or CPU)",
+    },
+    note: {
+      zh: "约 4.08 GB；纯文本 Qwen3 因果 LM，Apache-2.0。8 GB 显存可以训练（batch 1、seq 1536）；纯 CPU 能跑但很慢。",
+      en: "About 4.08 GB; a plain-text Qwen3 causal LM under Apache-2.0. Trains on 8 GB VRAM (batch 1, seq 1536); CPU works but is slow.",
+    },
+    huggingFaceUrl: "https://huggingface.co/Qwen/Qwen3-1.7B",
+    mirrorUrls: {
+      hfMirror: "https://hf-mirror.com/Qwen/Qwen3-1.7B",
+      modelScope: "https://modelscope.cn/models/Qwen/Qwen3-1.7B",
+    },
+  },
+  {
     id: "qwen3-4b-instruct-2507",
     repo: "Qwen/Qwen3-4B-Instruct-2507",
     revision: "cdbee75f17c01a7cc42f958dc650907174af0554",
     license: "Apache-2.0",
     approxDownloadMb: 8_061,
     minRamMb: 16 * 1024,
-    recommendedVramMb: 12 * 1024,
+    minVramMb: 16 * 1024,
+    recommendedVramMb: 16 * 1024,
     paramsB: 4,
     contextTokens: 262_144,
     recommendedFor: "gpu",
+    training: { batchSize: 1, maxSeqLength: 1_024, gradientCheckpointing: true },
     label: {
-      zh: "Qwen3-4B-Instruct-2507（固定模型）",
-      en: "Qwen3-4B-Instruct-2507 (the pinned model)",
+      zh: "Qwen3-4B-Instruct-2507（16 GB 以上显存用）",
+      en: "Qwen3-4B-Instruct-2507 (for 16 GB+ VRAM)",
     },
     note: {
-      zh: "约 8.06 GB；纯文本 Qwen3 因果 LM，Apache-2.0。推荐 12 GB 以上显存；纯 CPU 能跑但很慢。",
-      en: "About 8.06 GB; a plain-text Qwen3 causal LM under Apache-2.0. 12 GB+ VRAM recommended; CPU works but is slow.",
+      zh: "约 8.06 GB；纯文本 Qwen3 因果 LM，Apache-2.0。全精度 LoRA 训练建议 16 GB 以上显存；8 GB 显卡请用 1.7B。",
+      en: "About 8.06 GB; a plain-text Qwen3 causal LM under Apache-2.0. Full-precision LoRA training wants 16 GB+ VRAM; on an 8 GB card use the 1.7B.",
     },
     huggingFaceUrl: "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
     mirrorUrls: {
@@ -85,15 +118,63 @@ export function adapterModelById(id: string): AdapterModelSpec | null {
   return ADAPTER_MODELS.find((model) => model.id === id) ?? null;
 }
 
+/** The largest VRAM the detected GPUs report, when the driver tells us. */
+function reportedVramMb(hardware: Pick<HardwareReport, "gpus">): number {
+  return hardware.gpus.reduce((max, gpu) => Math.max(max, gpu.memoryMb ?? 0), 0);
+}
+
 /**
  * The model to recommend for this machine.
  *
- * There is exactly one pinned model, so the recommendation is the same
- * everywhere; the hardware is used by the settings page to warn about slow CPU
- * training or a small GPU, not to pick a different download.
+ * There are exactly two pinned tiers, and the hardware picks between them, so
+ * the user never has to guess:
+ *
+ *   - an NVIDIA GPU reporting 16 GB or more (or an Apple Silicon Mac with
+ *     24 GB or more unified memory) gets the 4B model, whose full-precision
+ *     LoRA run needs about that much;
+ *   - an 8 GB-class GPU, an AMD GPU whose memory the Windows driver does not
+ *     report reliably, or a CPU-only machine gets the 1.7B model.
+ *
+ * The settings page still shows the estimate and warns about slow CPU runs;
+ * it does not offer the larger model on a machine that cannot train it.
  */
-export function recommendedAdapterModel(_hardware: Pick<HardwareReport, "accelerator" | "totalMemoryMb">): AdapterModelSpec {
-  return ADAPTER_MODELS[0]!;
+export function recommendedAdapterModel(
+  hardware: Pick<HardwareReport, "accelerator" | "totalMemoryMb" | "gpus">,
+): AdapterModelSpec {
+  const large = adapterModelById("qwen3-4b-instruct-2507")!;
+  const small = adapterModelById("qwen3-1.7b")!;
+  if (hardware.accelerator === "nvidia-cuda") {
+    return reportedVramMb(hardware) >= 16 * 1024 ? large : small;
+  }
+  if (hardware.accelerator === "apple-mlx") {
+    return hardware.totalMemoryMb >= 24 * 1024 ? large : small;
+  }
+  // AMD's Windows video-controller memory is often capped far below the real
+  // VRAM, and CPU/Intel machines have no usable accelerator: keep the small
+  // tier rather than risk an OOM in the middle of training.
+  return small;
+}
+
+/** Whether this machine can train this model at all. */
+export function modelFitsHardware(
+  model: AdapterModelSpec,
+  hardware: Pick<HardwareReport, "accelerator" | "totalMemoryMb" | "gpus">,
+): boolean {
+  if (model.minVramMb === null) return hardware.totalMemoryMb >= model.minRamMb;
+  if (hardware.accelerator === "nvidia-cuda") {
+    return reportedVramMb(hardware) >= model.minVramMb;
+  }
+  if (hardware.accelerator === "apple-mlx") {
+    return hardware.totalMemoryMb >= model.minRamMb;
+  }
+  if (hardware.accelerator === "amd-rocm") {
+    // Without a trustworthy VRAM number, only the small tier counts as
+    // guaranteed to fit.
+    return model.id === "qwen3-1.7b";
+  }
+  // CPU/Intel: only the small tier is offered for training; the 4B would fit
+  // in RAM on a large machine but the run would take days.
+  return model.id === "qwen3-1.7b" && hardware.totalMemoryMb >= model.minRamMb;
 }
 
 /** The directory one downloaded model lives in. */

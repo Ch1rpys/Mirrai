@@ -107,7 +107,8 @@ export default function AdapterSettings() {
 
   const data = status.data;
   const jobs: JobView[] = (data?.jobs as JobView[] | undefined) ?? [];
-  const model: StatusModel | undefined = (data?.models as StatusModel[] | undefined)?.[0];
+  const models: StatusModel[] = (data?.models as StatusModel[] | undefined) ?? [];
+  const model: StatusModel | undefined = models.find((entry) => entry.recommended) ?? models[0];
   const downloadJob = model
     ? jobs.find((job) => job.kind === "model-download" && job.title === `download:${model.id}`)
     : undefined;
@@ -207,6 +208,7 @@ export default function AdapterSettings() {
       <section className="surface p-5 sm:p-6">
         <h3 className="text-sm font-medium">{t("settings.adapter.modelsTitle")}</h3>
         <p className="mt-1 text-xs text-muted-foreground">{t("settings.adapter.modelsNote")}</p>
+        <p className="mt-1 text-[0.6875rem] leading-relaxed text-muted-foreground">{t("settings.adapter.modelAutoTier")}</p>
         {model ? (
           <div className="mt-3 rounded-md border border-border p-3">
             <div className="flex flex-wrap items-baseline gap-2">

@@ -1,37 +1,52 @@
 # 本地适配器用哪个模型（B9.1 设计稿，2026-11-29）
 
-## 1. 决定：固定一个模型
+## 1. 决定：固定两个硬件档，按机器自动选
 
-**`Qwen/Qwen3-4B-Instruct-2507`**，所有用户在「设置 → 本地适配器」里下载的都是它，不再让用户在模型列表里挑。
+不再让用户挑模型，而是按显存自动选一个**固定档**（每个档只有一个 revision、一个许可证、固定地址）：
 
-| 项 | 值 |
-|---|---|
-| Hugging Face | `Qwen/Qwen3-4B-Instruct-2507` |
-| 固定 revision | `cdbee75f17c01a7cc42f958dc650907174af0554` |
-| 参数 / 架构 | 约 4B；`Qwen3ForCausalLM`（纯文本因果 LM） |
-| 许可证 | Apache-2.0 |
-| 下载体积 | 约 8.06 GB（3 个 safetensors 分片 + tokenizer/config） |
-| 上下文 | 262,144 token（训练只取需要的长度） |
-| 官方地址 | https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507 |
-| 大陆镜像（默认） | https://hf-mirror.com/Qwen/Qwen3-4B-Instruct-2507 |
-| 大陆镜像（备用） | ModelScope 同名页面：https://modelscope.cn/models/Qwen/Qwen3-4B-Instruct-2507 （目前只作为手动备用，见 §5） |
+| 档位 | 模型 | revision | 许可证 | 下载体积 | 参数量 / 上下文 | 给谁 |
+|---|---|---|---|---|---|---|
+| 小档 | `Qwen/Qwen3-1.7B` | `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` | Apache-2.0 | 约 4.08 GB | 1.7B / 40,960 | **8 GB 显存**的显卡、纯 CPU、AMD（显存读不准）、Intel |
+| 大档 | `Qwen/Qwen3-4B-Instruct-2507` | `cdbee75f17c01a7cc42f958dc650907174af0554` | Apache-2.0 | 约 8.06 GB | 4B / 262,144 | **16 GB 以上显存**、Apple Silicon ≥ 24 GB 统一内存 |
 
-**为什么是这个：**
+**自动选择规则**（`server/adapter/model-registry.ts` 的 `recommendedAdapterModel`）：
 
-- **不是 Qwen2.5**：用户指出 2.5 太老；Qwen3 系列（1.7B/4B/8B/14B）是纯文本 `Qwen3ForCausalLM`，现有的 HF PEFT 训练脚本和 macOS 的 mlx-lm 都能直接加载，训练/推理链路不需要改架构。
-- **不是 Qwen3.5 / 3.8**：它们是 `Qwen3_5ForConditionalGeneration` 多模态模型（pipeline 是 image-text-to-text），现有文本-only 的 PEFT 脚本、MLX 路线和 bundled `serve_peft.py` 都不支持这个架构；要用它得另写多模态加载/训练/服务，属于下一版的事，不是把模型名一换就行。
-- **不是 14B**：我们的训练脚本是全精度 LoRA（不是 4-bit QLoRA），14B fp16 训练需要约 40 GB 以上显存；4B 在 12–16 GB 显存的机器上才有现实可能。4B 的风格适配质量对「语气参考」这一个用途已经足够。
-- **不是 1.7B**：4B 的指令跟随和中文表达明显更好，而下载体积 8 GB 对「可选功能」还能接受；比 8B 省一半时间和显存。
-- **不打包权重**：模型权重不进安装包（+8 GB 不现实，且许可证允许再分发但没必要），用户点确认后从固定地址下载。
+- NVIDIA：读 `nvidia-smi` 的显存；≥ 16 GB → 4B，否则 1.7B；
+- Apple Silicon：统一内存 ≥ 24 GB → 4B，否则 1.7B；
+- AMD：Windows 驱动报告的显存经常被截到 4 GB，不可信 → 一律 1.7B（至少保证能训练）；
+- CPU / Intel：一律 1.7B（4B 在 CPU 上能塞进内存，但要跑几天，不作为推荐）。
 
-## 2. 硬件要求（写进界面提示）
+大档在装不下的机器上不会被推荐；`startTraining` 也会拒绝（防止旧客户端或手改请求在 8 GB 卡上启动 4B 训练）。
 
-| 场景 | 要求 | 体验 |
-|---|---|---|
-| 下载 + 仅训练上下文很小 | 磁盘 ≥ 12 GB 空闲；RAM ≥ 8 GB | 能下、能加载 |
-| 训练（推荐） | NVIDIA/AMD 显卡，显存 ≥ 12 GB；或 Apple Silicon 统一内存 ≥ 24 GB | 可跑，时长取决于记录量 |
-| 纯 CPU 训练 | RAM ≥ 16 GB | 能跑但很慢（小时到天级），界面明确警告「建议先插电、睡觉前跑」 |
-| 磁盘不足 | 下载前服务端检查数据根所在分区空闲空间 | 直接拒绝并提示需要多少 GB |
+**为什么不是 Qwen3.5 / 3.8**：它们是 `Qwen3_5ForConditionalGeneration` 多模态模型，现有文本-only 的 PEFT 训练脚本、macOS MLX 路线和自带 `serve_peft.py` 都不支持；换名字不等于换架构。**为什么不是 14B**：训练脚本是全精度 LoRA（不是 4-bit QLoRA），14B fp16 训练要 ~40 GB 显存；4B 是 16 GB 卡能落地、风格适配质量也够的选择。
+
+**官方地址与镜像**（写进注册表，UI 直接显示）：
+
+- 1.7B：https://huggingface.co/Qwen/Qwen3-1.7B ；https://hf-mirror.com/Qwen/Qwen3-1.7B ；https://modelscope.cn/models/Qwen/Qwen3-1.7B
+- 4B：https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507 ；https://hf-mirror.com/Qwen/Qwen3-4B-Instruct-2507 ；https://modelscope.cn/models/Qwen/Qwen3-4B-Instruct-2507
+
+不打包权重：发布包带运行时（Python/torch/脚本），模型按硬件选一个、用户确认后下载。
+
+## 2. 显存 / 内存估算（全精度 LoRA，未实测）
+
+假设：基座权重 bf16 且冻结；LoRA 参数 + AdamW；启用 gradient checkpointing；PyTorch SDPA（高效注意力）；不含 4-bit 量化。值为**估算区间**，真实值受 CUDA/ROCm 版本、分配器、Windows WDDM 驱动预留影响；Windows 上可用显存通常比标称少 0.7–1 GB。
+
+| 模型 | 场景 | 显存/内存估算 | 结论 |
+|---|---|---|---|
+| **1.7B**（权重约 3.4 GB） | batch 1 × seq 1024 | 约 5.0–5.8 GB 显存 | 8 GB 卡稳 |
+| | batch 1 × seq 1536（小档默认） | 约 5.5–6.5 GB 显存 | 8 GB 卡可用，推荐 |
+| | batch 2 × seq 2048 | 约 7.5–8.5 GB | 8 GB 卡有 OOM 风险，不默认 |
+| | 纯 CPU 训练 | 约 6–8 GB 内存 | 能跑，速度是小时到天级 |
+| | 推理 | 约 4–5 GB 显存/内存 | 8 GB 卡轻松 |
+| **4B**（权重约 7.4–8.0 GB） | batch 1 × seq 512 | 约 9.5–11 GB 显存 | 8 GB 卡**不可能**；12 GB 勉强但风险高 |
+| | batch 1 × seq 1024（大档默认） | 约 10–12 GB 显存 | 16 GB 卡可用，Windows 上别贴边 |
+| | batch 2 × seq 2048 | 约 14–17 GB 显存 | 16 GB 可能紧，24 GB 稳 |
+| | 纯 CPU 训练 | 约 16–20 GB 内存 | 内存能塞，但要几天，不推荐 |
+| | 推理 | 约 9–10 GB | 8 GB 卡放不下 |
+
+**8 GB 显卡用户的结论**：只能用 **Qwen3-1.7B**，batch 1、seq 1536；4B 的权重本身就把 8 GB 占满，训练一定 OOM。**纯 CPU 用户**：只能用 1.7B，可以训练但很慢；建议先用小记录量试，或直接用云端模型、不训练本地适配器。
+
+**可选优化（本次没做）**：4-bit QLoRA 会把 4B 权重降到约 2.2–2.5 GB，8 GB 卡理论能训练，但需要 bitsandbytes（Windows CUDA / ROCm 支持情况复杂）、量化后的 PEFT 保存/加载与推理链路也要改；这是下一版的事，不是改个参数。
 
 ## 3. 下载与询问流程（设计）
 
