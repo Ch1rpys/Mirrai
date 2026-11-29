@@ -45,7 +45,7 @@ vi.mock("../chat/prompt", () => ({
   },
 }));
 
-import { previewLayersUsed, runEval } from "./run";
+import { EVAL_DEFAULT_MAX_TOKENS, previewLayersUsed, runEval } from "./run";
 import { measureFingerprint } from "@shared/style-fingerprint";
 import { encodingForModel } from "js-tiktoken";
 import type { EvalCaseData } from "./dataset";
@@ -377,7 +377,7 @@ describe("running the cases", () => {
     expect(request.messages.some((m: any) => m.content === "嗯嗯")).toBe(false);
   });
 
-  it("asks for a short line by default", async () => {
+  it("asks for enough room for a reasoning model by default", async () => {
     await runEval({
       persona,
       userId: 1,
@@ -386,7 +386,7 @@ describe("running the cases", () => {
     });
 
     const request = invokeWithProvider.mock.calls[0][1] as any;
-    expect(request.options.maxTokens).toBe(200);
+    expect(request.options.maxTokens).toBe(EVAL_DEFAULT_MAX_TOKENS);
     expect(request.options.temperature).toBe(0.7);
   });
 

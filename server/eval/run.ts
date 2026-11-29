@@ -197,6 +197,20 @@ export async function previewLayersUsed(
   return LAYERS.filter((layer) => used.has(layer));
 }
 
+/**
+ * The completion budget a scored reply gets when the caller names none.
+ *
+ * 200 was the old default and it was too small for a reasoning model: the
+ * hidden reasoning stream is billed against the same budget, so a case
+ * occasionally came back with `finish_reason: "length"` and no visible
+ * text. A case that cannot answer is not a case that scored badly — it was
+ * excluded from the run, and it made the sample size of every arm depend on
+ * the weather. 800 leaves room for the reasoning tokens and is still a
+ * ceiling: the length cap (B2.7) sets the real budget when it is on, and
+ * `executePlan` takes the smaller of the two.
+ */
+export const EVAL_DEFAULT_MAX_TOKENS = 800;
+
 export interface EvalRunOptions {
   persona: Persona;
   userId: number;
@@ -369,7 +383,7 @@ export async function runEval(options: EvalRunOptions): Promise<EvalRunResult> {
           mode: "once",
           rerank: useRerank && layerOverrides.rerank !== false,
           options: {
-            maxTokens: options.maxTokens ?? 200,
+            maxTokens: options.maxTokens ?? EVAL_DEFAULT_MAX_TOKENS,
             temperature: options.temperature ?? 0.7,
             topP: options.topP,
           },
