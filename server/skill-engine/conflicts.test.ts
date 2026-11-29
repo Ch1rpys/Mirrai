@@ -6,6 +6,7 @@ import {
   groupConflictTriggers,
   mineConflictEpisodes,
   mineConflicts,
+  normalizeConflictProfile,
   pickConflictDuration,
   shouldForceRepair,
   type ConflictLine,
@@ -122,6 +123,56 @@ describe("mining the fights that used to go quiet", () => {
     expect(episodes).toHaveLength(1);
     expect(episodes[0]!.repairBy).toBe("them");
     expect(episodes[0]!.repairLine).toBeUndefined();
+  });
+
+  it("keeps the one-to-three character freeze words of a fight (B4.5)", () => {
+    /**
+     * The prompt's `coldLines` are whole sentences that end in a period,
+     * so the actual answer to a landmine —「哦」— was never measured. The
+     * same stretch is read a second time for those words; a flare such
+     * as「就嗯？」has punctuation and stays out.
+     */
+    const base = Date.parse("2022-03-01T12:00:00.000Z");
+    const scenes: ConflictLine[][] = [
+      [
+        {
+          role: "user",
+          content: "你是不是又生气了 我提了相亲的事",
+          timestamp: new Date(base),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "哦", timestamp: new Date(base + 60_000), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "就嗯？", timestamp: new Date(base + 120_000), kind: "text", emotion: "distant" },
+        {
+          role: "assistant",
+          content: "在忙",
+          timestamp: new Date(base + 2 * 3_600_000),
+          kind: "text",
+          emotion: "distant",
+        },
+        {
+          role: "assistant",
+          content: "我错了 别生气",
+          timestamp: new Date(base + 5 * 3_600_000),
+          kind: "text",
+          emotion: "warm",
+        },
+      ],
+    ];
+    const episodes = mineConflictEpisodes(scenes);
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]!.coldLines).toEqual([]);
+    expect(episodes[0]!.coldShortLines).toEqual(["哦", "在忙"]);
+  });
+
+  it("normalizes stored freeze words and drops punctuation from them (B4.5)", () => {
+    const profile = normalizeConflictProfile({
+      ...syntheticProfile(),
+      coldShortLines: ["哦", "就嗯？", "在忙", "", "随便"],
+    });
+    expect(profile!.coldShortLines).toEqual(["哦", "在忙", "随便"]);
+    expect(normalizeConflictProfile(syntheticProfile())!.coldShortLines).toBeUndefined();
   });
 
   it("returns nothing when there are only two fights", () => {

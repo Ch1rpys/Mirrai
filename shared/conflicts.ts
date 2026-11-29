@@ -77,6 +77,16 @@ export interface ConflictEpisode {
   repairRecordId?: number;
   repairLine?: string;
   coldLines: string[];
+  /**
+   * The freeze words: one to three characters with no punctuation.
+   *
+   * The same stretch, read the other way. `coldLines` is what the prompt
+   * shows (whole sentences ending in a period), but the records freeze in
+   * one or two characters —「哦」「嗯」「在忙」— and those are the lines a
+   * landmine turn has to be able to say (B4.5). A flare such as「就嗯？」
+   * carries a question mark and is not kept here.
+   */
+  coldShortLines: string[];
   /** When I spoke first, they came back to a non-negative state in the same scene. */
   repairAccepted: boolean;
 }
@@ -105,6 +115,8 @@ export interface ConflictProfile {
   repairAcceptRate: number;
   repairLines: string[];
   coldLines: string[];
+  /** One-to-three character freeze words from the same stretches (B4.5). */
+  coldShortLines?: string[];
 }
 
 function spokenAt(value: Date | string | null | undefined): number | null {
@@ -215,6 +227,33 @@ function coldFromStretch(lines: FlatLine[], start: number, recovery: number): st
 }
 
 /**
+ * The freeze words of one stretch: one to three characters, no punctuation.
+ *
+ * The miner's `coldLines` only keeps sentences that end in a period, so
+ * the characteristic answer to a landmine —「哦」— never reached the
+ * profile. This second read of the same stretch keeps exactly those
+ * words, and drops anything with punctuation so a flare such as「就嗯？」
+ * stays out. Both are measurements of the same stretch; neither replaces
+ * the other.
+ */
+const SHORT_COLD_MAX_CHARS = 3;
+const SHORT_COLD_PUNCT = /[。！!？?，,、；;：:…~～\s]/;
+
+function shortColdFromStretch(lines: FlatLine[], start: number, recovery: number): string[] {
+  const texts: string[] = [];
+  for (let i = start; i < recovery; i++) {
+    const row = lines[i]!;
+    if (row.role !== "assistant") continue;
+    const text = row.content.trim();
+    const length = Array.from(text).length;
+    if (length === 0 || length > SHORT_COLD_MAX_CHARS) continue;
+    if (SHORT_COLD_PUNCT.test(text)) continue;
+    texts.push(text);
+  }
+  return uniqueTake(texts, CONFLICT_COLD_PER_EPISODE);
+}
+
+/**
  * Each freeze that used to sit between a cold flare and a recovery.
  *
  * Ordinary distant chats are dropped: they talk through the mood. A
@@ -310,6 +349,7 @@ export function mineConflictEpisodes(scenes: ConflictScene[]): ConflictEpisode[]
       ...(afterLine.id != null ? { repairRecordId: afterLine.id } : {}),
       ...(repairLine ? { repairLine } : {}),
       coldLines: coldFromStretch(lines, stretchStart, recovery),
+      coldShortLines: shortColdFromStretch(lines, stretchStart, recovery),
       repairAccepted: repairBy === "me" && recovered.scene === afterLine.scene,
     });
     i = recovery;
@@ -328,6 +368,7 @@ export function summarizeConflicts(
   let accepted = 0;
   const repairRaw: string[] = [];
   const coldRaw: string[] = [];
+  const coldShortRaw: string[] = [];
   for (const episode of episodes) {
     if (episode.repairBy === "them") {
       them += 1;
@@ -337,6 +378,7 @@ export function summarizeConflicts(
       if (episode.repairAccepted) accepted += 1;
     }
     coldRaw.push(...episode.coldLines);
+    coldShortRaw.push(...episode.coldShortLines);
   }
   const harm = personaData as { harmReport?: never } | null | undefined;
   const repairLines = uniqueTake(
@@ -353,6 +395,13 @@ export function summarizeConflicts(
     ).map((row) => String(row.content ?? "")),
     CONFLICT_COLD_MAX,
   );
+  const coldShortLines = uniqueTake(
+    filterHarm(
+      coldShortRaw.map((content) => ({ content, role: "assistant" as const })),
+      harm,
+    ).map((row) => String(row.content ?? "")),
+    CONFLICT_COLD_MAX,
+  );
   return {
     episodes: episodes.length,
     durationMin: {
@@ -365,6 +414,7 @@ export function summarizeConflicts(
     repairAcceptRate: me > 0 ? accepted / me : 0,
     repairLines,
     coldLines,
+    ...(coldShortLines.length > 0 ? { coldShortLines } : {}),
   };
 }
 
@@ -472,6 +522,15 @@ export function normalizeConflictProfile(value: unknown): ConflictProfile | unde
   const coldLines = Array.isArray(source.coldLines)
     ? uniqueTake(source.coldLines.map((line) => String(line ?? "")), CONFLICT_COLD_MAX)
     : [];
+  const coldShortLines = Array.isArray(source.coldShortLines)
+    ? uniqueTake(
+        source.coldShortLines.map((line) => String(line ?? "").trim()),
+        CONFLICT_COLD_MAX,
+      ).filter((line) => {
+        const length = Array.from(line).length;
+        return length > 0 && length <= SHORT_COLD_MAX_CHARS && !SHORT_COLD_PUNCT.test(line);
+      })
+    : [];
   if (episodes < 1 || all.length === 0) return undefined;
   const sorted = [...all].sort((a, b) => a - b);
   return {
@@ -486,5 +545,6 @@ export function normalizeConflictProfile(value: unknown): ConflictProfile | unde
     repairAcceptRate: Number.isFinite(repairAcceptRate) ? repairAcceptRate : 0,
     repairLines,
     coldLines,
+    ...(coldShortLines.length > 0 ? { coldShortLines } : {}),
   };
 }
