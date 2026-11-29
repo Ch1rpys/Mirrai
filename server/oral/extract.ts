@@ -65,10 +65,17 @@ export function buildOralMessages(params: {
   const block = params.accounts
     .map((account) => `[${account.tellerName}]\n${account.body}`)
     .join("\n\n");
+  /**
+   * The teller's own first person is kept.
+   *
+   * A real run rewrote "给我留了一盏灯" as "给江遥留了一盏灯" — the
+   * listener's name substituted for the teller's "I", which turns a
+   * quotation into a statement in somebody else's voice.
+   */
   return [
     {
       role: "system",
-      content: copy(locale, "prompts.oralExtract"),
+      content: `${copy(locale, "prompts.oralExtract")} ${copy(locale, "prompts.oralKeepFirstPerson")}`,
     },
     {
       role: "user",
@@ -100,6 +107,76 @@ export function oralMemoryRow(
     }),
     factKey: statement.key,
   };
+}
+
+/** A stored memory read back as the teller and the words they actually said. */
+interface HeldClaim {
+  teller: string;
+  quote: string;
+}
+
+/**
+ * The quote inside a stored memory's description.
+ *
+ * `oralMemoryRow` writes the teller and their own words into the
+ * description; the words are the part two tellers can agree or disagree
+ * on, and the part a re-extraction has to recognise. Both templates are
+ * parsed (the description was written in the language the extraction ran
+ * in), and a row whose description does not match is simply not used.
+ */
+export function heldClaimFromDescription(
+  description: string | null | undefined,
+): HeldClaim | null {
+  const text = String(description ?? "").trim();
+  if (!text) return null;
+  const zh = /^来自 (.+?) 的讲述：「([\s\S]*)」$/.exec(text);
+  if (zh && zh[1] !== undefined && zh[2] !== undefined) {
+    return { teller: zh[1].trim(), quote: zh[2].trim() };
+  }
+  const en = /^Told by (.+?): “([\s\S]*)”$/.exec(text);
+  if (en && en[1] !== undefined && en[2] !== undefined) {
+    return { teller: en[1].trim(), quote: en[2].trim() };
+  }
+  return null;
+}
+
+/**
+ * Characters that do not change what a quote says.
+ *
+ * The model copies a passage "word for word" but not always punctuation
+ * for punctuation — the same sentence comes back with a trailing 。 in
+ * one run and without it in the next. Spaces and punctuation are dropped
+ * before comparing so that is the same claim.
+ */
+function normalizeQuoteForCompare(quote: string): string {
+  return String(quote ?? "")
+    .replace(/\s+/g, "")
+    .replace(/[。．.，,、；;：:！!？?…~～「」『』“”"'（）()《》【】\[\]]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * The shortest quote that may stand for a claim.
+ *
+ * A four-character quote ("在的呀", "留了灯") is specific enough to be a
+ * claim; a one- or two-character one is not, and letting it match every
+ * longer quote would swallow genuinely different claims.
+ */
+const MIN_QUOTE_COMPARE_CHARS = 4;
+
+/**
+ * Whether two quotes are the same claim.
+ *
+ * Containment in either direction: the second run often quotes the whole
+ * sentence while the first quoted one clause of it (or the other way
+ * round). Both have to be specific enough (MIN_QUOTE_COMPARE_CHARS) so a
+ * very short quote does not swallow everything.
+ */
+export function sameQuoteClaim(left: string, right: string): boolean {
+  const a = normalizeQuoteForCompare(left);
+  const b = normalizeQuoteForCompare(right);
+  if (a.length < MIN_QUOTE_COMPARE_CHARS || b.length < MIN_QUOTE_COMPARE_CHARS) return false;
+  return a.includes(b) || b.includes(a);
 }
 
 /**
@@ -168,6 +245,21 @@ export async function extractOralMemories(
   const held = new Set(
     existing.map((row) => oralClaimKey(row.factKey, row.title)),
   );
+  /**
+   * The same claim said in different words.
+   *
+   * The model paraphrases: a second extraction of an unchanged account
+   * came back with "给江遥留了一盏灯" instead of "给我留了一盏灯", a
+   * different `key` for the same statement, and a longer quote. None of
+   * that is a new claim the owner asked to be shown twice, so the stored
+   * teller + quote is compared with the new quote before anything is
+   * written. A genuinely different claim from the same teller uses
+   * different words and does not match.
+   */
+  const heldQuotes: HeldClaim[] = existing
+    .filter((row) => row.status !== "superseded")
+    .map((row) => heldClaimFromDescription(row.description))
+    .filter((claim): claim is HeldClaim => claim !== null);
   const keysSeen = new Map<string, Set<string>>();
   let created = 0;
   let repeated = 0;
@@ -177,6 +269,15 @@ export async function extractOralMemories(
     const row = oralMemoryRow(statement, locale);
     const claim = oralClaimKey(row.factKey, row.title);
     if (held.has(claim)) {
+      repeated += 1;
+      continue;
+    }
+    const sameStatement = heldQuotes.some(
+      (heldQuote) =>
+        heldQuote.teller === statement.tellerName
+        && sameQuoteClaim(heldQuote.quote, statement.quote),
+    );
+    if (sameStatement) {
       repeated += 1;
       continue;
     }

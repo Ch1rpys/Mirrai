@@ -22,7 +22,9 @@ vi.mock("../db", () => ({
 import {
   buildOralMessages,
   extractOralMemories,
+  heldClaimFromDescription,
   oralMemoryRow,
+  sameQuoteClaim,
 } from "./extract";
 import { parseOralStatements } from "@shared/oral";
 
@@ -74,7 +76,9 @@ describe("turning oral accounts into memories (C7.4)", () => {
     const system = request.messages[0].content as string;
     const user = request.messages[1].content as string;
     // The instruction is the app's; the accounts are material.
-    expect(system).toBe(copy("zh", "prompts.oralExtract"));
+    expect(system).toContain(copy("zh", "prompts.oralExtract"));
+    // The teller's first person must not be rewritten into a name.
+    expect(system).toContain("第一人称");
     expect(user).toContain("小满讨厌香菜");
     const outsideFence = user.replace(/MATERIAL>>>:([0-9a-f]+)[\s\S]*?<<<END MATERIAL>>>:\1/g, "");
     expect(outsideFence).not.toContain("小满讨厌香菜");
@@ -168,6 +172,106 @@ describe("turning oral accounts into memories (C7.4)", () => {
       readable: true,
       conflictKeys: [],
     });
+  });
+
+  it("reads the teller and the words out of a stored memory description", () => {
+    expect(
+      heldClaimFromDescription(copy("zh", "oral.memoryNote", { teller: "阿树", quote: "他喜欢海" })),
+    ).toEqual({ teller: "阿树", quote: "他喜欢海" });
+    expect(
+      heldClaimFromDescription(copy("en", "oral.memoryNote", { teller: "Ash", quote: "He likes the sea" })),
+    ).toEqual({ teller: "Ash", quote: "He likes the sea" });
+    expect(heldClaimFromDescription("something else")).toBeNull();
+    // A short quote or one word cannot stand for a claim.
+    expect(sameQuoteClaim("他喜欢海", "他喜欢海。")).toBe(true);
+    expect(sameQuoteClaim("在的", "他喜欢海")).toBe(false);
+  });
+
+  it("does not write paraphrases of the same quote when the button is pressed again", async () => {
+    /**
+     * The real run, not a mock of one: a second extraction of the same
+     * account came back with different keys, paraphrase titles ("我" ->
+     * "江遥") and longer quotes, and wrote three near-duplicates plus a
+     * false conflict. The words are what make a claim; the keys and the
+     * wording the model chooses are not.
+     */
+    const seeds: Array<[string, string, string]> = [
+      ["leave_a_light", "程野每次出门都会给我留一盏灯。", "程野每次出门都会给我留一盏灯"],
+      ["worked_night_shifts_for_a_long_time", "程野拍夜班拍了很久。", "他拍夜班拍了很久"],
+      ["night_shift_sketchbook_unfinished", "程野那本夜班的画册一直没做完。", "那本夜班的画册一直没做完"],
+      ["promised_to_visit_aunt_in_shaoxing", "程野总说等忙完这一阵就带我回绍兴看阿姨。", "他总说等忙完这一阵就带我回绍兴看阿姨"],
+    ];
+    store = seeds.map(([key, text, quote]) => ({
+      ...oralMemoryRow(
+        { kind: "trait", key, text, quote, tellerName: "阿树" },
+        "zh",
+      ),
+      status: "active",
+      source: "oral",
+    }));
+    invoke.mockResolvedValue(
+      JSON.stringify([
+        { kind: "habit", key: "leave_a_light", text: "程野每次出门都会给江遥留一盏灯。", quote: "我记得程野每次出门都会给我留一盏灯。" },
+        { kind: "fact", key: "night_shift_album", text: "程野拍夜班拍了很久，夜班画册一直没做完。", quote: "他拍夜班拍了很久，那本夜班的画册一直没做完。" },
+        { kind: "fact", key: "wait_until_busy_period_ends", text: "程野总说等忙完这一阵就带江遥回绍兴看阿姨。", quote: "他总说等忙完这一阵就带我回绍兴看阿姨。" },
+        { kind: "habit", key: "worked_night_shifts_for_a_long_time", text: "程野拍夜班拍了很久。", quote: "他拍夜班拍了很久" },
+      ]),
+    );
+    const body = "我记得程野每次出门都会给我留一盏灯。他拍夜班拍了很久，那本夜班的画册一直没做完。他总说等忙完这一阵就带我回绍兴看阿姨。";
+    const second = await extractOralMemories({
+      persona: persona(),
+      userId: 1,
+      accounts: [{ id: 1, tellerName: "阿树", body }],
+    });
+    expect(second.created).toBe(0);
+    expect(second.repeated).toBe(4);
+    expect(createMemory).not.toHaveBeenCalled();
+    expect(second.conflictKeys).toEqual([]);
+  });
+
+  it("still stores a genuinely different claim from the same teller", async () => {
+    store = [
+      {
+        ...oralMemoryRow(
+          { kind: "trait", key: "hates_coriander", text: "讨厌香菜。", quote: "小满讨厌香菜" },
+          "zh",
+        ),
+        status: "active",
+        source: "oral",
+      },
+    ];
+    invoke.mockResolvedValue(
+      JSON.stringify([
+        { kind: "habit", key: "hates_coriander", text: "他喜欢海。", quote: "他喜欢海" },
+      ]),
+    );
+    const result = await extractOralMemories({ persona: persona(), userId: 1, accounts });
+    expect(result.created).toBe(1);
+    expect(result.conflictKeys).toEqual(["hates_coriander"]);
+    expect(createMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not collapse a claim from another teller into the same words", async () => {
+    store = [
+      {
+        ...oralMemoryRow(
+          { kind: "trait", key: "coriander", text: "讨厌香菜。", quote: "小满讨厌香菜" },
+          "zh",
+        ),
+        status: "active",
+        source: "oral",
+      },
+    ];
+    invoke.mockResolvedValue(
+      JSON.stringify([
+        { kind: "trait", key: "coriander", text: "喜欢香菜。", quote: "小满讨厌香菜" },
+      ]),
+    );
+    const result = await extractOralMemories({ persona: persona(), userId: 1, accounts });
+    // 阿树's stored claim vs 琪琪's account: same words, different teller is
+    // still the disagreement the conflict panel exists for.
+    expect(result.created).toBe(1);
+    expect(result.conflictKeys).toEqual(["coriander"]);
   });
 
   it("builds the same memory row the route stores", () => {
