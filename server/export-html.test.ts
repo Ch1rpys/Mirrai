@@ -309,6 +309,59 @@ describe("the printable manual", () => {
     expect(html).not.toContain("<h2>是谁</h2>");
   });
 
+  it("prints evidence dates in the couple's calendar, not the UTC one", () => {
+    // A line said at 00:49 in Chengdu is stored as 16:49 UTC on the day
+    // before. Slicing the ISO string printed the wrong day.
+    const lateNight = {
+      ...input,
+      timeZone: "Asia/Shanghai",
+      personaData: {
+        ...input.personaData,
+        stances: [
+          {
+            id: "s-late",
+            topic: "香菜",
+            polarity: "dislike",
+            statement: "不要香菜",
+            evidence: [{ snippet: "不要香菜哈", at: "2025-04-16T16:49:28.000Z" }],
+            source: "auto",
+            verified: true,
+          },
+        ],
+      },
+    };
+    const html = generateManualHTML(lateNight as never, "zh");
+    expect(html).toContain("不要香菜哈");
+    expect(html).toContain("2025-04-17");
+    expect(html).not.toContain("2025-04-16");
+  });
+
+  it("keeps the old ISO date when no usable zone is given", () => {
+    // Every caller that does not pass a zone must get exactly what it got
+    // before: no behaviour change outside the route that passes one.
+    const lateNight = {
+      ...input,
+      personaData: {
+        ...input.personaData,
+        stances: [
+          {
+            id: "s-late",
+            topic: "香菜",
+            polarity: "dislike",
+            statement: "不要香菜",
+            evidence: [{ snippet: "不要香菜哈", at: "2025-04-16T16:49:28.000Z" }],
+            source: "auto",
+            verified: true,
+          },
+        ],
+      },
+    };
+    const html = generateManualHTML(lateNight as never, "zh");
+    expect(html).toContain("2025-04-16");
+    const invalidZone = generateManualHTML({ ...lateNight, timeZone: "Not/AZone" } as never, "zh");
+    expect(invalidZone).toContain("2025-04-16");
+  });
+
   it("has no model import anywhere in the manual's file", () => {
     const source = readFileSync(path.join(__dirname, "_core", "export-html.ts"), "utf-8");
     expect(source).not.toMatch(/from\s+["'][^"']*server\/llm/);

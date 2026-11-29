@@ -1631,6 +1631,11 @@ export const appRouter = router({
         const { generateManualHTML } = await import("./_core/export-html");
         const html = generateManualHTML(
           {
+            /**
+             * The printed evidence dates are the couple's days, not UTC
+             * days: a line said at 00:49 in Chengdu belongs to that day.
+             */
+            timeZone: (persona as { timezone?: string | null }).timezone ?? ctx.user.timezone ?? null,
             persona: {
               name: persona.name,
               relationshipDesc: persona.relationshipDesc,

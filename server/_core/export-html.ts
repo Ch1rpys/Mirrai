@@ -1,5 +1,5 @@
 import { intimacyLevelLabel } from "@shared/intimacy";
-import { zonedDateKey } from "@shared/timezone";
+import { isValidTimeZone, zonedDateKey } from "@shared/timezone";
 import { normalizePersonaData } from "./persona-schema";
 import { describeFingerprint } from "@shared/fingerprint-prose";
 import { normalizeMicroRules } from "@shared/micro-rules";
@@ -389,6 +389,17 @@ ${diaryHtml}
  * section is a list of facts, each with the line it came from.
  */
 export interface ManualInput {
+  /**
+   * The clock the printed dates belong to.
+   *
+   * A record is stored as an instant; the day it belongs to is the day it
+   * was for the two people, not the UTC day of the instant. The evidence
+   * dates used to be sliced out of the ISO string, so a line said at
+   * 00:49 in Chengdu was printed as the day before. Missing or invalid
+   * zones keep the old ISO slice, so callers that pass nothing do not
+   * change.
+   */
+  timeZone?: string | null;
   persona: {
     name: string;
     relationshipDesc?: string | null;
@@ -523,9 +534,24 @@ export function generateManualHTML(
   const conflict = normalizeConflictProfile(style.conflict);
   const routine = normalizeRoutine(style.routine);
 
+  /**
+   * The date the evidence was said, in the reader's own calendar.
+   *
+   * The stored stamps are UTC, and the person reading the manual lives in
+   * the couple's time zone. Without a usable zone this keeps returning
+   * the old UTC slice, which is what every caller used to get.
+   */
+  const evidenceDate = (at: string): string => {
+    const zone = input.timeZone;
+    if (!isValidTimeZone(zone)) return at.slice(0, 10);
+    const date = new Date(at);
+    if (Number.isNaN(date.getTime())) return at.slice(0, 10);
+    return zonedDateKey(date, zone);
+  };
+
   const quote = (snippet: string, at?: string) =>
     `<p class="quote">${copy.evidence}: “${escapeHtml(snippet)}”${
-      at ? ` <span class="date">${escapeHtml(at.slice(0, 10))}</span>` : ""
+      at ? ` <span class="date">${escapeHtml(evidenceDate(at))}</span>` : ""
     }</p>`;
 
   const section = (title: string, body: string[]) =>
