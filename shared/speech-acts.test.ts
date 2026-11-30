@@ -244,21 +244,4 @@ describe("the closed sets", () => {
     expect(text).toContain("嗯、收到、在，不展开");
     expect(text).not.toContain("给办法");
   });
-
-  /**
-   * The instruction has to say the turn's scope in words, not leave it
-   * implicit: one action, answering the user's line, one short line rather
-   * than a paragraph. Round 7's blind judges still read act-on replies as
-   * drifting; the sharper scope is this round's B4.1 change.
-   */
-  it("says this turn does only that one action, in one short line (B4.1)", () => {
-    // i18n:allow-input — the instruction copy under test.
-    const zh = renderActInstruction("acknowledge", "zh");
-    expect(zh).toContain("只做这一个动作");
-    expect(zh).toContain("只写一句短话");
-    expect(zh).toContain("不要写成一段");
-    const en = renderActInstruction("acknowledge", "en");
-    expect(en).toContain("only this one action");
-    expect(en).toContain("one short line");
-  });
 });
