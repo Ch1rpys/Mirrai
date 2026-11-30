@@ -1138,7 +1138,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 **测量与判官口径（诚实记录）**：全轮 420 次生成调用（b34 292 + 抽取双盲 105 + B6.9 19 + 冒烟/模型探针 4）；6 个有效独立判官（B3.4 2 个、B6.1 2 个、B6.2 2 个）。协议偏差：首轮 b61/b62 的 pairs.jsonl 含 `reference`/`identical` 字段（会泄漏该 case 的留出真话）——已作废 4 份判官答案、把 pairs 清洗成 `{id,task,context,a,b}` 后重派 4 个新判官（b62 旧 judge-1 自述用了该字段，直接作废）；B3.4 首派 judge-1 未产出任何文件，重派 judge-1b 前作废；以上均记为测量偏差，不影响最终数字。
 
-**收尾验证**：`corepack pnpm gate`（HEAD `10fbe5e9` 起、无 `--fast`、无 `DATABASE_URL`）exit 0、**all seven steps passed**；**788** 文件（`761 passed | 27 skipped`）/ **7283** 用例（`7137 passed | 146 skipped`）、doc-links 118/42；带库测试 **31 文件 / 158 用例 / 0 skipped**；迁移无新增（journal 86，最新 `0088_native_push_devices`，63 表/174 索引/661 列）；临时库 `mirrai_v6_testdb`、`mirrai_v6_r10`、`x101`、`x105` 用后 drop，`mirrai_live` 未触碰；push 与 CI 见本轮收尾记录。
+**收尾验证**：`corepack pnpm gate`（HEAD `10fbe5e9` 起、无 `--fast`、无 `DATABASE_URL`）exit 0、**all seven steps passed**；**788** 文件（`761 passed | 27 skipped`）/ **7283** 用例（`7137 passed | 146 skipped`）、doc-links 118/42；带库测试 **31 文件 / 158 用例 / 0 skipped**；迁移无新增（journal 86，最新 `0088_native_push_devices`，63 表/174 索引/661 列）；临时库 `mirrai_v6_testdb`、`mirrai_v6_r10`、`x101`、`x105` 用后 drop，`mirrai_live` 未触碰；push `e0722412..c01bf30b`（5 个代码提交 + 1 个文档提交）；CI 46374472920（10m19s）✓、CodeQL 46374472973 ✓、Semgrep 46374473084 ✓（Persona structure 未触发：本轮改动不在其路径过滤内）。
 
 
 ### 2026-11-30 · 第九轮：指令级干预三连测（B4.7 严格单答、B4.1/B4.2 指令收紧；均未翻绿）
