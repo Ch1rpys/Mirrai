@@ -47,7 +47,7 @@ import { renderExemplars, type Exemplar } from "./exemplars";
 import { contrastPairsForTurn } from "./contrast-pairs";
 import { styleOnlyEdit } from "@shared/constrained-edit";
 import { buildPromptBundleForPersona, renderContrastPairs } from "./prompt";
-import { personaAsOfPeriod } from "@shared/period-boundary";
+import { periodToInstant, personaAsOfPeriod } from "@shared/period-boundary";
 import { clipPromptFact, isSafeSeedLine } from "@shared/seed-safety";
 import {
   renderSeedTargets,
@@ -433,13 +433,22 @@ async function exemplarsForTurn(
 
 export async function planTurn(input: TurnInput): Promise<TurnPlan> {
   const clockZone = await clockZoneFor(input);
+  const turnPeriod = periodForTurn(input.persona, input.periodId ?? null);
+  /**
+   * Whether this turn is inside a selected stretch of the record.
+   *
+   * The line pools measured from the whole record (sample pool, cold /
+   * repair / trigger lines, measured closers, act clusters) are stored as
+   * bare strings with no date: a line in them can be from after the cut.
+   * The same boundary the prose fields follow leaves them out; there is
+   * nothing to clip, so this is the honest deterministic read. The check
+   * is the same `periodToInstant` the boundary helper uses, so a period
+   * that does not select a cut cannot switch the pools off.
+   */
+  const periodSelected = periodToInstant(turnPeriod?.to, clockZone) !== null;
   input = {
     ...input,
-    persona: personaAsOfPeriod(
-      input.persona,
-      periodForTurn(input.persona, input.periodId ?? null),
-      clockZone,
-    ),
+    persona: personaAsOfPeriod(input.persona, turnPeriod, clockZone),
   };
   const configuredLayers = applyLayerOverrides(layersFromSettings(input.persona), input.layerOverrides);
   /**
@@ -554,7 +563,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
    * for that act, so the repair material from a choice this caller did
    * not make is dropped as well.
    */
-  const detectedConflictTurn = conflictMaterialForTurn(input, layers.emotionInertia);
+  const detectedConflictTurn = conflictMaterialForTurn(input, layers.emotionInertia, periodSelected);
   const conflictTurn = input.forcedAct && detectedConflictTurn.forceRepair
     ? { ...detectedConflictTurn, forceRepair: false, repairLines: [] }
     : detectedConflictTurn;
@@ -690,7 +699,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       reason: "imposed",
     };
   })();
-  const closingTurn = await closingForTurn(input, layers.closing);
+  const closingTurn = await closingForTurn(input, layers.closing, periodSelected);
   /**
    * The share line has its own layer as well as the act gate (B4.8,
    * round 8). `act` off still means no share — that keeps the default
@@ -849,7 +858,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
    * The random draws are unchanged: nothing between here and the old
    * position consumed the turn's `rng`.
    */
-  const clusterLines = actClusterLinesForTurn(layers.actClusters, sampledAct, input, rng);
+  const clusterLines = actClusterLinesForTurn(layers.actClusters, sampledAct, input, rng, periodSelected);
   const clustersOn = clusterLines.length > 0;
   const turnExemplars = layers.exemplars || layers.seededTurns
     ? await exemplarsForTurn(input, sampledAct, clustersOn)
@@ -894,10 +903,12 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
    */
   const contrastSection = layers.exemplars ? await contrastSectionForTurn(input) : "";
   const seededOn = seeds.targets.length > 0;
-  const reminder = await styleReminderForTurn(input, layers.styleReminder, [
-    ...seeds.foundTexts,
-    ...seeds.excludeTexts,
-  ]);
+  const reminder = await styleReminderForTurn(
+    input,
+    layers.styleReminder,
+    [...seeds.foundTexts, ...seeds.excludeTexts],
+    periodSelected,
+  );
   const reminderOn = reminder.lines.length > 0 || reminder.issues.length > 0;
   const twoStageOn = Boolean(layers.twoStage);
   const factRewriteOn = Boolean(layers.factRewrite);
@@ -1458,11 +1469,20 @@ async function styleReminderForTurn(
   input: TurnInput,
   enabled: boolean,
   foundTexts: string[],
+  periodSelected: boolean,
 ): Promise<{ lines: string[]; issues: ReanchorIssue[]; trigger?: ReanchorTrigger }> {
   if (!enabled) return { lines: [], issues: [] };
   const profile = effectiveStyleProfile(input.persona);
   const skip = new Set<string>([...foundTexts, ...(input.exclude?.texts ?? [])]);
-  const lines = profile.samplePool
+  /**
+   * The sample pool is measured from the whole record and stored as bare
+   * lines with no dates. A selected stretch cannot tell which of them are
+   * from after its cut, so it does not show them at all — the same rule
+   * `personaAsOfPeriod` applies to the undated prose. The drift reminder
+   * below is read from this conversation, not from the record, so it
+   * still runs.
+   */
+  const lines = !periodSelected && profile.samplePool
     ? pickStyleReminderLines({
         pool: profile.samplePool,
         state: input.actCondition?.emotion ?? input.persona.emotionalState,
@@ -1703,6 +1723,7 @@ function trailingUserLines(rows: Array<{ role?: string | null }>): number {
 async function closingForTurn(
   input: TurnInput,
   enabled: boolean,
+  periodSelected: boolean,
 ): Promise<{
   closing: boolean;
   closerLines: string[];
@@ -1797,12 +1818,18 @@ async function closingForTurn(
   ) {
     return empty;
   }
-  return { closing: true, closerLines: measuredClosers(), conditions };
+  /**
+   * The closers are measured from the whole record as bare lines. A
+   * selected stretch leaves them out; the decision to close this session
+   * is about this conversation and stays.
+   */
+  return { closing: true, closerLines: periodSelected ? [] : measuredClosers(), conditions };
 }
 
 function conflictMaterialForTurn(
   input: TurnInput,
   enabled: boolean,
+  periodSelected: boolean,
 ): { coldLines: string[]; repairLines: string[]; triggerLines: string[]; forceRepair: boolean } {
   const empty = {
     coldLines: [] as string[],
@@ -1845,6 +1872,15 @@ function conflictMaterialForTurn(
     const example = entry.examples[0]?.text ?? "";
     return example ? `${label} ${example}` : label;
   });
+  /**
+   * The cold, repair and trigger material is measured from the whole
+   * record and stored without dates. A selected stretch cannot show a
+   * line that may be from after its cut, so the words are left out — the
+   * measured decision (whether this is a repair turn) stays.
+   */
+  if (periodSelected) {
+    return { coldLines: [], repairLines: [], triggerLines: [], forceRepair };
+  }
   return {
     coldLines,
     repairLines: forceRepair && conflict ? conflict.repairLines.slice() : [],
@@ -1962,8 +1998,14 @@ function actClusterLinesForTurn(
   sampledAct: SpeechAct | null,
   input: TurnInput,
   rng: () => number,
+  periodSelected: boolean,
 ): string[] {
-  if (!enabled || !sampledAct) return [];
+  /**
+   * The act clusters are record lines measured from the whole record,
+   * stored without dates. A selected stretch leaves them out; the act
+   * instruction itself is not record material and stays.
+   */
+  if (!enabled || !sampledAct || periodSelected) return [];
   const clusters = effectiveStyleProfile(input.persona).actClusters?.[sampledAct];
   if (!clusters || clusters.length === 0) return [];
   return pickActClusterLines(clusters, rng);

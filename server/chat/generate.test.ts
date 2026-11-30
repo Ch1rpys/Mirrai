@@ -4942,3 +4942,137 @@ describe("the explicit inertia line (B4.3)", () => {
     expect(prompt).not.toContain("上一轮你的状态是");
   });
 });
+
+/**
+ * B6.5 — the line pools measured from the whole record.
+ *
+ * The sample pool, the cold/repair/trigger lines, the measured closers and
+ * the act clusters are stored as bare strings measured from every record.
+ * A selected stretch cannot date a line inside them, so it cannot use
+ * them: a line measured from a record after the cut would put a fact the
+ * stretch does not know into the prompt. They are left out entirely —
+ * the same rule the undated prose fields already follow.
+ */
+describe("a selected stretch and the lines measured from the whole record (B6.5)", () => {
+  /** A sentinel line that only exists after the stretch. */
+  const SAMPLE = "SAMPLE-POOL-POST-BOUNDARY-吨吨";
+  const CLUSTER = "CLUSTER-POST-BOUNDARY-吨吨";
+  const COLD = "COLD-POST-BOUNDARY-吨吨。";
+  const TRIGGER = "TRIGGER-POST-BOUNDARY-吨吨";
+
+  function personaWithMeasuredPools() {
+    const row = persona();
+    row.emotionalState = "distant";
+    row.personaData = {
+      // i18n:allow-input — fixture sentences are the persona's own words.
+      personality: "温柔；养了一只叫吨吨的猫。",
+      memories: "养了一只叫吨吨的猫，2026 年春天领养的。",
+      periods: [{ id: "period-1", from: "2024-10-03", to: "2026-02-14" }],
+    };
+    row.styleProfile = {
+      version: 1,
+      measuredAt: NOW.toISOString(),
+      recordsVersion: "80:80",
+      samplePool: { any: [SAMPLE] },
+      actClusters: { acknowledge: [{ size: 20, lines: [CLUSTER] }] },
+      conflict: {
+        episodes: 3,
+        durationMin: { median: 10, p25: 5, p75: 20, all: [5, 15] },
+        repairBy: { them: 1, me: 1 },
+        repairAcceptRate: 0.5,
+        repairLines: ["REPAIR-POST-BOUNDARY-吨吨"],
+        coldLines: [COLD],
+      },
+      triggers: [
+        {
+          userAct: "ask" as const,
+          to: "distant" as const,
+          n: 5,
+          examples: [{ text: TRIGGER }],
+        },
+      ],
+    };
+    return row;
+  }
+
+  function inputFor(overrides: Record<string, unknown> = {}) {
+    return {
+      persona: personaWithMeasuredPools(),
+      userId: 1,
+      userMessage: "在吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "period-pools:1",
+      forcedAct: "acknowledge" as const,
+      exclude: { texts: [HELD_OUT] },
+      ...overrides,
+    };
+  }
+
+  it("leaves those lines out of a selected stretch", async () => {
+    const planned = await planTurn(inputFor({ periodId: "period-1" }));
+    const prompt = String(planned.messages[0]?.content ?? "");
+    expect(planned.kind).toBe("model");
+    // The measured pools are undated; the cut leaves them out.
+    expect(prompt).not.toContain(SAMPLE);
+    expect(prompt).not.toContain(CLUSTER);
+    expect(prompt).not.toContain(COLD);
+    expect(prompt).not.toContain(TRIGGER);
+    // The boundary is still stated as an instruction.
+    expect(prompt).toContain(
+      copy("zh", "prompt.periodBoundary", { from: "2024-10-03", to: "2026-02-14" }),
+    );
+    // The prose fix still holds: the distilled self-description is cut…
+    expect(prompt).not.toContain("养了一只叫吨吨的猫");
+    // …and the personality block falls back to the app's generic sentence.
+    expect(prompt).toContain(
+      copy("zh", "labels.persona.fallbackPersonality", { name: "小A" }),
+    );
+    expect(planned.layersUsed).not.toContain("styleReminder");
+    expect(planned.layersUsed).not.toContain("actClusters");
+  });
+
+  it("leaves the measured closing lines out of a selected stretch", async () => {
+    const CLOSER = "CLOSER-POST-BOUNDARY-吨吨";
+    const row = personaWithMeasuredPools();
+    row.styleProfile.sessions = {
+      scenes: 6,
+      lengthMin: { median: 20, p90: 50 },
+      closeByThemRate: 0.8,
+      closers: [{ text: CLOSER, n: 4 }],
+    };
+    const base = inputFor({
+      persona: row,
+      userMessage: "嗯",
+      now: new Date(NOW.getTime() + 30 * 60_000),
+      lateNight: true,
+    });
+    const control = await planTurn(base);
+    const controlPrompt = String(control.messages[0]?.content ?? "");
+    // The closing habit is measured from the whole record: no stretch,
+    // its measured lines are in the prompt.
+    expect(controlPrompt).toContain(CLOSER);
+
+    const planned = await planTurn({ ...base, periodId: "period-1" });
+    const prompt = String(planned.messages[0]?.content ?? "");
+    // The decision to close this session stays; the measured words go.
+    expect(planned.closing).toBe(true);
+    expect(prompt).not.toContain(CLOSER);
+  });
+
+  it("keeps them when no stretch is selected", async () => {
+    const planned = await planTurn(inputFor());
+    const prompt = String(planned.messages[0]?.content ?? "");
+    expect(planned.kind).toBe("model");
+    expect(prompt).toContain(SAMPLE);
+    expect(prompt).toContain(CLUSTER);
+    expect(prompt).toContain(COLD);
+    expect(prompt).toContain(TRIGGER);
+    // The distilled prose is the whole persona's, as it always was.
+    expect(prompt).toContain("养了一只叫吨吨的猫");
+    // Same inputs, same prompt: the no-period path is untouched.
+    const again = await planTurn(inputFor());
+    expect(String(again.messages[0]?.content ?? "")).toBe(prompt);
+  });
+});
