@@ -15,7 +15,7 @@
 > - 逐条的提交号、验收证据、偏差表、未验证清单、待用户决定在 [`exec-v6-progress.md`](exec-v6-progress.md)。本文件只做摘要，状态与数字冲突时以进度表为准。
 > - v5 及更早的路线图（[`roadmap-v5.md`](roadmap-v5.md)）不重做；它们记录的是当时的状态，不回填。
 >
-> 合计 **176 行**：P0.1–P0.7（7 条）、164 条建议（A1–A9、B1.1–B9.3、C1.1–C10.7）、P18.1–P18.5（5 条）。状态合计 **✅149 · 🟡26 · ⛔1 · 🔒0 · ⬜0**（2026-11-30 用户裁决后：第七至九轮的中性/正收益变更保留并转 ✅ 7 条（B4.1、B4.2、B4.3、B4.4、B4.6、B4.7、B4.8），负收益的两条第九轮指令改动已 revert；B4/B5 组只剩 B5.8 需真实绑定）；P18.4 独立抽查已完成，176 行全部收口（2026-11-28 阶段 4 第三轮把 B9.1/B9.2 从 ⬜ 改为 🟡：训练配置/命令、推理加载、默认关的模型路由开关与回退、浅融合重排全部实现并做了桩模型端到端验收，但**没有下载模型、没有真正训练、真实效果未量**；建议数 164 条里 **137 ✅ / 26 🟡 / 1 ⛔ / 0 ⬜**（2026-11-30 用户裁决后））。
+> 合计 **176 行**：P0.1–P0.7（7 条）、164 条建议（A1–A9、B1.1–B9.3、C1.1–C10.7）、P18.1–P18.5（5 条）。状态合计 **✅152 · 🟡23 · ⛔1 · 🔒0 · ⬜0**（2026-11-30 第十轮后：B3.4 投影 53 对反事实盲判 88.7%/90.6% 翻 ✅、B6.5 时期边界修掉「散文/测量池不切」缺陷并真实语料+模型探针验证翻 ✅、B6.9 真实抽取 5/5 条 said 记忆翻 ✅；B6.1/B6.2 离线缺陷修好但干净盲判中性/负向、C4.1 UI 诚实性缺陷修好，仍 🟡）；P18.4 独立抽查已完成，176 行全部收口（2026-11-28 阶段 4 第三轮把 B9.1/B9.2 从 ⬜ 改为 🟡：训练配置/命令、推理加载、默认关的模型路由开关与回退、浅融合重排全部实现并做了桩模型端到端验收，但**没有下载模型、没有真正训练、真实效果未量**；建议数 164 条里 **140 ✅ / 23 🟡 / 1 ⛔ / 0 ⬜**（2026-11-30 第十轮后））。
 
 ## 哪些只到 🟡、为什么
 
@@ -25,17 +25,17 @@
 
 | WP0 准备 | 0 | WP1 地基 | 0 |
 | WP2 修补 | 0 | WP3 读完全部记录 | 0 |
-| WP4 尺子 | 0 | WP5 语气指纹与硬约束 | 5 |
+| WP4 尺子 | 0 | WP5 语气指纹与硬约束 | 4 |
 | WP6 生成方式 | 1 | WP7 动作与情绪 | 0 |
-| WP8 TA 的世界 | 5 | WP9 时间与节奏 | 1 |
+| WP8 TA 的世界 | 3 | WP9 时间与节奏 |
 | WP10 文字之外 | 1 | WP11 回看真实记录 | 1 |
 | WP12 把话带回真人 | 5 | WP13 异地、告别、悼念 | 1 |
 | WP14 日常可用 | 2 | WP15 通道与生态 | 2 |
 | WP16 安全与伦理 | 0 | WP17 模型层 | 2 |
 
-WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1–WP4 行逐个同步为 ✅，计数与 `exec-v6-progress.md` 一致）；WP5 剩 B3.4–B3.8 五条 🟡（真实模型下的效果）；**WP7 已 8/8 ✅**（B4.1–B4.8；B4.5 第六轮翻 ✅，B4.1–B4.4、B4.6–B4.8 按 2026-11-30 用户裁决转 ✅）；WP17 两条 🟡（B9.2 浅融合真实效果、B9.3 logit_bias/grammar 真实模型）。按「缺什么」粗分（未验证清单见进度文件，具体以后者为准）：
+WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1–WP4 行逐个同步为 ✅，计数与 `exec-v6-progress.md` 一致）；WP5 剩 **B3.5–B3.8** 四条 🟡（B3.4 第十轮翻 ✅）；WP8 剩 **B6.1、B6.2、B6.4** 三条 🟡（B6.5、B6.9 第十轮翻 ✅；B6.1/B6.2 离线缺陷已修好但干净盲判中性/负向）；WP7 已 8/8 ✅（B4.1–B4.8）；WP17 两条 🟡（B9.2 浅融合真实效果、B9.3 logit_bias/grammar 真实模型）。按「缺什么」粗分（未验证清单见进度文件，具体以后者为准）：
 
-- **真实模型下的生成效果**（40 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
+- **真实模型下的生成效果**（37 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
 - **真实浏览器与真机观感**（27 行）：WP10 的语音、表情、照片、视频、通话和界面版式，WP11 的地图与打印，WP13 的纪念册打印，WP14 的可访问性、繁体、备份还原、应用锁，WP16 的深夜保护与解释页。jsdom 只证明组件接线与属性。
 - **真实记录上的数字**（12 行）：年报、心电图、检索、等待尺、镜子等，夹具只证明算法与分桶，不证明这些数字对本人有意义。
 - **真实外部账号与服务**（9 行）：微信、飞书、Telegram、Discord、Matrix 的一部分，SMTP 邮件，第三方 OpenAI 兼容客户端，真 Redis 上的两进程锁，真 Ollama 下的语义危机阈值。
@@ -129,13 +129,13 @@ WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1
 
 ## WP5 语气指纹与硬约束
 
-（共 7 条：✅ 2 · 🟡 5）
+（共 7 条：✅ 3 · 🟡 4）
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
 | B2.7 | 长度硬上限 | ✅ | `shared/length-cap.ts`、`server/chat/generate.ts`、`server/llm/types.ts` | 提交 9147cf4、89f29db；`shared/length-cap.test.ts` 7 通过、`server/llm/providers/stop.test.ts` 4 通过；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
 | B3.3 | 指纹进重排 | ✅ | `server/chat/rerank.ts`、`server/chat/rerank-model.ts`、`server/chat/generate.ts` | 提交 020c183、78f2500；`rerank-empty-corpus.test.ts` 通过、`rerank.test.ts` 6 通过；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
-| B3.4 | 确定性投影 | 🟡 | `shared/style-projection.ts`、`server/chat/generate.ts`、`client/src/components/v6/PersonaSwitches.tsx` | 提交 16c888f、498033c；`shared/style-projection.test.ts` 27 通过、`generate.test.ts` 通过 |
+| B3.4 | 确定性投影 | ✅ | `shared/style-projection.ts`、`server/chat/generate.ts`、`client/src/components/v6/PersonaSwitches.tsx` | 提交 16c888f、498033c；`shared/style-projection.test.ts` 27 通过、`generate.test.ts` 通过 2026-11-30 第十轮翻 ✅：53 对机制验证 ON/OFF（同一条真实模型回复 ± 投影）双判官 47:6=88.7%（p=5.8e-9）/48:5=90.6%（p=7.1e-10）；自动句末句号 20.9%→0%、styleDistance 0.3033→0.2205；caveat 反事实设计、顾言单分身 n.s.、laugh_runs 子规则 3/8 判差（后续） |
 | B3.5 | 分态指纹 → 判别规则候选 | 🟡 | `server/skill-engine/state-rules.ts`、`client/src/components/MicroRulesEditor.tsx` | 提交 6dbb539；`state-rules.test.ts` 3 通过、`fidelity-prompt.test.ts` 通过 |
 | B3.6 | 分态不完美自动起草 | 🟡 | `shared/imperfection-draft.ts`、`client/src/components/ImperfectionEditor.tsx`、`shared/copy/v6.ts` | 提交 b15124e；`shared/imperfection-draft.test.ts` 通过、`ImperfectionEditor.test.tsx` 通过；闸门 363 passed |
 | B3.7 | TA 的词 | 🟡 | `server/chat/generate.ts`、`client/src/components/v6/LexiconEditor.tsx`、`server/skill-engine/lexicon.ts` | 提交 d2397b8、7e4a4ff；`lexicon.test.ts` 5 通过、`fidelity-prompt.test.ts` 通过 |
@@ -173,19 +173,19 @@ WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1
 
 ## WP8 TA 的世界
 
-（共 9 条：✅ 4 · 🟡 5）
+（共 9 条：✅ 6 · 🟡 3）
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
-| B6.1 | 人物表 | 🟡 | `shared/people.ts`、`server/chat/generate.ts`、`client/src/components/v6/WorldEditors.tsx` | 提交 9e6dcc0、d82a6ee；`shared/people.test.ts` 8 通过、`generate.test.ts` 通过 |
-| B6.2 | 喜恶与立场 | 🟡 | `shared/stances.ts`、`server/chat/generate.ts`、`client/src/components/v6/WorldEditors.tsx` | 提交 7d942a8；`shared/stances.test.ts` 5 通过、`generate.test.ts` 通过 |
+| B6.1 | 人物表 | 🟡 | `shared/people.ts`、`server/chat/generate.ts`、`client/src/components/v6/WorldEditors.tsx` | 提交 9e6dcc0、d82a6ee；`shared/people.test.ts` 8 通过、`generate.test.ts` 通过 2026-11-30 第十轮：假人根因修好（speaker 标签/宝/念念/旧 auto 行/路由上下文），离线精度 0.750/0.600/1.000→1.000/1.000/1.000、召回 1.0；干净盲判 13:10（56.5%）+9:14（39.1%）中性 → 保持 🟡 |
+| B6.2 | 喜恶与立场 | 🟡 | `shared/stances.ts`、`server/chat/generate.ts`、`client/src/components/v6/WorldEditors.tsx` | 提交 7d942a8；`shared/stances.test.ts` 5 通过、`generate.test.ts` 通过 2026-11-30 第十轮：`Stance.side` 丢掉讲用户的卡（用户视角行 11/4→0/0、精度 0.150/0.200→0.333）；干净盲判 7:15（31.8%）+6:16（27.3%）负向 → 保持 🟡（下一版产品决定默认开关/文案） |
 | B6.3 | 日常节律 | ✅ | `server/skill-engine/routine.ts`、`shared/life-events.ts`、`server/chat/generate.ts` | 提交 46fc165、d29d4b2；`server/skill-engine/routine.test.ts` 通过、`shared/life-events.test.ts` 通过；闸门 397 passed；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
 | B6.4 | 知识边界 | 🟡 | `server/skill-engine/knowledge-boundary.ts`、`shared/topic-domains.ts` | 提交 c280031；`knowledge-boundary.test.ts` 4 通过、`fidelity-prompt.test.ts` 通过 |
-| B6.5 | 时间边界 | 🟡 | `server/chat/prompt.ts` | 提交 ee77205；`prompt.test.ts` 通过、`prompt-golden.test.ts` 10 通过 |
+| B6.5 | 时间边界 | ✅ | `server/chat/prompt.ts` | 提交 ee77205；`prompt.test.ts` 通过、`prompt-golden.test.ts` 10 通过 2026-11-30 第十轮翻 ✅：`a786ba0a`/`bd923055`/`10fbe5e9` 选中时期时未标日期散文与无日期测量池整块不进提示词；fixture red→green；真实语料 P1 提示「吨吨」0 次（无时期对照 6 行）；真实模型 3 轮探针不冒充知道；残留 `plan.recalled` 元数据越界标题（下一项） |
 | B6.6 | 事实核查 | ✅ | `server/chat/fact-check.ts`、`server/chat/generate.ts`、`client/src/components/MessageBubble.tsx` | 提交 5549ead、9f0d83d；`fact-check.test.ts` 5 通过、`service.test.ts` 通过；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
 | B6.7 | 记忆之间有关系 | ✅ | `server/chat/retrieval.ts`、`server/skill-engine/facts.ts`、`server/chat/memory-extract.ts` | 提交 1dcaf36；`db-delete-coverage.test.ts` 9 通过、`retrieval.test.ts` 通过；迁移 `0053_memory_entities` 四步与升级路径通过 |
 | B6.8 | 忘的概率 | ✅ | `server/chat/retrieval.ts` | 提交 20a28b7；`retrieval.test.ts` 通过；闸门 401 passed |
-| B6.9 | 自述账本 | 🟡 | `server/chat/retrieval.ts`、`client/src/components/v6/MemoryReview.tsx`、`server/chat/farewell-candidates.ts` | 提交 881d917；`memory-extract-source.test.ts` 通过、`retrieval.test.ts` 通过；闸门 392 passed |
+| B6.9 | 自述账本 | ✅ | `server/chat/retrieval.ts`、`client/src/components/v6/MemoryReview.tsx`、`server/chat/farewell-candidates.ts` | 提交 881d917；`memory-extract-source.test.ts` 通过、`retrieval.test.ts` 通过；闸门 392 passed 2026-11-30 第十轮翻 ✅：`968adc17` 删除抽取提示自相矛盾句，分身自己的可核对行抽为 subject=said/source=chat；3 段真实对话 5/5 条 said（此前 0，全 citedRole=assistant、skipped=0）；caveat 3 段对话单语料 n 小 |
 
 ## WP9 时间与节奏
 
@@ -257,7 +257,7 @@ WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1
 | C3.5 | 说出口了 | ✅ | `client/src/components/OutboundLetters.tsx` | 提交 dfa8dc0；`routers.outbound.test.ts` 15 通过、`OutboundLetters.test.tsx` 20 通过；临时库四步与升级路径通过 |
 | C3.6 | 措辞助手 | 🟡 | `shared/wording.ts`、`client/src/components/OutboundLetters.tsx`、`shared/copy/v6.ts` | 提交 4606468；`shared/wording.test.ts` 9 通过、`routers.outbound.test.ts` 通过；临时库四步与升级路径通过 |
 | C3.7 | 见面清单 | ✅ | `client/src/components/LetterBox.tsx`、`client/src/components/v6/MeetDayNote.tsx` | 提交 85e42ff；`routers.letter-done.test.ts` 3 通过、`LetterBox.test.tsx` 14 通过；临时库四步与升级路径通过 |
-| C4.1 | 镜子 | 🟡 | `shared/mirror.ts`、`client/src/pages/Mirror.tsx` | 提交 904322a、ebc4201；`shared/mirror.test.ts` 6 通过、`Mirror.test.tsx` 4 通过 |
+| C4.1 | 镜子 | 🟡 | `shared/mirror.ts`、`client/src/pages/Mirror.tsx` | 提交 904322a、ebc4201；`shared/mirror.test.ts` 6 通过、`Mirror.test.tsx` 4 通过 2026-11-30 第十轮：UI 诚实性缺陷修好（`f6d4a9d1`；无情绪标注显示「量不出来」，followUp available/reason 兼容旧 profile）；条目仍 🟡（C 系列需真人读） |
 | C4.2 | 聊完之后 | ✅ | `server/safety/checkins.ts`、`client/src/components/v6/AfterChat.tsx` | 提交 fa06008、cf86f46；`checkins.test.ts` 12 通过、`routers.checkin.test.ts` 4 通过；临时库四步与升级路径通过 |
 | C4.3 | 情感健康趋势、毕业建议是怎么来的 | ✅ | `client/src/components/v6/WellbeingTrends.tsx`、`client/src/components/v6/GraduationReasons.tsx` | 提交 61bdc2a、e0d8af8；`graduation-checkins.test.ts` 4 通过、`WellbeingTrends.test.tsx` 3 通过；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
 | C4.4 | 角色互换 | 🟡 | `client/src/pages/Roleplay.tsx`、`server/chat/roleplay.ts` | 提交 e05ab99、9a7b266；`chat/roleplay.test.ts` 4 通过、`routers.roleplay.test.ts` 9 通过；临时库四步与升级路径通过 |
