@@ -61,14 +61,23 @@ describe("a date-only memory against a cut behind UTC", () => {
  * the whole record, so a persona cut before the cat was adopted still
  * told the user the cat's name. The undated narrative is now left out
  * of a selected stretch; the voice fields stay.
+ *
+ * The second acceptance probe put the sentence in `personality` — the
+ * one narrative field the first fix still called "voice". It is not:
+ * the distiller writes the personality paragraph from the whole record,
+ * and a sentence inside it can be from after the cut. A paragraph
+ * cannot be clipped by date, so the personality and the one-line
+ * summary are left out of a selected stretch too.
  */
 describe("a persona selected as of a stretch", () => {
   const persona = {
     togetherTo: "2026-11-20",
     personaData: {
-      personality: "黏人",
+      // i18n:allow-input — the fixture sentences are the persona's own words.
+      personality: "黏人；养了一只叫吨吨的猫。",
       speakingStyle: "短句",
       catchphrases: ["要得"],
+      summary: "她养了一只叫吨吨的猫。",
       memories: "养了一只叫吨吨的猫，2026 年春天领养的。",
       touchingMoments: "领猫那天她哭了。",
       loveLanguage: "共同养猫",
@@ -91,8 +100,11 @@ describe("a persona selected as of a stretch", () => {
     expect(data.loveLanguage).toBeUndefined();
     expect(data.conflictStyle).toBeUndefined();
     expect(data.attachmentStyle).toBeUndefined();
+    // The distilled self-description is undated prose as well: the cut
+    // cannot tell which sentence in it is from after the stretch.
+    expect(data.personality).toBeUndefined();
+    expect(data.summary).toBeUndefined();
     // The voice is not a fact from after the stretch: it stays.
-    expect(data.personality).toBe("黏人");
     expect(data.speakingStyle).toBe("短句");
     expect(data.catchphrases).toEqual(["要得"]);
     // Dated material is clipped as before.
@@ -101,11 +113,30 @@ describe("a persona selected as of a stretch", () => {
     expect(cut.togetherTo).toBeNull();
   });
 
+  it("leaves the prose out however late the stretch ends", () => {
+    // The paragraph is undated, so no end date makes it safe to use.
+    const later = personaAsOfPeriod(
+      persona,
+      { from: "2024-10-03", to: "2026-11-20" },
+      "Asia/Shanghai",
+    );
+    const data = later.personaData as Record<string, unknown>;
+    expect(data.personality).toBeUndefined();
+    expect(data.summary).toBeUndefined();
+    // A later cut now knows the dated rows.
+    expect(data.lifeEvents).toHaveLength(1);
+    expect(later.togetherTo).toBe("2026-11-20");
+  });
+
   it("keeps everything when no stretch is selected", () => {
     const full = personaAsOfPeriod(persona, null, "Asia/Shanghai");
+    // The no-period path is not filtered at all: the very same object.
+    expect(full).toBe(persona);
     const data = full.personaData as Record<string, unknown>;
     expect(data.memories).toContain("吨吨");
     expect(data.touchingMoments).toContain("领猫");
+    expect(data.personality).toContain("吨吨");
+    expect(data.summary).toContain("吨吨");
     expect(full.togetherTo).toBe("2026-11-20");
   });
 });

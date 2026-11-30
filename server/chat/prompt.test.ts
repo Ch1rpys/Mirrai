@@ -392,6 +392,105 @@ describe("a stretch of the same person", () => {
     expect(built).not.toContain("第二天清晨的事");
   });
 
+  /**
+   * B6.5 — the prose the acceptance caught.
+   *
+   * The dated rows were already clipped. The distiller's self-description
+   * is one paragraph written from the whole record, so a stretch cut
+   * before the cat was adopted still carried the sentence — and the
+   * model answered with the cat's name. A paragraph cannot be sliced by
+   * date, so in a selected stretch the undated prose is left out; only
+   * the voice (how they speak) and the dated material remain.
+   *
+   * i18n:allow-input — the fixture sentences are the persona's own words.
+   */
+  it("does not tell an earlier stretch about the cat the later one adopted", async () => {
+    const withCat = {
+      ...persona,
+      personaData: {
+        ...persona.personaData,
+        personality: "温和，话不多；养了一只叫吨吨的猫。",
+        summary: "她养了一只叫吨吨的猫。",
+        memories: "养了一只叫吨吨的猫，2026 年春天领养的。",
+        periods: [
+          { id: "period-1", from: "2024-10-03", to: "2025-03-20" },
+          { id: "period-2", from: "2025-04-01", to: "2026-11-20" },
+        ],
+      },
+    };
+
+    const earlier = await buildPromptForPersona({
+      persona: withCat,
+      userId: 1,
+      locale: "zh",
+      periodId: "period-1",
+    });
+    // The fact that only became true later is not in the prompt at all.
+    expect(earlier).not.toContain("吨吨");
+    // The voice does not carry a fact from after the stretch: it stays.
+    expect(earlier).toContain(persona.personaData.speakingStyle);
+    // The boundary is still stated as an instruction.
+    expect(earlier).toContain(
+      copy("zh", "prompt.periodBoundary", { from: "2024-10-03", to: "2025-03-20" }),
+    );
+
+    // Without a selected stretch the same persona knows all of it.
+    const current = await buildPromptForPersona({ persona: withCat, userId: 1, locale: "zh" });
+    expect(current).toContain("吨吨");
+  });
+
+  it("keeps a memory from the boundary day and drops the one after it", async () => {
+    retrieveMemories.mockResolvedValue([
+      {
+        id: 1,
+        title: "边界当天的事",
+        description: "领养日",
+        category: "memory",
+        date: "2026-02-14",
+        isPinned: false,
+        subject: "them",
+      },
+      {
+        id: 2,
+        title: "边界之后的事",
+        description: "第二天",
+        category: "memory",
+        date: "2026-02-15",
+        isPinned: false,
+        subject: "them",
+      },
+    ]);
+    const withBoundary = {
+      ...persona,
+      timezone: "Asia/Shanghai",
+      personaData: {
+        ...persona.personaData,
+        periods: [
+          { id: "period-1", from: "2024-10-03", to: "2026-02-14" },
+          { id: "period-2", from: "2026-02-15", to: "2026-11-20" },
+        ],
+      },
+    };
+
+    const atBoundary = await buildPromptForPersona({
+      persona: withBoundary,
+      userId: 1,
+      locale: "zh",
+      periodId: "period-1",
+    });
+    expect(atBoundary).toContain("边界当天的事");
+    expect(atBoundary).not.toContain("边界之后的事");
+
+    // A stretch that ends later keeps the fact that happened inside it.
+    const later = await buildPromptForPersona({
+      persona: withBoundary,
+      userId: 1,
+      locale: "zh",
+      periodId: "period-2",
+    });
+    expect(later).toContain("边界之后的事");
+  });
+
   it("keeps something the persona said out of the anchor block", async () => {
     retrieveMemories.mockResolvedValue([
       {

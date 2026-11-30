@@ -160,10 +160,20 @@ export function eventKnownBy(
  * undated self-description ("养了一只叫吨吨的猫") went into the prompt
  * whole. A pure prompt builder cannot tell which sentence in a
  * paragraph is from when, so in a selected stretch those paragraphs
- * are left out; what is left is the voice (personality, speaking
- * style, catchphrases) and the dated material that was clipped above.
+ * are left out; what is left is the voice (speaking style, catchphrases)
+ * and the dated material that was clipped above.
+ *
+ * The self-description is `personality` and `summary`, and they are not
+ * voice. The second probe put the sentence in `personality`, the field
+ * the first fix had kept as "the voice": it is not — the distiller
+ * writes that paragraph from the whole record, and a sentence in it can
+ * be from after the cut. Keeping it leaked the cat's name exactly like
+ * the memory prose did. Only how the person talks (speaking style,
+ * catchphrases, the stored nickname) is safe to keep.
  */
 const UNDATED_NARRATIVE_FIELDS = [
+  "personality",
+  "summary",
   "memories",
   "touchingMoments",
   "loveLanguage",
