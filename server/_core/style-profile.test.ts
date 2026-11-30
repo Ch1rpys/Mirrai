@@ -516,6 +516,12 @@ describe("measureStyleProfile", () => {
     expect(measured.multiPoint?.coverageMedian).toBeGreaterThan(0.25);
     expect(measured.multiPoint?.coverageMedian).toBeLessThan(0.42);
     expect(measured.inSession?.samples).toBeGreaterThanOrEqual(100);
+    // The silent-start measurement arrives with the profile too; the fixture
+    // has whatever gaps its clock has, so only the count relationship is fixed.
+    expect(measured.inSession?.silentStarts).toBeGreaterThanOrEqual(0);
+    expect(measured.inSession?.relatedStarts ?? 0).toBeLessThanOrEqual(
+      measured.inSession?.silentStarts ?? 0,
+    );
     expect(measured.typing?.msPerChar).toBeGreaterThanOrEqual(160);
     expect(measured.typing?.msPerChar).toBeLessThanOrEqual(240);
     expect(measured.typing?.pairs).toBeGreaterThanOrEqual(30);
