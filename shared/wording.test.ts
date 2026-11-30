@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildWordingMessages,
   selectWordingSuggestions,
+  wordingDropReason,
   type WordingKind,
 } from "./wording";
 
@@ -93,6 +94,46 @@ describe("the wording messages", () => {
     const en = buildWordingMessages("随便", "en")[0].content;
     expect(en).toContain("Bad");
     expect(en).toContain("Good");
+  });
+
+  /**
+   * The third review read the prompt's own worked example and found the
+   * flaw it had found in the product: the "good" softer line made the
+   * sentence easier by deleting the hard question. So the rule now says
+   * the named person and the real conflict or question must stay, and
+   * the old worked example is shown as a *bad* answer instead of a good
+   * one.
+   */
+  it("says the hard part must stay, not be deleted to make the sentence easier", () => {
+    const zh = buildWordingMessages("随便", "zh")[0].content;
+    expect(zh).toContain("难开口的部分");
+    expect(zh).toContain("删掉");
+    expect(zh).toContain("你妈");
+    const en = buildWordingMessages("随便", "en")[0].content;
+    expect(en).toContain("hard part");
+    expect(en).toContain("delete");
+  });
+
+  it("labels the softer example that drops the question as the bad answer it is", () => {
+    const zh = buildWordingMessages("随便", "zh")[0].content;
+    // The line the third review quoted is still in the prompt — but now
+    // under a "bad" label, with the question it deleted spelled out.
+    expect(zh).toContain("我知道你最近忙");
+    expect(zh).toContain("不好（把难说的部分删掉）");
+    expect(zh).toContain("是不是不想理我了");
+  });
+
+  it("does not teach a shape its own floor would drop as the good answer", () => {
+    // The worked good answers are written so the floor keeps them: an
+    // example the product could never display would teach the wrong
+    // shape.
+    const example = "最近找你你总说忙，是不是不想理我了";
+    const kept = selectWordingSuggestions(example, {
+      direct: "你总说忙，我有点闷，是不是不想理我了？",
+      soft: "你最近总说忙，我会乱想，是不是不想理我了？",
+      short: "我有点怕你不想理我了。",
+    });
+    expect(kept.map((entry) => entry.kind)).toEqual(["direct", "soft", "short"]);
   });
 });
 
@@ -220,9 +261,13 @@ describe("the rewrites that are too close to the sentence", () => {
     expect(result).toEqual([]);
   });
 
-  it("keeps a real rephrase of about the same length", () => {
+  it("keeps a real rephrase that keeps what the sentence is about", () => {
+    // The round-two fixture for this rule was 「我有点想你了，你能不能多
+    // 跟我说说近况？」 — it invented 「近况」 and dropped 闷, which is the
+    // thing the third review stopped accepting. This one is written out,
+    // keeps 闷, and drops the 有时候 the direct version exists to drop.
     const result = selectWordingSuggestions(original, {
-      direct: "我有点想你了，你能不能多跟我说说近况？",
+      direct: "我希望你多跟我说说话，别一个人闷着。",
     });
     expect(result.map((entry) => entry.kind)).toEqual(["direct"]);
   });
@@ -240,6 +285,84 @@ describe("the rewrites that are too close to the sentence", () => {
       short: "我有点想你。",
     });
     expect(result).toEqual([{ kind: "short", text: "我有点想你。" }]);
+  });
+});
+
+/**
+ * The hard part a suggestion may not delete (C3.6, third review).
+ *
+ * The third review found that several suggestions got easier by
+ * deleting the part that was actually hard to say: the apology lost the
+ * person it was about (你妈), the short one invented 「心里话」, and the
+ * direct version kept 「有时候」 while swapping the words around it. A
+ * suggestion that keeps only the easy half is not the same sentence
+ * said more easily — it is a different, easier sentence.
+ */
+describe("the hard part a suggestion may not delete", () => {
+  const apology = "那天我不该那样说你妈 对不起";
+  const complaint = "我有时候希望你能多说两句 别总是那么闷";
+
+  it("drops a soft apology that quietly deletes the person it was about", () => {
+    const bad = "那天我说话太过了，对不起。";
+    expect(wordingDropReason(apology, "soft", bad)).toBe("deleted-hard-element");
+    expect(selectWordingSuggestions(apology, { soft: bad })).toEqual([]);
+  });
+
+  it("keeps a soft apology that still says who it was about", () => {
+    // R9 called this one relatively usable for exactly this reason: 你妈
+    // is still in it.
+    const text = "那天那样说你妈是我不好，对不起。";
+    expect(selectWordingSuggestions(apology, { soft: text })).toEqual([
+      { kind: "soft", text },
+    ]);
+  });
+
+  it("drops a short that invents a word the sentence never said", () => {
+    const bad = "我想听你说说心里话。";
+    expect(wordingDropReason(complaint, "short", bad)).toBe("invented-content");
+    expect(selectWordingSuggestions(complaint, { short: bad })).toEqual([]);
+  });
+
+  it("drops a direct that kept the hedging it was there to remove", () => {
+    const bad = "我希望你有时候能多说两句，别老是一个人闷着。";
+    expect(wordingDropReason(complaint, "direct", bad)).toBe("kept-hedging");
+    expect(selectWordingSuggestions(complaint, { direct: bad })).toEqual([]);
+  });
+
+  it("keeps the soft the third review called genuinely easier", () => {
+    // pass B: 「我有点闷，想听你多说两句。」 keeps what the sentence is
+    // actually about — being 闷 and wanting 多说 — and drops only the
+    // hedging.
+    const text = "我有点闷，想听你多说两句。";
+    expect(selectWordingSuggestions(complaint, { soft: text })).toEqual([
+      { kind: "soft", text },
+    ]);
+  });
+
+  it("drops a rephrase that invents a new topic, even a short one", () => {
+    // The round-two fixture's "real rephrase" added 「近况」, which the
+    // sentence never mentioned; the same floor that catches 「心里话」
+    // catches it now.
+    expect(
+      selectWordingSuggestions(complaint, {
+        direct: "我有点想你了，你能不能多跟我说说近况？",
+      }),
+    ).toEqual([]);
+  });
+
+  it("reads the named element generally, not the one example sentence", () => {
+    // The rule is about the named person or thing, not about the word
+    // 你妈: the same floor catches the missing 我妈.
+    const original = "你上次答应陪我去看我妈，又忘了";
+    expect(
+      selectWordingSuggestions(original, {
+        soft: "你上次答应我的事又忘了，对不起。",
+      }),
+    ).toEqual([]);
+    const kept = "你答应陪我看我妈，又忘了，我有点难过。";
+    expect(selectWordingSuggestions(original, { soft: kept })).toEqual([
+      { kind: "soft", text: kept },
+    ]);
   });
 });
 
