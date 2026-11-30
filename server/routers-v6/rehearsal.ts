@@ -20,9 +20,14 @@ import { normalizeActProfile, countsForCondition } from "@shared/act-profile";
 import { labelUserActByRule } from "@shared/speech-acts";
 import { zonedDayStart } from "@shared/timezone";
 import { normalizePersonaSettings } from "@shared/persona-settings";
+import { normalizeLexicon } from "@shared/lexicon";
 import {
   containsCommitment,
+  dedupeRehearsalCards,
   isCommitmentQuestion,
+  rehearsalActGuard,
+  rehearsalActIssues,
+  rehearsalRetryInstruction,
   topRehearsalActs,
 } from "@shared/rehearsal";
 import {
@@ -179,13 +184,24 @@ export const rehearsalRouter = router({
         now: now.getTime(),
       });
 
+      /**
+       * The words this persona's own record uses (C3.2 round 12).
+       *
+       * The card checks are about this voice: a stock acknowledgement is
+       * boilerplate unless the person's own mined words contain it, so the
+       * guard has to know which words are theirs. The mined lexicon and the
+       * catchphrases are the record's own evidence; nothing is invented to
+       * fill the list.
+       */
+      const ownTerms = rehearsalOwnTerms(persona);
+
       const variants: RehearsalVariant[] = [];
       for (const entry of chosen) {
         if (entry.act === "silence") {
           variants.push({ act: entry.act, share: entry.share, text: null, silent: true });
           continue;
         }
-        const text = provider
+        const outcome = provider
           ? await generateVariant({
               persona,
               userId: ctx.user.id,
@@ -197,23 +213,40 @@ export const rehearsalRouter = router({
               provider,
               seed: `rehearsal:${ctx.user.id}:${input.personaId}:${entry.act}`,
               regenerateInstruction: copy(ctx.locale, "rehearsal.regenerateInstruction"),
+              ownTerms,
             })
-          : null;
+          : { text: null, drop: false };
+        /**
+         * A card that does not say what its act would say is not shown
+         * (C3.2 round 12): "说安排" with no arrangement, or an "应一声"
+         * that is really the comfort card. The room reports fewer cards.
+         */
+        if (outcome.drop) continue;
         variants.push({
           act: entry.act,
           share: entry.share,
-          text,
+          text: outcome.text,
           silent: false,
         });
       }
+
+      /**
+       * One room, one line per sentence (C3.2 round 12).
+       *
+       * The review's answer card and "说安排" card were the same sentence
+       * with one word swapped. The later card is dropped rather than shown
+       * twice; the shares are the act's own distribution and are not
+       * renormalized, so a room can honestly come back with fewer cards.
+       */
+      const shown = dedupeRehearsalCards(variants);
 
       const id = await createRehearsal({
         userId: ctx.user.id,
         personaId: input.personaId,
         line: input.line,
-        result: { mode: "variants", variants },
+        result: { mode: "variants", variants: shown },
       });
-      return { mode: "variants" as const, variants, id };
+      return { mode: "variants" as const, variants: shown, id };
     }),
 
   /** Keeps the practised line on the way-out list. */
@@ -255,12 +288,36 @@ export const rehearsalRouter = router({
 });
 
 /**
- * One variant, with the commitment guard.
+ * The words a persona's own record shows them using (C3.2 round 12).
  *
- * If the model promises or decides on the person's behalf, it is asked
- * once more with a firm instruction. A second failure is reported as
- * "could not generate this one" rather than shown — a polite invention is
- * still the app speaking for somebody who is not there.
+ * The card checks ask "is this boilerplate for this person?", so the guard
+ * needs the persona's own evidence. The mined lexicon's `them`/`both`
+ * entries are the person's own phrases, and the catchphrases are the
+ * persona's stated turns of phrase; `me` entries are the other person's
+ * words and do not count.
+ */
+function rehearsalOwnTerms(
+  persona: NonNullable<Awaited<ReturnType<typeof getPersonaById>>>,
+): string[] {
+  const data = (persona.personaData ?? {}) as { lexicon?: unknown; catchphrases?: unknown };
+  const terms = normalizeLexicon(data.lexicon)
+    .filter((entry) => entry.who === "them" || entry.who === "both")
+    .map((entry) => entry.term);
+  const catchphrases = Array.isArray(data.catchphrases)
+    ? data.catchphrases.filter((value): value is string => typeof value === "string")
+    : [];
+  return [...new Set([...terms, ...catchphrases].map((term) => term.trim()).filter(Boolean))];
+}
+
+/**
+ * One variant, with the commitment guard and the card's own shape (C3.2).
+ *
+ * If the model promises or decides on the person's behalf, or writes a line
+ * that does not do the act it is labelled with, it is asked once more with a
+ * firm instruction. A second failure is reported as "could not generate
+ * this one" rather than shown — a polite invention is still the app speaking
+ * for somebody who is not there. The act guard is sent with every attempt,
+ * so the first line is written against the rule it will be judged by.
  */
 async function generateVariant(params: {
   persona: NonNullable<Awaited<ReturnType<typeof getPersonaById>>>;
@@ -273,8 +330,16 @@ async function generateVariant(params: {
   provider: NonNullable<Awaited<ReturnType<typeof resolveProviderForUser>>>;
   seed: string;
   regenerateInstruction: string;
-}): Promise<string | null> {
-  const generate = async (instruction?: string): Promise<string> => {
+  ownTerms: string[];
+}): Promise<{ text: string | null; drop: boolean }> {
+  /** The card's own note: this person's voice, and this act's shape. */
+  const actGuard = rehearsalActGuard(
+    params.forcedAct,
+    params.persona.name,
+    params.locale,
+  );
+  const generate = async (retryInstruction?: string): Promise<string> => {
+    const sceneOverlay = [actGuard, retryInstruction ?? ""].filter(Boolean).join("\n");
     const turnInput: TurnInput = {
       persona: params.persona,
       userId: params.userId,
@@ -297,7 +362,7 @@ async function generateVariant(params: {
       memories: params.memories,
       seed: params.seed,
       forcedAct: params.forcedAct as never,
-      ...(instruction ? { sceneOverlay: instruction } : {}),
+      sceneOverlay,
     };
     const plan = await planTurn(turnInput);
     /**
@@ -319,18 +384,37 @@ async function generateVariant(params: {
   };
 
   const first = await generate();
+  if (!first) return { text: null, drop: false };
+  const firstCommitment = containsCommitment(first);
+  const firstIssues = rehearsalActIssues(params.forcedAct, first, {
+    ownTerms: params.ownTerms,
+  });
+  if (!firstCommitment && firstIssues.length === 0) return { text: first, drop: false };
+
   /**
-   * Both gates use the widened tables (C3.2).
-   *
-   * The first gate already stopped the manual's examples; the review
-   * found that the same promise in other words passed, and then the
-   * retry could pass it again — the user saw the replica decide for the
-   * real person.
+   * One retry, not two: the second call carries the commitment instruction
+   * when the line decided something, and the act's own firmer line when it
+   * did not do its act. A card that has already failed its act is dropped
+   * rather than shown as "not generated" — the act, not the model's
+   * availability, is the reason there is no card.
    */
-  if (!containsCommitment(first)) return first || null;
-  const second = await generate(params.regenerateInstruction);
-  if (!second || containsCommitment(second)) return null;
-  return second;
+  const retryInstruction = [
+    firstCommitment ? params.regenerateInstruction : "",
+    rehearsalRetryInstruction(params.forcedAct, params.locale),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const second = await generate(retryInstruction);
+  if (!second) return { text: null, drop: false };
+  const secondCommitment = containsCommitment(second);
+  const secondIssues = rehearsalActIssues(params.forcedAct, second, {
+    ownTerms: params.ownTerms,
+  });
+  if (!secondCommitment && secondIssues.length === 0) return { text: second, drop: false };
+  return {
+    text: null,
+    drop: firstIssues.length > 0 || secondIssues.length > 0,
+  };
 }
 
 export default rehearsalRouter;

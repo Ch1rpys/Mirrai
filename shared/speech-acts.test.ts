@@ -241,7 +241,31 @@ describe("the closed sets", () => {
 
   it("writes one action into the instruction", () => {
     const text = renderActInstruction("acknowledge", "zh");
-    expect(text).toContain("嗯、收到、在，不展开");
+    expect(text).toContain("自己的口气");
     expect(text).not.toContain("给办法");
+  });
+
+  it("describes the action without another persona's vocabulary (C3.2 round 12)", () => {
+    /**
+     * The act label used to hand the model one persona's words: the
+     * acknowledge label read 「嗯、收到、在，不展开」. The round-11 review
+     * found 「收到」 (陆沉's word) inside 阿哲's acknowledgement card, so the
+     * instruction has to describe the action, not lend it a vocabulary.
+     */
+    const text = renderActInstruction("acknowledge", "zh");
+    expect(text).not.toContain("收到");
+    const en = renderActInstruction("acknowledge", "en");
+    expect(en.toLowerCase()).not.toContain("received");
+  });
+
+  it("asks the logistics action for a real arrangement (C3.2 round 12)", () => {
+    // The review's two 「说安排」 cards carried no arrangement at all
+    // (「莫说对不起嘛，宝宝」). The label has to ask for a time, a place or
+    // something to do — not just "事务".
+    const zh = renderActInstruction("logistics", "zh");
+    expect(zh).toContain("安排");
+    expect(zh).toMatch(/时间|地点|做的事/);
+    const en = renderActInstruction("logistics", "en");
+    expect(en).toMatch(/time|place|thing to do/i);
   });
 });

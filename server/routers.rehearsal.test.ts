@@ -127,7 +127,10 @@ describe("rehearsal.run", () => {
       exemplarIds: [],
       seedRecordIds: [],
     });
-    finalPlan(["我会有点意外。"]);
+    // Two different lines: the room now drops a card that repeats another
+    // one instead of showing the same sentence under two act labels
+    // (C3.2 round 12).
+    finalPlan(["我会有点意外。", "别想那么多嘛。"]);
   });
 
   it("returns the three most likely acts, with shares that do not pass one", async () => {
@@ -505,9 +508,13 @@ describe("rehearsal.run", () => {
     const variants = (result as any).variants;
     expect(variants.every((entry: any) => entry.text === null)).toBe(true);
     // Twice for each generated act: the second call carries the
-    // instruction not to decide for the person.
+    // instruction not to decide for the person. Every call now also
+    // carries the act's own rehearsal guard (C3.2 round 12), so the
+    // retries are told apart by the commitment instruction itself.
     expect(planTurn).toHaveBeenCalledTimes(4);
-    const retryInputs = planTurn.mock.calls.filter((call) => call[0].sceneOverlay);
+    const retryInputs = planTurn.mock.calls.filter((call) =>
+      String(call[0].sceneOverlay ?? "").includes("不要替对方"),
+    );
     expect(retryInputs.length).toBe(2);
     expect(retryInputs[0][0].sceneOverlay).toMatch(/不要替对方/);
   });

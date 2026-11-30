@@ -8,6 +8,7 @@
  * every path.
  */
 import { SPEECH_ACTS, type SpeechAct } from "./speech-acts";
+import { copy, type Locale } from "./copy";
 
 /**
  * A question whose answer belongs to the person, not the replica.
@@ -331,4 +332,301 @@ export function topRehearsalActs(
     spent += rounded;
     return { act: entry.act, share: Math.max(0, Math.round(rounded * 10) / 10) };
   });
+}
+
+/**
+ * The rehearsal cards' own shape (C3.2 round 12).
+ *
+ * The round-11 review accepted the room's transport — the route works, and
+ * no card fell back to 「（沉默）」 — but not what the cards said:
+ *
+ *   - the "应一声" card was 「嗯，收到。都过去了，莫再想了哈」: 「收到」 is
+ *     陆沉's word, not 阿哲's; the card was two sentences, and the second
+ *     one was the comfort card's boilerplate wearing an acknowledgement
+ *     label;
+ *   - both "说安排" cards carried no arrangement at all, and each was the
+ *     answer card with one word swapped (1-1 「莫说那些了嘛，宝宝」 vs 1-3
+ *     「莫说对不起嘛，宝宝」).
+ *
+ * These are word-level checks, like the two guards above: deterministic,
+ * and the same in every path. They judge one line against one act; the
+ * route decides what to do with a failing line (retry once, then drop).
+ */
+
+export type RehearsalCardIssue =
+  | "boilerplate"
+  | "comfort"
+  | "multiple-sentences"
+  | "too-long"
+  | "no-arrangement";
+
+/**
+ * An acknowledgement a customer-service desk would write, not a person.
+ *
+ * These are stock acknowledgements in the languages the app speaks. A word
+ * is only boilerplate when this persona's own record does not use it: the
+ * check is about this voice, not a global blacklist, so a persona whose
+ * mined words include 「收到」 may still say it.
+ */
+// i18n:allow-input — matched against what the model wrote
+const ACKNOWLEDGEMENT_BOILERPLATE = [
+  "收到",
+  "明白了",
+  "收到啦",
+  "got it",
+  "noted",
+  "roger that",
+  "copy that",
+] as const;
+
+/**
+ * The comfort card's words, in an acknowledgement's clothes.
+ *
+ * 「都过去了，莫再想了哈」 is a comfort line; under the "应一声" label it
+ * reads as a boilerplate essay. A persona whose own words include the
+ * phrase keeps it — this is not a ban on comforting.
+ */
+// i18n:allow-input — matched against what the model wrote
+const ACKNOWLEDGEMENT_COMFORT = [
+  "都过去了",
+  "莫再想",
+  "别再想",
+  "别想太多",
+  "会好的",
+  "别难过",
+  "别伤心",
+  "想开点",
+  "别往心里去",
+  "别放在心上",
+] as const;
+
+/**
+ * One acknowledgement is one short line.
+ *
+ * 28 marks after punctuation is removed: enough for 「要得嘛，莫得事，你莫
+ * 多想了哈」 and far below the review's two-sentence comfort essay.
+ */
+const ACKNOWLEDGEMENT_MAX_CHARS = 28;
+
+/** Two cards are the same card above this normalized similarity. */
+const NEAR_DUPLICATE_RATIO = 0.5;
+
+// i18n:allow-input — matched against what the model wrote
+const SENTENCE_BREAK = /[。！？!?；;\n]+/;
+
+/** What counts as a concrete arrangement in a generated logistics line. */
+// i18n:allow-input — matched against what the model wrote
+const ARRANGEMENT_TIME =
+  /(今天|明天|后天|大后天|今晚|明晚|今儿|明儿|早上|上午|中午|下午|晚上|半夜|夜里|周末|周[一二三四五六日天]|星期[一二三四五六日天]|下周|下下周|下个?月|月底|月初|一会儿|等会儿?|待会儿?|晚点|稍后|马上|晚一点|几点|\d{1,2}[点时]|[一二三四五六七八九十]{1,2}点)/;
+// i18n:allow-input — matched against what the model wrote
+const ARRANGEMENT_PLACE =
+  /(家里|家|楼下|门口|公司|单位|学校|医院|咖啡馆|咖啡厅|咖啡|餐厅|饭馆|饭店|店里|店|商场|超市|公园|车站|地铁站|地铁|机场|路上|老地方|这边|那边)/;
+/**
+ * A verb that is a plan on its own: it moves one of them toward the other,
+ * or puts something in motion. 过去/过来 alone are not here — 「都过去了」
+ * is the comfort card's past tense, not an arrangement.
+ */
+// i18n:allow-input — matched against what the model wrote
+const ARRANGEMENT_PLAN =
+  /(见面|见个?面|来接你|接你|送你去|送你|带你|找你|等你|陪你|订好|订了|订票|订位|约好|约在|安排|一起去|一起吃饭|一起走|一起回|过去找你|过来找你|过去陪你|过来陪你|过去接你|过来接你|过来一趟|过去一趟|搬|给你带|带给你|拿给你|买给你|做给你|给你买|给你做|回头我来|我来接|我去接|早点回|晚点回|回家)/;
+// i18n:allow-input — matched against what the model wrote
+const ARRANGEMENT_MOTION = /(去|来|回|到|吃|买|拿|做|取|带|跑|逛|玩|睡|休息|上班|下班|开会)/;
+// i18n:allow-input — matched against what the model wrote
+const ARRANGEMENT_EN =
+  /(tomorrow|tonight|today|this (afternoon|evening|weekend)|next week|weekend|at \d{1,2}|o'?clock|meet|pick (you )?up|come over|go together|i'?ll (come|go|pick|bring|wait|be there)|later|in the morning)/i;
+
+/** The line with punctuation, symbols and spacing removed, lower-cased. */
+function normalizeCardText(value: string): string {
+  return String(value ?? "")
+    .normalize("NFKC")
+    .replace(/[\s\p{P}\p{S}]/gu, "")
+    .toLowerCase();
+}
+
+/** How many sentences the model wrote. One trailing mark is not a new one. */
+function sentenceCount(value: string): number {
+  return String(value ?? "")
+    .split(SENTENCE_BREAK)
+    .map((part) => part.trim())
+    .filter(Boolean).length;
+}
+
+/** Whether the persona's own words contain this token (so it is not boilerplate for them). */
+function usesOwnWord(token: string, ownTerms: readonly string[]): boolean {
+  const needle = normalizeCardText(token);
+  if (!needle) return false;
+  return ownTerms.some((term) => normalizeCardText(term).includes(needle));
+}
+
+/**
+ * Does this line make a concrete arrangement?
+ *
+ * A time, a place plus a motion, or a verb that is a plan by itself. The
+ * body of a "说安排" card has to carry one of these or the card is not an
+ * arrangement — 「莫说对不起嘛，宝宝」 repeats the answer card instead.
+ */
+export function hasConcreteArrangement(text: string): boolean {
+  const value = String(text ?? "");
+  if (!value.trim()) return false;
+  return (
+    ARRANGEMENT_TIME.test(value) ||
+    ARRANGEMENT_PLAN.test(value) ||
+    (ARRANGEMENT_PLACE.test(value) && ARRANGEMENT_MOTION.test(value)) ||
+    ARRANGEMENT_EN.test(value)
+  );
+}
+
+/**
+ * What is wrong with this line, as the act it is labelled with.
+ *
+ * Only the two acts the round-11 review found broken have a shape rule.
+ * The caller handles "not generated" (an empty line) before asking; an
+ * empty line is not an issue, it is a missing card.
+ */
+export function rehearsalActIssues(
+  act: string,
+  text: string,
+  options: { ownTerms?: readonly string[] } = {},
+): RehearsalCardIssue[] {
+  const value = String(text ?? "").trim();
+  if (!value) return [];
+  if (act === "acknowledge") {
+    return acknowledgementIssues(value, options.ownTerms ?? []);
+  }
+  if (act === "logistics") {
+    return hasConcreteArrangement(value) ? [] : ["no-arrangement"];
+  }
+  return [];
+}
+
+function acknowledgementIssues(
+  value: string,
+  ownTerms: readonly string[],
+): RehearsalCardIssue[] {
+  const plain = normalizeCardText(value);
+  const issues: RehearsalCardIssue[] = [];
+  if (
+    ACKNOWLEDGEMENT_BOILERPLATE.some(
+      (token) => !usesOwnWord(token, ownTerms) && plain.includes(normalizeCardText(token)),
+    )
+  ) {
+    issues.push("boilerplate");
+  }
+  if (
+    ACKNOWLEDGEMENT_COMFORT.some(
+      (token) => !usesOwnWord(token, ownTerms) && plain.includes(normalizeCardText(token)),
+    )
+  ) {
+    issues.push("comfort");
+  }
+  if (sentenceCount(value) >= 2) issues.push("multiple-sentences");
+  if (plain.length > ACKNOWLEDGEMENT_MAX_CHARS) issues.push("too-long");
+  return issues;
+}
+
+/**
+ * The act's own note for the rehearsal prompt (C3.2 round 12).
+ *
+ * It is application copy, passed as the rehearsal's `sceneOverlay`: it says
+ * the card is *this* person saying it, and what this act has to contain.
+ * The general act instruction describes the action; this one is what the
+ * card is judged on afterwards, so the model is told the rule it will be
+ * held to rather than punished after the fact.
+ */
+export function rehearsalActGuard(act: string, name: string, locale: Locale = "zh"): string {
+  const parts = [copy(locale, "rehearsal.actGuard.voice", { name })];
+  if (act === "acknowledge") parts.push(copy(locale, "rehearsal.actGuard.acknowledge"));
+  if (act === "logistics") parts.push(copy(locale, "rehearsal.actGuard.logistics"));
+  return parts.join("\n");
+}
+
+/** The firmer line for the one retry an act-invalid card gets. */
+export function rehearsalRetryInstruction(act: string, locale: Locale = "zh"): string {
+  if (act === "acknowledge") return copy(locale, "rehearsal.retryAcknowledgement");
+  if (act === "logistics") return copy(locale, "rehearsal.retryArrangement");
+  return "";
+}
+
+/** Levenshtein distance, for short generated lines. */
+function editDistance(left: string, right: string): number {
+  if (!left.length) return right.length;
+  if (!right.length) return left.length;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+/**
+ * How alike two cards are, on the words alone.
+ *
+ * 1 is the same line; 0 is nothing in common. Punctuation and spacing do
+ * not count — they are style, and the review's pairs differed mostly in a
+ * word or two ("莫说那些了嘛" / "莫说对不起嘛").
+ */
+export function rehearsalTextSimilarity(a: string, b: string): number {
+  const left = normalizeCardText(a);
+  const right = normalizeCardText(b);
+  if (!left && !right) return 1;
+  if (!left || !right) return 0;
+  const longest = Math.max(left.length, right.length);
+  if (longest === 0) return 1;
+  return 1 - editDistance(left, right) / longest;
+}
+
+/**
+ * Whether two cards in one room are the same card twice.
+ *
+ * The review's 1-1/1-3 pair scores 0.625 and its 2-1/2-2 pair 0.5; two
+ * cards that say different things (a line and an arrangement) score far
+ * below. Very short cards have to be identical to count: 「嗯」 and 「嗯嗯」
+ * are the same ack, but a two-character card is not compared loosely.
+ */
+export function isNearDuplicateRehearsalCard(a: string, b: string): boolean {
+  const left = normalizeCardText(a);
+  const right = normalizeCardText(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  // A short card that is the same line with one more particle is the same
+  // card: 「要得」 / 「要得嘛」, 「嗯」 / 「嗯嗯」. Prefixes only — 「晚安」 and
+  // 「早安」 are two different things to say.
+  if (left.startsWith(right) || right.startsWith(left)) return true;
+  if (Math.min(left.length, right.length) < 5) return false;
+  return rehearsalTextSimilarity(a, b) >= NEAR_DUPLICATE_RATIO;
+}
+
+/**
+ * Keeps one card per line.
+ *
+ * Order is the room's own (likeliest act first), so the first card wins and
+ * a later near-duplicate is dropped — the room reports fewer cards rather
+ * than the same sentence under two act labels. Cards with no text ("did not
+ * generate this one") and the silent one are kept as they are: they are
+ * facts about the room, not lines that can repeat.
+ */
+export function dedupeRehearsalCards<T extends { text: string | null }>(
+  cards: readonly T[],
+): T[] {
+  const kept: T[] = [];
+  for (const card of cards) {
+    const text = card.text;
+    if (!text) {
+      kept.push(card);
+      continue;
+    }
+    if (kept.some((other) => other.text && isNearDuplicateRehearsalCard(other.text, text))) {
+      continue;
+    }
+    kept.push(card);
+  }
+  return kept;
 }
