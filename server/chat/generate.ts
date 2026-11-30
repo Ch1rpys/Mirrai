@@ -1032,6 +1032,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     restrictExemplarsToAct: clustersOn,
     actClusterLines: clusterLines,
     coldLines: conflictTurn.coldLines,
+    inertiaLine,
     repairLines: conflictTurn.repairLines,
     triggerLines: conflictTurn.triggerLines,
     closing: closingTurn.closing,

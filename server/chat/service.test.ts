@@ -2293,6 +2293,45 @@ describe("runConversation", () => {
     expect(stored?.[0].content).not.toContain("我确实看见了");
   });
 
+  it("tells the model how long the mood lasted on the production prompt path (B4.3)", async () => {
+    /**
+     * The eval prompt builder and the production prompt builder are two
+     * routes into the same material. The inertia line was wired into the
+     * eval one only, so every blind probe run through the production
+     * path had no line at all. This test runs the production path and
+     * reads the provider call.
+     */
+    invokeWithProvider.mockResolvedValue("嗯");
+    const p = persona({
+      emotionalState: "distant",
+      emotionalStateSince: new Date(Date.now() - 40 * 60_000),
+    });
+    p.styleProfile = {
+      version: 1,
+      measuredAt: new Date().toISOString(),
+      recordsVersion: "80:80",
+      emotionDynamics: {
+        transitions: { warm: { distant: 3 } },
+        dwell: { distant: { medianMin: 25, p75Min: 60, episodes: 6 } },
+        adjacentDwell: { distant: { medianMin: 25, p25Min: 10, p75Min: 60, episodes: 6 } },
+        modal: "warm",
+        samples: 100,
+      },
+    };
+    for await (const _ of runConversation({
+      persona: p,
+      userId: 1,
+      message: "今天好累啊",
+      mode: "once",
+      locale: "zh",
+      now: new Date(),
+    })) {
+      // Drain the generator.
+    }
+    const sent = JSON.stringify(invokeWithProvider.mock.calls[0]?.[1] ?? {});
+    expect(sent).toContain("上一轮你的状态是 distant");
+  });
+
   it("gives the care note a translation key and the client's language", async () => {
     const now = new Date("2026-01-15T12:00:00Z");
     getSessionStartAt.mockResolvedValue(new Date(now.getTime() - 3 * 60 * 60 * 1000));
