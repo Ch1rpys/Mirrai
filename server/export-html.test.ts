@@ -448,15 +448,19 @@ describe("the counsellor summary (C4.6)", () => {
   });
 
   /**
-   * An empty page has to say what it is empty of.
+   * Every page has to say what it counts, not only an empty one.
    *
    * The summary counts only what happened inside the app; the imported
-   * chat records are not in it by design. On a machine whose records are
-   * all imported, every section read "没有记录", which a reader could
-   * take as "this person has no records" instead of "this page counts a
-   * narrower thing".
+   * chat records are not in it by design. A section read "没有记录",
+   * which a reader could take as "this person has no records" instead of
+   * "this page counts a narrower thing".
+   *
+   * The note used to be printed only when the whole page was empty — so
+   * the partly filled page, the one a reader is actually likely to
+   * judge, silently lost the sentence. It belongs under the range on
+   * every page, in the same words.
    */
-  it("tells an empty page what it does and does not count (C4.6)", () => {
+  it("says on every page what it does and does not count (C4.6)", () => {
     const empty = {
       ...input,
       moods: [],
@@ -466,22 +470,34 @@ describe("the counsellor summary (C4.6)", () => {
       safetyCounts: {},
       messages: [],
     };
-    const zhHtml = generateCounselorSummaryHTML(empty, "zh");
-    expect(zhHtml).toContain("不包含导入的聊天记录");
-    expect(zhHtml).toContain("它不是诊断");
-    expect(zhHtml).not.toMatch(/https?:\/\//);
-    expect(zhHtml).not.toContain("消息里的哨兵串");
+    const noteZh =
+      "这一页只统计应用内的打卡、来访、关系事件和安全事件，不包含导入的聊天记录。这里的「没有记录」只说明这些项目为空，不代表你的记录里什么都没有。";
+    const emptyZh = generateCounselorSummaryHTML(empty, "zh");
+    const filledZh = generateCounselorSummaryHTML(input, "zh");
+    for (const html of [emptyZh, filledZh]) {
+      // The same honest sentence, whether or not the page has something.
+      expect(html).toContain(noteZh);
+      expect(html).toContain("它不是诊断");
+      expect(html).not.toMatch(/https?:\/\//);
+      expect(html).not.toContain("消息里的哨兵串");
+      expect(html).not.toContain("crisis:");
+    }
+    // Once, and right under the range the note is about.
+    expect(filledZh.match(/不包含导入的聊天记录/g)?.length).toBe(1);
+    const scopeAt = filledZh.indexOf("不包含导入的聊天记录");
+    expect(scopeAt).toBeGreaterThan(filledZh.indexOf("时间范围"));
+    expect(scopeAt).toBeLessThan(filledZh.indexOf("心情打卡"));
 
-    const enHtml = generateCounselorSummaryHTML(empty, "en");
-    expect(enHtml).toContain("imported chat records are not included");
-    expect(enHtml).toContain("not a diagnosis");
-    expect(enHtml).not.toMatch(/https?:\/\//);
-
-    // A page with something on it is not the empty state.
-    const filled = generateCounselorSummaryHTML(input, "zh");
-    expect(filled).not.toContain("不包含导入的聊天记录");
-    expect(filled).toContain("不是诊断");
-    expect(filled).not.toContain("crisis:");
+    const noteEn =
+      "This page counts only in-app check-ins, visits, relationship events and safety events; imported chat records are not included. “Nothing recorded” here means these sections are empty, not that you have no records at all.";
+    for (const html of [
+      generateCounselorSummaryHTML(empty, "en"),
+      generateCounselorSummaryHTML(input, "en"),
+    ]) {
+      expect(html).toContain(noteEn);
+      expect(html).toContain("not a diagnosis");
+      expect(html).not.toMatch(/https?:\/\//);
+    }
   });
 
   it("says when the theme list was capped (C4.6)", () => {
@@ -549,6 +565,72 @@ describe("the counsellor summary (C4.6)", () => {
     // default position every unknown mood used to share.
     expect(ys[0]).toBeLessThan(ys[4]!);
     expect(ys[0]).toBeLessThan(ys[5]!);
+  });
+
+  /**
+   * The curve was a shape without a scale.
+   *
+   * It covered the check-ins and printed nothing else: a reader could see
+   * a line move and had no way to tell which days it covered, or what
+   * "higher" meant. The axes stay minimal — three labelled rows in the
+   * check-in screen's own words, a tick for each check-in, and the first
+   * and last dates underneath — so the curve is read, not guessed at.
+   */
+  it("marks the mood curve's axes in the page's own words (C4.6)", () => {
+    const svgOf = (locale: "zh" | "en") => {
+      const html = generateCounselorSummaryHTML(input, locale);
+      const match = /<svg[^>]*role="img"[^>]*>([\s\S]*?)<\/svg>/.exec(html);
+      expect(match).not.toBeNull();
+      return match![0]!;
+    };
+    const zh = svgOf("zh");
+    // Both ends of the line are named on the x axis.
+    expect(zh).toContain("2026-02-02");
+    expect(zh).toContain("2026-02-03");
+    // Three reference rows on the y axis, in the check-in vocabulary.
+    expect(zh).toContain("很好");
+    expect(zh).toContain("说不上来");
+    expect(zh).toContain("很难过");
+    // They are ticks and an axis, not only words.
+    expect((zh.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(5);
+
+    const en = svgOf("en");
+    expect(en).toContain("2026-02-02");
+    expect(en).toContain("2026-02-03");
+    expect(en).toContain("Great");
+    expect(en).toContain("Not sure");
+    expect(en).toContain("Really down");
+    expect((en.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(5);
+    expect(en).not.toMatch(/https?:\/\//);
+  });
+
+  /**
+   * The curve's accessible name was the English word "mood".
+   *
+   * A Chinese page whose only aria-label was English is the same defect
+   * the visible copy had in the first round, in the one place a screen
+   * reader reads it. `zh-Hant` is not a third translation: it reads the
+   * Chinese half through the existing content-locale path, like the rest
+   * of this page.
+   */
+  it("names the mood curve in the page's language (C4.6)", () => {
+    const zh = generateCounselorSummaryHTML(input, "zh");
+    expect(zh).toContain('aria-label="心情曲线"');
+    expect(zh).not.toContain('aria-label="mood"');
+
+    const en = generateCounselorSummaryHTML(input, "en");
+    expect(en).toContain('aria-label="mood curve"');
+    expect(en).not.toContain('aria-label="心情曲线"');
+
+    const hant = generateCounselorSummaryHTML(input, "zh-Hant");
+    expect(hant).toContain('aria-label="心情曲线"');
+    expect(hant).not.toContain('aria-label="mood"');
+  });
+
+  it("prints the same page twice from the same records (C4.6)", () => {
+    expect(generateCounselorSummaryHTML(input, "zh")).toBe(
+      generateCounselorSummaryHTML(input, "zh"),
+    );
   });
 
   it("has no external resource and escapes what it does print", () => {

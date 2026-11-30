@@ -1,5 +1,6 @@
 import { intimacyLevelLabel } from "@shared/intimacy";
 import { isValidTimeZone, zonedDateKey } from "@shared/timezone";
+import { contentLocale, type Locale } from "@shared/locale";
 import { normalizePersonaData } from "./persona-schema";
 import { describeFingerprint } from "@shared/fingerprint-prose";
 import { normalizeMicroRules } from "@shared/micro-rules";
@@ -731,13 +732,26 @@ const COUNSELOR_COPY = {
     range90: "最近 90 天",
     rangeAll: "全部",
     /**
-     * The empty page's scope note.
+     * The mood curve's accessible name and its three reference rows.
+     *
+     * A point's height is which check-in the user picked that day, not a
+     * score of the person — so the rows are labelled in the same words the
+     * check-in screen shows, and no number is printed that the user never
+     * gave.
+     */
+    moodCurve: "心情曲线",
+    moodAxisHigh: "很好",
+    moodAxisMid: "说不上来",
+    moodAxisLow: "很难过",
+    /**
+     * The page's scope note, shown on every page.
      *
      * The summary counts what happened inside the app. Imported chat
      * records are not in it, so on a machine whose records are all
      * imported every section read "没有记录" — which a reader could take
      * as "this person has no records" rather than "this page counts a
-     * narrower thing".
+     * narrower thing". A partly filled page has the same empty sections,
+     * so the note belongs on it too.
      */
     emptyScope: "这一页只统计应用内的打卡、来访、关系事件和安全事件，不包含导入的聊天记录。这里的「没有记录」只说明这些项目为空，不代表你的记录里什么都没有。",
   },
@@ -766,7 +780,12 @@ const COUNSELOR_COPY = {
     range30: "The last 30 days",
     range90: "The last 90 days",
     rangeAll: "All of it",
-    // See the Chinese entry: the empty page says what it counts.
+    // See the Chinese entry: rows in the check-in screen's own words.
+    moodCurve: "mood curve",
+    moodAxisHigh: "Great",
+    moodAxisMid: "Not sure",
+    moodAxisLow: "Really down",
+    // See the Chinese entry: every page says what it counts.
     emptyScope: "This page counts only in-app check-ins, visits, relationship events and safety events; imported chat records are not included. “Nothing recorded” here means these sections are empty, not that you have no records at all.",
   },
 } as const;
@@ -859,31 +878,98 @@ const MOOD_SCORE: Record<string, number> = {
   distant: 1,
 };
 
-function moodCurve(moods: Array<{ date: string; mood: string }>): string {
+/**
+ * The mood curve, with its axes.
+ *
+ * The page drew a bare polyline: a reader saw a shape move and had no way
+ * to tell which days it covered or what "higher" meant. The axes stay
+ * minimal — three labelled rows in the check-in screen's own words, a tick
+ * for each check-in, and the first and last dates underneath — because the
+ * height is a position on this page, not a score of the person.
+ *
+ * All inline SVG: the file prints and opens with no network.
+ */
+function moodCurve(
+  moods: Array<{ date: string; mood: string }>,
+  locale: ExportLocale = "zh",
+): string {
   if (moods.length === 0) return "";
+  const copy = COUNSELOR_COPY[locale];
+  // Page units, not pixels: the svg keeps its viewBox ratio, so the labels
+  // grow with the page's own text and print at the same size.
+  const W = 100;
+  const H = 34;
+  const PLOT_LEFT = 17;
+  const PLOT_RIGHT = 98;
+  const PLOT_TOP = 3;
+  const PLOT_BOTTOM = 27;
+  const plotW = PLOT_RIGHT - PLOT_LEFT;
+  const plotH = PLOT_BOTTOM - PLOT_TOP;
+  const xAt = (index: number) =>
+    moods.length === 1
+      ? PLOT_LEFT + plotW / 2
+      : PLOT_LEFT + (index / (moods.length - 1)) * plotW;
+  const yAt = (score: number) => PLOT_BOTTOM - (score / 5) * plotH;
   const points = moods.map((entry, index) => {
-    const x = moods.length <= 1 ? 50 : (index / (moods.length - 1)) * 100;
     const score = MOOD_SCORE[entry.mood] ?? 3;
-    const y = 34 - (score / 5) * 28;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
+    return `${xAt(index).toFixed(1)},${yAt(score).toFixed(1)}`;
   }).join(" ");
-  return `<svg viewBox="0 0 100 36" width="100%" height="64" role="img" aria-label="mood">
+
+  // The three reference rows: top, middle and bottom of the vocabulary.
+  const yTicks = [
+    { score: 5, label: copy.moodAxisHigh },
+    { score: 3, label: copy.moodAxisMid },
+    { score: 1, label: copy.moodAxisLow },
+  ].map(({ score, label }) => {
+    const y = yAt(score).toFixed(1);
+    return `<line x1="${PLOT_LEFT - 2}" y1="${y}" x2="${PLOT_LEFT}" y2="${y}" stroke="#999" stroke-width="0.4" />
+  <text x="${PLOT_LEFT - 3}" y="${y}" text-anchor="end" dominant-baseline="middle" font-size="2" fill="#666">${escapeHtml(label)}</text>`;
+  }).join("\n  ");
+
+  // A tick for every check-in; the two ends are named.
+  const xTicks = moods.map((_, index) => {
+    const x = xAt(index).toFixed(1);
+    return `<line x1="${x}" y1="${PLOT_BOTTOM}" x2="${x}" y2="${PLOT_BOTTOM + 1.2}" stroke="#999" stroke-width="0.4" />`;
+  }).join("\n  ");
+  const firstDate = escapeHtml(moods[0]?.date ?? "");
+  const lastDate = escapeHtml(moods[moods.length - 1]?.date ?? "");
+  const dateLabels = moods.length === 1
+    ? `<text x="${xAt(0).toFixed(1)}" y="${PLOT_BOTTOM + 5}" text-anchor="middle" font-size="2" fill="#777">${firstDate}</text>`
+    : `<text x="${PLOT_LEFT}" y="${PLOT_BOTTOM + 5}" text-anchor="start" font-size="2" fill="#777">${firstDate}</text>
+  <text x="${PLOT_RIGHT}" y="${PLOT_BOTTOM + 5}" text-anchor="end" font-size="2" fill="#777">${lastDate}</text>`;
+
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:640px;height:auto" role="img" aria-label="${escapeHtml(copy.moodCurve)}">
+  <line x1="${PLOT_LEFT}" y1="${PLOT_TOP}" x2="${PLOT_LEFT}" y2="${PLOT_BOTTOM}" stroke="#bbb" stroke-width="0.4" />
+  <line x1="${PLOT_LEFT}" y1="${PLOT_BOTTOM}" x2="${PLOT_RIGHT}" y2="${PLOT_BOTTOM}" stroke="#bbb" stroke-width="0.4" />
+  ${yTicks}
   <polyline points="${points}" fill="none" stroke="#555" stroke-width="1.2" />
+  ${xTicks}
+  ${dateLabels}
 </svg>`;
 }
 
 export function generateCounselorSummaryHTML(
   input: CounselorSummaryInput,
-  locale: ExportLocale = "zh",
+  locale: Locale = "zh",
 ): string {
-  const copy = COUNSELOR_COPY[locale];
+  /**
+   * Which language the page reads in.
+   *
+   * `zh-Hant` is not a third translation: it reads the Chinese half
+   * through the same content-locale path the rest of the app uses (the
+   * router already hands this page its content locale). The accessible
+   * name is part of that copy — a Chinese page must not leave the one
+   * label a screen reader reads in English.
+   */
+  const contentLang = contentLocale(locale);
+  const copy = COUNSELOR_COPY[contentLang];
   const rangeLabel = input.range === "30d" ? copy.range30 : input.range === "90d" ? copy.range90 : copy.rangeAll;
   const check = (answer: string) =>
     input.checkins.filter((entry) => entry.answer === answer).length;
   const moodCount = input.moods.length;
   const moodSection = [
     `<p>${escapeHtml(copy.moodCount.replace("{{n}}", String(moodCount)))}</p>`,
-    moodCurve(input.moods),
+    moodCurve(input.moods, contentLang),
     moodCount === 0 ? `<p>${escapeHtml(copy.noMoods)}</p>` : "",
   ].join("");
   const weekRows = input.weeks.map((week) =>
@@ -901,7 +987,7 @@ export function generateCounselorSummaryHTML(
     // an event from New Year's Eve in New York under New Year's Day.
     `<li>${escapeHtml(zonedDateKey(event.happenedAt, input.timezone))} · ${escapeHtml(event.title)}</li>`,
   );
-  const safetyLabels = COUNSELOR_SAFETY_TYPE_LABELS[locale];
+  const safetyLabels = COUNSELOR_SAFETY_TYPE_LABELS[contentLang];
   const safetyRows = Object.entries(input.safetyCounts)
     .filter(([, n]) => n > 0)
     // The stored ids are internal; the page prints the words a person
@@ -939,24 +1025,19 @@ export function generateCounselorSummaryHTML(
     : [];
 
   /**
-   * The empty page's scope note (C4.6).
+   * The scope note (C4.6).
    *
    * On a machine whose records are imported chats, every section says
    * "nothing recorded" because this page counts only what happened in
    * the app. Without saying so, the page reads as "this person has no
    * records", which is false and would mislead the reader it is for.
+   *
+   * It used to be printed only when the whole page was empty — so the
+   * partly filled page, the one a reader is most likely to be handed,
+   * silently lost the sentence. It belongs under the range on every page,
+   * in the same words.
    */
-  const empty =
-    moodCount === 0 &&
-    input.weeks.length === 0 &&
-    input.checkins.length === 0 &&
-    input.events.length === 0 &&
-    safetyRows.length === 0 &&
-    themes.length === 0 &&
-    journalRows.length === 0;
-  const scopeNote = empty
-    ? `<p class="section-note">${escapeHtml(copy.emptyScope)}</p>`
-    : "";
+  const scopeNote = `<p class="section-note">${escapeHtml(copy.emptyScope)}</p>`;
 
   const section = (title: string, body: string) =>
     body ? `<section><h2>${escapeHtml(title)}</h2>${body}</section>` : "";
@@ -998,7 +1079,7 @@ export function generateCounselorSummaryHTML(
   ].join("");
 
   return `<!DOCTYPE html>
-<html lang="${locale === "zh" ? "zh-CN" : "en"}">
+<html lang="${locale === "en" ? "en" : "zh-CN"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
