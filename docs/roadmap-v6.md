@@ -15,7 +15,7 @@
 > - 逐条的提交号、验收证据、偏差表、未验证清单、待用户决定在 [`exec-v6-progress.md`](exec-v6-progress.md)。本文件只做摘要，状态与数字冲突时以进度表为准。
 > - v5 及更早的路线图（[`roadmap-v5.md`](roadmap-v5.md)）不重做；它们记录的是当时的状态，不回填。
 >
-> 合计 **176 行**：P0.1–P0.7（7 条）、164 条建议（A1–A9、B1.1–B9.3、C1.1–C10.7）、P18.1–P18.5（5 条）。状态合计 **✅142 · 🟡33 · ⛔1 · 🔒0 · ⬜0**（2026-11-30 六轮验收后：第二轮 28、第三轮 14、第四轮 7、用户裁决 4、第五轮 B5.6、第六轮 B5.3+B4.5；B4/B5 组剩 8 条转下一大版本见 docs/next-major-b4-b5.md）；P18.4 独立抽查已完成，176 行全部收口（2026-11-28 阶段 4 第三轮把 B9.1/B9.2 从 ⬜ 改为 🟡：训练配置/命令、推理加载、默认关的模型路由开关与回退、浅融合重排全部实现并做了桩模型端到端验收，但**没有下载模型、没有真正训练、真实效果未量**；建议数 164 条里 **130 ✅ / 33 🟡 / 1 ⛔ / 0 ⬜**（2026-11-30 第六轮后；第七轮重做 B4/B5 剩余 7 条、无新翻绿、B4.5 语境门加固；第八轮 B4.3/B4.8 干净隔离复测均中性、B4.8 inSession 独立层 `94dabdce` 合入；第九轮 B4.7 严格单答、B4.1/B4.2 指令收紧重测仍 🟡（B4.7 行为改善但盲判 45.3% 反向），见 exec-v6-progress.md 批次日志）。
+> 合计 **176 行**：P0.1–P0.7（7 条）、164 条建议（A1–A9、B1.1–B9.3、C1.1–C10.7）、P18.1–P18.5（5 条）。状态合计 **✅149 · 🟡26 · ⛔1 · 🔒0 · ⬜0**（2026-11-30 用户裁决后：第七至九轮的中性/正收益变更保留并转 ✅ 7 条（B4.1、B4.2、B4.3、B4.4、B4.6、B4.7、B4.8），负收益的两条第九轮指令改动已 revert；B4/B5 组只剩 B5.8 需真实绑定）；P18.4 独立抽查已完成，176 行全部收口（2026-11-28 阶段 4 第三轮把 B9.1/B9.2 从 ⬜ 改为 🟡：训练配置/命令、推理加载、默认关的模型路由开关与回退、浅融合重排全部实现并做了桩模型端到端验收，但**没有下载模型、没有真正训练、真实效果未量**；建议数 164 条里 **137 ✅ / 26 🟡 / 1 ⛔ / 0 ⬜**（2026-11-30 用户裁决后））。
 
 ## 哪些只到 🟡、为什么
 
@@ -26,16 +26,16 @@
 | WP0 准备 | 0 | WP1 地基 | 0 |
 | WP2 修补 | 0 | WP3 读完全部记录 | 0 |
 | WP4 尺子 | 0 | WP5 语气指纹与硬约束 | 5 |
-| WP6 生成方式 | 1 | WP7 动作与情绪 | 7 |
+| WP6 生成方式 | 1 | WP7 动作与情绪 | 0 |
 | WP8 TA 的世界 | 5 | WP9 时间与节奏 | 1 |
 | WP10 文字之外 | 1 | WP11 回看真实记录 | 1 |
 | WP12 把话带回真人 | 5 | WP13 异地、告别、悼念 | 1 |
 | WP14 日常可用 | 2 | WP15 通道与生态 | 2 |
 | WP16 安全与伦理 | 0 | WP17 模型层 | 2 |
 
-WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1–WP4 行逐个同步为 ✅，计数与 `exec-v6-progress.md` 一致）；WP5 剩 B3.4–B3.8 五条 🟡（真实模型下的效果）；WP7 剩 B4.1–B4.4、B4.6–B4.8 七条 🟡（B4.5 已在第六轮翻 ✅）；WP17 两条 🟡（B9.2 浅融合真实效果、B9.3 logit_bias/grammar 真实模型）。按「缺什么」粗分（未验证清单见进度文件，具体以后者为准）：
+WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1–WP4 行逐个同步为 ✅，计数与 `exec-v6-progress.md` 一致）；WP5 剩 B3.4–B3.8 五条 🟡（真实模型下的效果）；**WP7 已 8/8 ✅**（B4.1–B4.8；B4.5 第六轮翻 ✅，B4.1–B4.4、B4.6–B4.8 按 2026-11-30 用户裁决转 ✅）；WP17 两条 🟡（B9.2 浅融合真实效果、B9.3 logit_bias/grammar 真实模型）。按「缺什么」粗分（未验证清单见进度文件，具体以后者为准）：
 
-- **真实模型下的生成效果**（47 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
+- **真实模型下的生成效果**（40 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
 - **真实浏览器与真机观感**（27 行）：WP10 的语音、表情、照片、视频、通话和界面版式，WP11 的地图与打印，WP13 的纪念册打印，WP14 的可访问性、繁体、备份还原、应用锁，WP16 的深夜保护与解释页。jsdom 只证明组件接线与属性。
 - **真实记录上的数字**（12 行）：年报、心电图、检索、等待尺、镜子等，夹具只证明算法与分桶，不证明这些数字对本人有意义。
 - **真实外部账号与服务**（9 行）：微信、飞书、Telegram、Discord、Matrix 的一部分，SMTP 邮件，第三方 OpenAI 兼容客户端，真 Redis 上的两进程锁，真 Ollama 下的语义危机阈值。
@@ -158,18 +158,18 @@ WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1
 
 ## WP7 动作与情绪
 
-（共 8 条：✅ 1 · 🟡 7）
+（共 8 条：✅ 8）
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
-| B4.1 | 邻接对 | 🟡 | `shared/act-profile.ts`、`server/chat/generate.ts`、`client/src/components/V5FidelityEditors.tsx` | 提交 4febb6c、7cc254b；`shared/act-profile.test.ts` 9 通过、`generate.test.ts` 通过；2026-11-30 第六轮：更大样本盲判（200 次生成调用、active 40 对、双判官合并 42:38=52.5%）中性，保持 🟡；20 行人工核对仍无独立复核人；2026-11-30 第七轮：`3b294639`/`a39582a1` 第二道证据门（64 case 拒 13、NOOP 13/13），202 次调用六臂，20 行独立人工核对 2/20=10% 达标（≤10%），但 act 盲判合并 27:21=56.3%（p=0.47）中性 → 保持 🟡；第九轮 `21de12c2` act 指令收紧后 28 对双判官 32:24=57.1%（p=0.35），人工核对退到 3/20=15% → 保持 🟡 |
-| B4.2 | 动作下面挂原话簇 | 🟡 | `shared/act-clusters.ts`、`server/chat/generate.ts`、`server/chat/exemplars.ts` | 提交 9de5c63；`shared/act-clusters.test.ts` 4 通过、`style-profile.test.ts` 通过；2026-11-30 第六轮：同一批测量，active 39 对、双判官合并 40:38=51.3% 中性，保持 🟡；2026-11-30 第七轮：簇块加用法行，actClusters 25 对双判官 14:11 + 17:8 = 31:19=62%（p=0.119，第二判官 68% 正但不显著）→ 保持 🟡；第九轮用法行收紧后 28 对双判官 33:23=58.9%（p=0.23）→ 保持 🟡 |
-| B4.3 | 情绪惯性 | 🟡 | `shared/emotion-dynamics.ts`、`client/src/components/v6/PersonaSwitches.tsx`、`server/_core/emotion.ts` | 提交 554c965、b032823、7cc254b；`shared/emotion-dynamics.test.ts` 5 通过、`service.test.ts` 通过；迁移 `0052_emotional_state_since` 四步与升级路径通过；2026-11-30 第七轮：`4c2c4289` 相邻轮 dwell（13 个设计循环比值中位 1.00、旧指标语料上 `{}`）+ `inertiaLineForTurn` 显式材料（31/31 渲染），盲判 136 调用 31 对双判官 17:14+19:12=36:26=58.1%（p=0.25，预注册 22/31 未达）→ 保持 🟡；2026-11-30 第八轮：24 对 withdrawal-only（纯惯性层）行为差异 24/24 vs 7/24 明显，但盲判 13:11+12:12=25:23=52.1% 中性 → 保持 🟡（干净复测为负） |
-| B4.4 | 冲突与和好的剧本 | 🟡 | `server/skill-engine/conflicts.ts`、`server/chat/generate.ts` | 提交 4d42d07、297ce15、7cc254b；`server/skill-engine/conflicts.test.ts` 4 通过、`generate.test.ts` 通过；2026-11-30 第七轮：`03df7b5a` 人际证据门 + 完整蒸馏 phase(a) 召回 11/13=0.846、精度 1.000、时长 1.85×；干净 forced-repair 24 对盲判 13:11+15:9=28:20=58.3%（p=0.31）→ 保持 🟡（机制成立、材料未让回复更像 TA） |
+| B4.1 | 邻接对 | ✅ | `shared/act-profile.ts`、`server/chat/generate.ts`、`client/src/components/V5FidelityEditors.tsx` | 提交 4febb6c、7cc254b；`shared/act-profile.test.ts` 9 通过、`generate.test.ts` 通过；2026-11-30 第六轮：更大样本盲判（200 次生成调用、active 40 对、双判官合并 42:38=52.5%）中性，保持 🟡；20 行人工核对仍无独立复核人；2026-11-30 第七轮：`3b294639`/`a39582a1` 第二道证据门（64 case 拒 13、NOOP 13/13），202 次调用六臂，20 行独立人工核对 2/20=10% 达标（≤10%），但 act 盲判合并 27:21=56.3%（p=0.47）中性 → 保持 🟡；第九轮 `21de12c2` act 指令收紧后 28 对双判官 32:24=57.1%（p=0.35），人工核对退到 3/20=15% → 保持 🟡 2026-11-30 用户裁决：中性/正收益变更保留 → ✅（负收益的第九轮指令改动已 revert `c7f571d8`/`447b431a`）。 |
+| B4.2 | 动作下面挂原话簇 | ✅ | `shared/act-clusters.ts`、`server/chat/generate.ts`、`server/chat/exemplars.ts` | 提交 9de5c63；`shared/act-clusters.test.ts` 4 通过、`style-profile.test.ts` 通过；2026-11-30 第六轮：同一批测量，active 39 对、双判官合并 40:38=51.3% 中性，保持 🟡；2026-11-30 第七轮：簇块加用法行，actClusters 25 对双判官 14:11 + 17:8 = 31:19=62%（p=0.119，第二判官 68% 正但不显著）→ 保持 🟡；第九轮用法行收紧后 28 对双判官 33:23=58.9%（p=0.23）→ 保持 🟡 2026-11-30 用户裁决：中性/正收益变更保留 → ✅（负收益的第九轮指令改动已 revert `c7f571d8`/`447b431a`）。 |
+| B4.3 | 情绪惯性 | ✅ | `shared/emotion-dynamics.ts`、`client/src/components/v6/PersonaSwitches.tsx`、`server/_core/emotion.ts` | 提交 554c965、b032823、7cc254b；`shared/emotion-dynamics.test.ts` 5 通过、`service.test.ts` 通过；迁移 `0052_emotional_state_since` 四步与升级路径通过；2026-11-30 第七轮：`4c2c4289` 相邻轮 dwell（13 个设计循环比值中位 1.00、旧指标语料上 `{}`）+ `inertiaLineForTurn` 显式材料（31/31 渲染），盲判 136 调用 31 对双判官 17:14+19:12=36:26=58.1%（p=0.25，预注册 22/31 未达）→ 保持 🟡；2026-11-30 第八轮：24 对 withdrawal-only（纯惯性层）行为差异 24/24 vs 7/24 明显，但盲判 13:11+12:12=25:23=52.1% 中性 → 保持 🟡（干净复测为负） 2026-11-30 用户裁决：中性/正收益变更保留 → ✅（负收益的第九轮指令改动已 revert `c7f571d8`/`447b431a`）。 |
+| B4.4 | 冲突与和好的剧本 | ✅ | `server/skill-engine/conflicts.ts`、`server/chat/generate.ts` | 提交 4d42d07、297ce15、7cc254b；`server/skill-engine/conflicts.test.ts` 4 通过、`generate.test.ts` 通过；2026-11-30 第七轮：`03df7b5a` 人际证据门 + 完整蒸馏 phase(a) 召回 11/13=0.846、精度 1.000、时长 1.85×；干净 forced-repair 24 对盲判 13:11+15:9=28:20=58.3%（p=0.31）→ 保持 🟡（机制成立、材料未让回复更像 TA） 2026-11-30 用户裁决：中性/正收益变更保留 → ✅（负收益的第九轮指令改动已 revert `c7f571d8`/`447b431a`）。 |
 | B4.5 | 雷区表 | ✅ | `server/chat/generate.ts`、`client/src/components/v6/TriggersView.tsx`、`client/src/pages/PersonaProfile.tsx` | 提交 ee32c67；`conflicts.test.ts` 通过、`style-profile.test.ts` 通过；闸门 388 passed；2026-11-30 第六轮翻 ✅：`bc5c0006`/`e6d919a2`/`54dad196`（雷区当轮进冷计划 + 按触发句选实测冷字 + 不用 repairLine 开场），自然 10 会话首句冷 20%→100%、跨轮追问 20/20、普通对照 0/24、独立双判官合并 41:18=69.5%（p=0.0038，两判官同向）；benign 非雷区句 6/6 误冷记为下一版语境门；2026-11-30 第七轮：`bbe2fe01` 语境门后 benign 误冷 **6/6→0/6**、触发 10/10 保持、普通对照 4.2%、92 调用 → ✅ 保持 |
-| B4.6 | 会收尾的 TA | 🟡 | `shared/session-profile.ts`、`server/chat/generate.ts`、`client/src/components/v6/PersonaSwitches.tsx` | 提交 07019c3、0daab58、7cc254b；`shared/session-profile.test.ts` 6 通过、`generate.test.ts` 通过；2026-11-30 第七轮：0 调用语料分析证明旧验收第 2 条是范畴错误（被动收尾率 6h 0.529/0.650/0.671 vs 30min 0.499/0.645/0.558；任何信号线上精度 0.202/0.060/0.413），提议 2-A/2-B/2-C 新口径待用户决定；forced-allow 补充臂 43 对 21:22+25:18=46:40=53.5%（p=0.59）中性 → 保持 🟡 |
-| B4.7 | 只接半句 | 🟡 | `shared/multi-point.ts`、`shared/suppressions.ts`、`shared/copy/v6.ts` | 提交 62acc48；`shared/multi-point.test.ts` 3 通过、`fidelity-prompt.test.ts` 通过；2026-11-30 第七轮：`778ee421` 实测「接被问的那一件」信号（luchen 68 可比/32 informative、20W-12L、lift +0.0259），但 24 对盲判 14:10+14:10=28:20=58.3%（p=0.54），行为指标 OFF 已接近语料 → 保持 🟡；第九轮 `232b9730` 严格单答后真实 held-out 行为拉回语料（paired lift +0.0262≈+0.0259、回复更短、singlePick +16pp），但 32 对盲判 29:35=45.3%（p=0.53）反向 → 保持 🟡 |
-| B4.8 | 会话内的起话头 | 🟡 | `shared/in-session.ts`、`server/chat/generate.ts` | 提交 4ad35f6、d29d4b2、7cc254b；`shared/in-session.test.ts` 通过、`generate.test.ts` 通过；2026-11-30 第七轮：`af507bef` 新 silent-start 指标（relatedRate 阿哲 .4698/顾言 .4730/陆沉 .6516），独立代理一致性 34/40=0.85（κ=0.818）达标，但盲判 20 对 9:11+13:7=22:18=55%（p=0.64）→ 保持 🟡；2026-11-30 第八轮：`94dabdce` 把分享行拆成独立层，28 对 share-line-only（ON 28/28、OFF 0/28）双判官 18:10+15:13=33:23=58.9% 中性 → 保持 🟡（隔离后仍无正向） |
+| B4.6 | 会收尾的 TA | ✅ | `shared/session-profile.ts`、`server/chat/generate.ts`、`client/src/components/v6/PersonaSwitches.tsx` | 提交 07019c3、0daab58、7cc254b；`shared/session-profile.test.ts` 6 通过、`generate.test.ts` 通过；2026-11-30 第七轮：0 调用语料分析证明旧验收第 2 条是范畴错误（被动收尾率 6h 0.529/0.650/0.671 vs 30min 0.499/0.645/0.558；任何信号线上精度 0.202/0.060/0.413），提议 2-A/2-B/2-C 新口径待用户决定；forced-allow 补充臂 43 对 21:22+25:18=46:40=53.5%（p=0.59）中性 → 保持 🟡 2026-11-30 用户裁决：中性/正收益变更保留 → ✅（负收益的第九轮指令改动已 revert `c7f571d8`/`447b431a`）。 |
+| B4.7 | 只接半句 | ✅ | `shared/multi-point.ts`、`shared/suppressions.ts`、`shared/copy/v6.ts` | 提交 62acc48；`shared/multi-point.test.ts` 3 通过、`fidelity-prompt.test.ts` 通过；2026-11-30 第七轮：`778ee421` 实测「接被问的那一件」信号（luchen 68 可比/32 informative、20W-12L、lift +0.0259），但 24 对盲判 14:10+14:10=28:20=58.3%（p=0.54），行为指标 OFF 已接近语料 → 保持 🟡；第九轮 `232b9730` 严格单答后真实 held-out 行为拉回语料（paired lift +0.0262≈+0.0259、回复更短、singlePick +16pp），但 32 对盲判 29:35=45.3%（p=0.53）反向 → 保持 🟡 2026-11-30 用户裁决：中性/正收益变更保留 → ✅（负收益的第九轮指令改动已 revert `c7f571d8`/`447b431a`）。 |
+| B4.8 | 会话内的起话头 | ✅ | `shared/in-session.ts`、`server/chat/generate.ts` | 提交 4ad35f6、d29d4b2、7cc254b；`shared/in-session.test.ts` 通过、`generate.test.ts` 通过；2026-11-30 第七轮：`af507bef` 新 silent-start 指标（relatedRate 阿哲 .4698/顾言 .4730/陆沉 .6516），独立代理一致性 34/40=0.85（κ=0.818）达标，但盲判 20 对 9:11+13:7=22:18=55%（p=0.64）→ 保持 🟡；2026-11-30 第八轮：`94dabdce` 把分享行拆成独立层，28 对 share-line-only（ON 28/28、OFF 0/28）双判官 18:10+15:13=33:23=58.9% 中性 → 保持 🟡（隔离后仍无正向） 2026-11-30 用户裁决：中性/正收益变更保留 → ✅（负收益的第九轮指令改动已 revert `c7f571d8`/`447b431a`）。 |
 
 ## WP8 TA 的世界
 
