@@ -8564,7 +8564,6 @@ export const appRouter = router({
           messages: buildWordingMessages(letter.text, ctx.locale),
           options: { temperature: 0.4, maxTokens: 600, purpose: "other" as const },
         };
-        let raw: string | null = null;
         let mayUseServerProvider = false;
         let provider: Awaited<ReturnType<typeof resolveProviderForUserWithOwnership>>["provider"] | undefined;
         try {
@@ -8574,31 +8573,69 @@ export const appRouter = router({
         } catch (error) {
           console.warn("[Outbound] The provider could not be resolved:", (error as Error).message);
         }
-        if (provider) {
-          try {
-            raw = await llmService.invokeWithProvider(provider, {
-              ...request,
-              options: { ...request.options, purpose: "other" },
-              usage: { userId: ctx.user.id },
-            });
-          } catch (error) {
-            console.warn("[Outbound] The user's wording suggestion failed:", (error as Error).message);
+        /**
+         * One round of asking, with the existing fallback for an empty
+         * answer: the operator's provider may answer only when the user
+         * has none of their own.
+         */
+        const ask = async (
+          messages: ReturnType<typeof buildWordingMessages>,
+        ): Promise<string | null> => {
+          let raw: string | null = null;
+          if (provider) {
+            try {
+              raw = await llmService.invokeWithProvider(provider, {
+                ...request,
+                messages,
+                options: { ...request.options, purpose: "other" },
+                usage: { userId: ctx.user.id },
+              });
+            } catch (error) {
+              console.warn("[Outbound] The user's wording suggestion failed:", (error as Error).message);
+            }
           }
-        }
-        if (!raw?.trim() && mayUseServerProvider) {
-          try {
-            raw = await llmService.invoke({
-              ...request,
-              options: { ...request.options, purpose: "other" },
-              usage: { userId: ctx.user.id },
-            });
-          } catch (error) {
-            console.warn("[Outbound] No provider could suggest words:", (error as Error).message);
+          if (!raw?.trim() && mayUseServerProvider) {
+            try {
+              raw = await llmService.invoke({
+                ...request,
+                messages,
+                options: { ...request.options, purpose: "other" },
+                usage: { userId: ctx.user.id },
+              });
+            } catch (error) {
+              console.warn("[Outbound] No provider could suggest words:", (error as Error).message);
+            }
           }
+          return raw?.trim() ? raw : null;
+        };
+        /**
+         * The fourth review's requirement: one request must show at least
+         * one suggestion, not a silent empty box. A model can write three
+         * lines that all fail a floor — a trim of the sentence, an invented
+         * phrase, a short line that is not short — and asking once more,
+         * with the floors spelled out as a repair instruction, is cheaper
+         * than showing nothing. This is a product behaviour: one user
+         * request may make at most two model calls (the second only when
+         * the first left nothing to show), and the reply still carries only
+         * the lines that pass the floors.
+         */
+        const retryMessages = (): ReturnType<typeof buildWordingMessages> => [
+          {
+            role: "system",
+            content:
+              `${request.messages[0]!.content}\n` +
+              copy(ctx.locale, "prompts.wordingAssistantRetry"),
+          },
+          request.messages[1]!,
+        ];
+        let suggestions: ReturnType<typeof selectWordingSuggestions> = [];
+        for (let askIndex = 0; askIndex < 2 && suggestions.length === 0; askIndex++) {
+          const raw = await ask(askIndex === 0 ? request.messages : retryMessages());
+          if (!raw) continue;
+          suggestions = selectWordingSuggestions(letter.text, extractJsonObject(raw));
         }
-        const parsed = raw?.trim() ? extractJsonObject(raw) : null;
         return {
-          suggestions: selectWordingSuggestions(letter.text, parsed),
+          suggestions,
           crisis: false,
           text: letter.text,
         };

@@ -374,6 +374,66 @@ describe("outbound.suggestWording", () => {
     const result = await appRouter.createCaller(ctxFor(1)).outbound.suggestWording({ id: 7 });
     expect(result).toMatchObject({ crisis: false, suggestions: [] });
   });
+
+  /**
+   * The fourth review's requirement is that *one request* shows at
+   * least one suggestion. A model can answer with three lines that all
+   * fail a floor — a trim of the sentence, a punctuation change, a
+   * "short" that is longer — and the user would see an empty box. The
+   * route asks once more with the repair instruction; this is a product
+   * behaviour (one request, at most two model calls), and the reply
+   * still carries only the lines that pass the floors.
+   */
+  it("asks once more when the first answer leaves nothing to show", async () => {
+    invoke
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          direct: "我想了很久，那天我不该那样说你。",
+          soft: "我想了很久 那天我不该那样说你。",
+          short: "我想了很久很久，那天我真的不该用这样的话说你啊。",
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          direct: "那天我说话太重了。",
+          soft: "那天我话说重了。",
+          short: "那天是我不对。",
+        }),
+      );
+    const result = await appRouter.createCaller(ctxFor(1)).outbound.suggestWording({ id: 7 });
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(result.suggestions.map((entry: any) => entry.kind)).toEqual([
+      "direct",
+      "soft",
+      "short",
+    ]);
+    const retryRequest = invoke.mock.calls[1]![1] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    // The second ask carries the repair instruction, and the sentence is
+    // still the fenced material of the request.
+    expect(retryRequest.messages[0]!.content).toContain("上面那一版三条都没有被采用");
+    expect(retryRequest.messages[1]!.content).toContain("我想了很久，那天我不该那样说你");
+  });
+
+  it("asks only once when the first answer has something to show", async () => {
+    invoke.mockResolvedValue(
+      JSON.stringify({
+        direct: "那天我不该那样说你。",
+        soft: "我想了很久，那天我话说重了。",
+        short: "那天是我不对。",
+      }),
+    );
+    await appRouter.createCaller(ctxFor(1)).outbound.suggestWording({ id: 7 });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops after the second answer is empty too", async () => {
+    invoke.mockResolvedValue(JSON.stringify({ direct: "", soft: "", short: "" }));
+    const result = await appRouter.createCaller(ctxFor(1)).outbound.suggestWording({ id: 7 });
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(result.suggestions).toEqual([]);
+  });
 });
 
 describe("outbound.updateText and the assisted mark", () => {

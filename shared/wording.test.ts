@@ -174,9 +174,17 @@ describe("the wording messages", () => {
     expect(zh).toContain("原句是道歉");
     expect(zh).toContain("认下那件事");
     expect(zh).toContain("宁可多几个字");
+    // The fifth retest's first calls kept adding a phrase the sentence
+    // never had (「没过脑子」) or only tacked 「是我的错」 on the end; the
+    // template now says to use the sentence's own words for the
+    // speaker's part and that 「是我不对」 alone is not a rewrite.
+    expect(zh).toContain("不要换一句原句没有的新说法或比喻");
+    expect(zh).toContain("不能只是把「是我不对」");
     const en = buildWordingMessages("随便", "en")[0].content;
     expect(en).toContain("apology");
     expect(en).toContain("a few more characters are fine");
+    expect(en).toContain("do not swap in a new phrase or metaphor");
+    expect(en).toContain("it was my fault");
 
     const apology = "那天我不该那样说你妈 对不起";
     expect(
