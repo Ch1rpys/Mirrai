@@ -229,5 +229,19 @@ export const COMMON_WORDS_ZH = [
   // i18n:allow-input — matched against lines in the records, not shown as copy.
   "工单", "加活", "对账", "物料", "报价", "改稿", "排期", "复盘",
   "需求", "版本", "上线", "提案", "交付", "加班", "开会", "下班",
+  /**
+   * An ordinary order word.
+   *
+   * 冰的 (iced) reached 顾言's lexicon confirm list as if it were a
+   * private meme: the model explained it as a drink joke and its two
+   * printed example lines were the same line at one instant. The second
+   * human review (R1) read it as a drink word, not a phrase only these
+   * two use. One word, judged ordinary by a person, following the same
+   * rule as the workplace block above — the evidence rule in
+   * shared/lexicon.ts is what keeps a duplicated line from becoming
+   * evidence; this list is what says the word is everyday language.
+   */
+  // i18n:allow-input — matched against lines in the records, not shown as copy.
+  "冰的",
 ] as const;
 

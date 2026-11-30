@@ -302,6 +302,115 @@ describe("counting the private lexicon", () => {
     );
   });
 
+  it("drops a word whose only evidence is one line reprinted (B3.7)", async () => {
+    /**
+     * A word needs two distinct sightings before the confirm list offers
+     * it: either two different lines, or the same line on two different
+     * occasions. 「冰的」's two example lines were the same line at the
+     * same instant, and an import that copies a row must not turn one
+     * line into evidence (R1).
+     */
+    const sameInstant = new Date("2026-03-01T04:00:00.000Z");
+    const reprinted = Array.from({ length: 8 }, () => ({
+      role: "assistant" as const,
+      content: "又咕咕了",
+      kind: "text",
+      timestamp: sameInstant,
+    }));
+    expect(
+      collectLexiconCandidates(reprinted, { requireDistinctEvidence: true }).map((row) => row.term),
+    ).not.toContain("咕咕");
+    const invokeReprinted = vi.fn(async () => JSON.stringify([{ term: "咕咕", gloss: "放鸽子" }]));
+    const minedReprinted = await mineLexicon({
+      personaId: 1,
+      userId: 1,
+      records: reprinted,
+      invoke: invokeReprinted,
+    });
+    expect(minedReprinted).toEqual([]);
+    expect(invokeReprinted).not.toHaveBeenCalled();
+    // The frequency lists keep counting repeated lines (the year report
+    // and the counsellor themes are not confirm lists).
+    expect(collectLexiconCandidates(reprinted).map((row) => row.term)).toContain("咕咕");
+    // The same line sent on different days is repeated use, not a
+    // duplicate: it is still two sightings.
+    const repeated = Array.from({ length: 8 }, (_, i) => ({
+      role: "assistant" as const,
+      content: "又咕咕了",
+      kind: "text",
+      timestamp: new Date(Date.UTC(2026, 2, 1 + i)),
+    }));
+    const invokeRepeated = vi.fn(async () => JSON.stringify([{ term: "咕咕", gloss: "放鸽子" }]));
+    const minedRepeated = await mineLexicon({
+      personaId: 1,
+      userId: 1,
+      records: repeated,
+      invoke: invokeRepeated,
+    });
+    expect(minedRepeated.map((row) => row.term)).toContain("咕咕");
+    expect(termsSentToModel(invokeRepeated)).toContain("咕咕");
+  });
+
+  it("never shows the same example line twice for a word (B3.7)", () => {
+    /**
+     * 冰的's stored evidence was two copies of 「冰的 冬天冰的」 at one
+     * instant, then 「大冬天喝冰的？」: the line says the word twice and
+     * the counter took each occurrence for an example. Two example lines
+     * means two lines a person can read as two.
+     */
+    const lines = [
+      "今天又咕咕了，明天还咕咕",
+      "又咕咕了 说好的事",
+      "你怎么又咕咕了",
+      "再咕咕不理你了",
+      "周五又要咕咕？",
+      "又咕咕了 服了",
+    ];
+    const rows = lines.map((content, index) => ({
+      role: "assistant" as const,
+      content,
+      kind: "text",
+      timestamp: new Date(Date.UTC(2026, 3, 1, index)),
+    }));
+    const gugu = collectLexiconCandidates(rows).find((row) => row.term === "咕咕");
+    expect(gugu).toBeTruthy();
+    const snippets = gugu!.examples.map((row) => row.snippet);
+    expect(new Set(snippets).size).toBe(snippets.length);
+    // The first line says it twice; the count still counts both.
+    expect(gugu!.count).toBe(7);
+  });
+
+  it("drops 「冰的」 as an ordinary drink word, not a private phrase (B3.7, R1)", async () => {
+    /**
+     * The second human review (R1) rejected the round-11 reading of 冰的
+     * as genuine: its two printed examples were the same duplicated line
+     * at one instant, and the word itself is a drink word ("iced"), not a
+     * phrase only these two use. It belongs with the ordinary language;
+     * the six phrases the human read as theirs are checked above.
+     */
+    const lines = [
+      "冰的 冬天冰的",
+      "大冬天喝冰的？",
+      "冬天喝冰的 勇的",
+      "冰的？",
+      "好耶！冰的吗",
+      "别喝冰的，胃会不舒服",
+      "要！冬天就得喝冰的",
+      "冰的，有几分甜就好",
+    ];
+    const rows = lines.map((content, index) => ({
+      role: index % 2 === 0 ? ("assistant" as const) : ("user" as const),
+      content,
+      kind: "text",
+      timestamp: new Date(Date.UTC(2025, 11, 20 + index)),
+    }));
+    expect(collectLexiconCandidates(rows).map((row) => row.term)).not.toContain("冰的");
+    const invoke = vi.fn(async () => JSON.stringify([{ term: "冰的", gloss: "饮品梗" }]));
+    const mined = await mineLexicon({ personaId: 1, userId: 1, records: rows, invoke });
+    expect(mined.map((row) => row.term)).not.toContain("冰的");
+    expect(termsSentToModel(invoke)).not.toContain("冰的");
+  });
+
   it("folds a longer form and the shorter one it contains into one confirm row", () => {
     /**
      * The 8% rule keeps 要得 and 要得嘛 as two entries on purpose — they

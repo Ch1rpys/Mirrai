@@ -139,7 +139,16 @@ export async function mineLexicon(params: MineLexiconParams): Promise<LexiconEnt
    * private phrase into it.
    */
   const excluded = params.excludeForms ?? (await loadEntityNames(params.personaId, params.userId));
-  const candidates = dropLexiconNamedForms(collectLexiconCandidates(rows), excluded);
+  /**
+   * The confirm list is the strict caller (B3.7 / R1): a word printed
+   * once at one instant — however many times the import counted it — is
+   * not two example lines, so it is not offered for confirmation. The
+   * frequency lists keep the loose behaviour.
+   */
+  const candidates = dropLexiconNamedForms(
+    collectLexiconCandidates(rows, { requireDistinctEvidence: true }),
+    excluded,
+  );
   if (!candidates.length) return [];
 
   let answer = "";

@@ -11,6 +11,19 @@ import { copy, type Locale } from "./copy";
 import { isTextRecord } from "./records";
 
 export const LEXICON_MIN_COUNT = 5;
+/**
+ * A candidate needs this many distinct sightings before the confirm list
+ * may offer it.
+ *
+ * One sighting is one line at one instant. The same line reprinted (an
+ * import that copies a row) or one line that happens to say the word
+ * twice is one thing a person can read, not two example lines. 「冰的」
+ * reached the confirm list with its first two examples both being
+ * 「冰的 冬天冰的」 at 2025-12-20 14:42 — one line saying the word twice —
+ * and the human read the word as a drink word, not a phrase (B3.7 / R1).
+ * A genuine phrase repeats across lines or across days.
+ */
+export const LEXICON_MIN_EVIDENCE = 2;
 export const LEXICON_CANDIDATE_CAP = 80;
 export const LEXICON_PROMPT_CAP = 12;
 export const LEXICON_GLOSS_MAX = 20;
@@ -378,11 +391,42 @@ function whoOf(them: number, me: number): LexiconWho {
 }
 
 /**
+ * How many lines at how many instants the term was actually seen on.
+ *
+ * The counter records one hit per occurrence, so the same line counts
+ * twice when it says the word twice. A sighting is the rendered line at
+ * its instant: duplicates of the same line at the same instant collapse.
+ */
+function distinctEvidenceCount(hits: Array<{ at?: string; snippet: string }>): number {
+  return new Set(hits.map((hit) => `${hit.at ?? ""}\u0000${hit.snippet}`)).size;
+}
+
+/**
+ * What the caller wants the collector to insist on.
+ *
+ * The lexicon confirm list is the strict caller: it asks a person to
+ * confirm a phrase from two example lines, so a term seen on one line
+ * only is not evidence. The frequency lists (the year in words, the
+ * counsellor's themes) count repeats of one line on purpose and leave
+ * this off.
+ */
+export interface LexiconCollectOptions {
+  /** Drop a candidate whose whole evidence is one line at one instant. */
+  requireDistinctEvidence?: boolean;
+}
+
+/**
  * Count 2–4 character Chinese n-grams and Latin whole words on both
  * sides of the record, drop everyday language and fragments, and keep
- * the eighty most frequent with two example lines.
+ * the eighty most frequent with distinct example lines.
+ *
+ * Evidence lines are deduplicated before they are returned: one line
+ * that says the word twice is still one line.
  */
-export function collectLexiconCandidates(rows: LexiconRow[]): LexiconCandidate[] {
+export function collectLexiconCandidates(
+  rows: LexiconRow[],
+  options: LexiconCollectOptions = {},
+): LexiconCandidate[] {
   type Hit = { at?: string; snippet: string; role: string; order: number };
   const hits = new Map<string, Hit[]>();
   let order = 0;
@@ -406,6 +450,13 @@ export function collectLexiconCandidates(rows: LexiconRow[]): LexiconCandidate[]
   for (const [term, list] of hits) {
     if (list.length < LEXICON_MIN_COUNT) continue;
     if (isCommon(term)) continue;
+    // The confirm list needs two sightings; a frequency list does not.
+    if (
+      options.requireDistinctEvidence &&
+      distinctEvidenceCount(list) < LEXICON_MIN_EVIDENCE
+    ) {
+      continue;
+    }
     counts.set(term, list.length);
     linesByTerm.set(term, list.map((hit) => hit.snippet));
   }
@@ -420,8 +471,12 @@ export function collectLexiconCandidates(rows: LexiconRow[]): LexiconCandidate[]
     const them = list.filter((hit) => hit.role === "assistant").length;
     const me = list.filter((hit) => hit.role === "user").length;
     const examples: LexiconEvidence[] = [];
+    const shown = new Set<string>();
     for (const hit of list) {
       if (examples.length >= 3) break;
+      // Two example lines means two a person can read as two.
+      if (shown.has(hit.snippet)) continue;
+      shown.add(hit.snippet);
       examples.push(hit.at ? { at: hit.at, snippet: hit.snippet } : { snippet: hit.snippet });
     }
     const first = list[0];
