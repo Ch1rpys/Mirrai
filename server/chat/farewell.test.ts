@@ -643,6 +643,58 @@ describe("the letter and whether it is the full one", () => {
     expect(result.draft?.letter).toBe(repeated);
   });
 
+  it("does not present a two-pass letter that flips who an action is with (C6.6 follow-up)", async () => {
+    /**
+     * The fourth review found this in the delivered said_it letter: the
+     * candidate said 「饭后陪你打游戏」 and the subtraction wrote 「饭后
+     * 陪我打游戏」. The word is not one the record owns, so the
+     * attribution floor did not see it; the seam now reads the letter
+     * against the candidate lines the draft kept.
+     */
+    const candidates = [
+      "你带我去吃串串，我答应十二点过去，饭后陪你打游戏。",
+      "这封信就是想认真跟你说一声再见，不是顺口讲两句就算咯。",
+      "那些一起吃饭、加班、存钱的日子，我都记得，谢谢你陪我走过这一段。",
+      "我会好好生活，也祝你一切都好，愿你以后胃少疼一点，有人等你回家。",
+      "我们那次还一起去看了电影，你笑得跟个小孩一样。",
+    ];
+    const flipped = candidates
+      .join("")
+      .replace("饭后陪你打游戏", "饭后陪我打游戏");
+    twoPass.mockResolvedValue({
+      letter: flipped,
+      draft: { kept: candidates, removed: [] },
+      degraded: false,
+    });
+    providerInvoke.mockResolvedValue("单遍写的信");
+
+    const result = await writeFarewellLetterWithStatus({ persona, userId: 1 });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("person-attribution");
+    expect(result.letter).toBe("单遍写的信");
+  });
+
+  it("still presents a two-pass letter whose people match the candidates", async () => {
+    const candidates = [
+      "你带我去吃串串，我答应十二点过去，饭后陪你打游戏。",
+      "这封信就是想认真跟你说一声再见，不是顺口讲两句就算咯。",
+      "那些一起吃饭、加班、存钱的日子，我都记得，谢谢你陪我走过这一段。",
+      "我会好好生活，也祝你一切都好，愿你以后胃少疼一点，有人等你回家。",
+      "我们那次还一起去看了电影，你笑得跟个小孩一样。",
+    ];
+    twoPass.mockResolvedValue({
+      letter: candidates.join(""),
+      draft: { kept: candidates, removed: [] },
+      degraded: false,
+    });
+
+    const result = await writeFarewellLetterWithStatus({ persona, userId: 1 });
+
+    expect(result.degraded).toBe(false);
+    expect(result.letter).toBe(candidates.join(""));
+  });
+
   it("does not present a two-pass letter that gives the user's work to 我 (C6.6)", async () => {
     /**
      * The same defect, read against the record: the reviewed letter said

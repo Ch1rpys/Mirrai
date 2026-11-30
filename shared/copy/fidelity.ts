@@ -360,6 +360,37 @@ export const FIDELITY = {
       "The other person's work and tiredness are always \"you\"; only your own work and tiredness are \"I\". The same goes when you report a conversation: what they did is \"you\", never \"I said I was still doing the accounts\". If this answer writes it that way again, it will be refused again.",
     ].join("\n"),
   },
+  /**
+   * The retry that was refused for changing who an action belongs to
+   * (C6.6 follow-up).
+   *
+   * The reviewed said_it subtraction cut 「饭后陪你打游戏」 down to
+   * 「饭后陪我打游戏」: the words are the same, the person is flipped.
+   * The person fix above names whose work a word is; this one names the
+   * candidate clause, the letter clause and whose person moved where,
+   * because "do it again" does not say which way the people went wrong.
+   */
+  "prompts.farewellEditDirectionFix": {
+    zh: [
+      "上一版被拒绝：它把候选句里的人称方向写反了：",
+      "{{details}}",
+      "减法只能删，不能把人称换方向：候选里是「陪你」，信里就不能写成「陪我」；候选里是「等你」，信里就不能写成「等我」。谁陪谁、谁等谁，交付的信和候选必须一致。这一次再出现这种写法，这封信仍然不会被采用。",
+    ].join("\n"),
+    en: [
+      "The previous answer was refused: it flipped the person in an action that came from the candidates.",
+      "{{details}}",
+      "Subtraction may cut, but it may not change the person: if the candidate says \"with you\", the letter may not say \"with me\"; if the candidate says \"wait for you\", the letter may not say \"wait for me\". Who does it to whom has to stay the same as the candidates. If this answer flips it again, it will be refused again.",
+    ].join("\n"),
+  },
+  /**
+   * One clause of the direction report handed back to a retry (C6.6
+   * follow-up). The candidate clause and the letter clause are both
+   * quoted, so the answer can see exactly what it changed.
+   */
+  "prompts.farewellDirectionFinding": {
+    zh: "候选「{{source}}」在信里写成了「{{clause}}」：「{{from}}」变成了「{{to}}」，谁陪谁、谁等谁被写反了。",
+    en: "The candidate \"{{source}}\" became \"{{clause}}\" in the letter: \"{{from}}\" became \"{{to}}\", flipping who does it.",
+  },
   "prompts.outboundCandidates": {
     zh: [
       "你在读一段对话，找出**用户**说过、但没对对方说过的话。",

@@ -269,7 +269,9 @@ export async function writeFarewellLetterWithStatus(params: {
        *
        * The guard reads the same record the two passes read: the
        * attribution check needs to know whose work the letter's "我" is
-       * doing, and the two-pass result carries the material it used.
+       * doing, and the two-pass result carries the material it used. The
+       * person-direction check needs the candidate lines the letter was
+       * cut from, which the draft's kept lines are (C6.6 follow-up).
        */
       const attribution =
         two.attribution ??
@@ -279,6 +281,7 @@ export async function writeFarewellLetterWithStatus(params: {
         kept: two.draft?.kept,
         kind: resolveFarewellKind(persona),
         attribution,
+        candidates: two.draft?.kept,
       });
       if (!problem) {
         return {

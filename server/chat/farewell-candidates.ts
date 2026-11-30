@@ -848,12 +848,58 @@ function personaWorkTerms(
 }
 
 /**
+ * Speech and thought verbs that make a person's name a report rather than
+ * the letter's own subject ("你说老刘又抢工单" is the user talking about
+ * him; "你被老刘抢工单" is the letter putting the user in his life).
+ */
+const ATTRIBUTION_REPORT_VERBS =
+  /晓得|知道|听说|听|记得|明白|懂|说|讲|问|聊|提|看到|看见|觉得|担心|心疼|惦记|挂念|关心/u;
+
+/**
+ * Adverbs that may stand between the letter's "我" and the helper that
+ * frames a person ("我以前在张姐那里做账").
+ */
+const FIRST_PERSON_LEADING_ADVERBS =
+  /^(?:以前|之前|从前|后来|当时|现在|平时|一直|曾经|已经|经常|总是|每天|今天|昨天|前天|刚才|刚刚|最近|上次|那次|这次|也|还|又|就|都|总)+/u;
+
+/**
+ * The helpers that put a user-side person inside a first-person action
+ * without making the action theirs: location ("在张姐那里"), company
+ * ("跟张姐一起"), or doing it for them ("帮张姐").
+ */
+const FIRST_PERSON_PERSON_FRAME = /^[在跟和给替帮同]$/u;
+
+/**
+ * Whether a user-side person between the letter's "我" and the word is
+ * framed as a place or a companion — 「我在张姐那里做账」 — rather than
+ * as the subject of a reported clause — 「我晓得张姐临时加账」.
+ *
+ * The old floor treated any user-side person between the "我" and the
+ * word as somebody else's clause, so the nested form slipped through:
+ * the letter's "I" was still the one doing the user's accounting. A
+ * report or thought verb after the name keeps the word inside that
+ * person's clause, which is not a finding.
+ */
+function nestedPersonFrame(between: string, person: string): boolean {
+  const at = between.indexOf(person);
+  if (at < 0) return false;
+  const prefix = between.slice(0, at);
+  const rest = between.slice(at + person.length);
+  const lead = prefix.replace(FIRST_PERSON_LEADING_ADVERBS, "");
+  if (!FIRST_PERSON_PERSON_FRAME.test(lead)) return false;
+  return !ATTRIBUTION_REPORT_VERBS.test(rest);
+}
+
+/**
  * The user-side word written as the letter's own action, if any.
  *
  * Returns the term that follows a "我" in the clause with nothing but
  * adverbs between them — and nothing about somebody else. A user-side
- * person between the "我" and the word means the word belongs to that
- * person's clause ("我晓得张姐临时加账"), which is not the defect.
+ * person between the "我" and the word usually means the word belongs to
+ * that person's clause ("我晓得张姐临时加账"), which is not the defect.
+ * The exception is the nested place/company frame the record also writes
+ * ("我在张姐那里做账"): the person is the setting, the "我" is still the
+ * one doing the work, and that is a finding.
  */
 function firstPersonActionTerm(
   clause: string,
@@ -872,8 +918,12 @@ function firstPersonActionTerm(
       if (me < 0) continue;
       const between = before.slice(me + 1);
       if (/[你您]/u.test(between)) continue;
+      const person = userPeople.find((name) => between.includes(name));
+      if (person) {
+        if (nestedPersonFrame(between, person)) return term;
+        continue;
+      }
       if (Array.from(between).length > FIRST_PERSON_TERM_WINDOW) continue;
-      if (userPeople.some((person) => between.includes(person))) continue;
       return term;
     }
   }
@@ -931,14 +981,6 @@ function personaWorkInSecondPerson(
   }
   return null;
 }
-
-/**
- * Speech and thought verbs that make a person's name a report rather than
- * the letter's own subject ("你说老刘又抢工单" is the user talking about
- * him; "你被老刘抢工单" is the letter putting the user in his life).
- */
-const ATTRIBUTION_REPORT_VERBS =
-  /晓得|知道|听说|听|记得|明白|懂|说|讲|问|聊|提|看到|看见|觉得|担心|心疼|惦记|挂念|关心/u;
 
 /**
  * Finds the places where the letter gives one person's life to the other.
@@ -1055,15 +1097,152 @@ export function farewellAttributionFindings(
 }
 
 /**
- * The fewest candidates the person check may leave behind.
- *
- * The cleaning below exists so the subtraction cannot be handed, or a
- * retry cannot copy, a line that gives one person's life to the other.
- * Removing so much material that there is nothing left to cut from would
- * replace one failure with another, so below this floor the candidate
- * list is left whole and the prompt does the work instead.
+ * A clause where the subtraction changed which person an action belongs
+ * to (C6.6 follow-up).
  */
-const FAREWELL_RETRY_MIN_CANDIDATES = 3;
+export interface FarewellDirectionFinding {
+  /** The clause the letter wrote. */
+  clause: string;
+  /** The candidate clause it was cut from. */
+  source: string;
+  /** The person the candidate clause used. */
+  candidatePerson: string;
+  /** The person the letter wrote instead. */
+  letterPerson: string;
+}
+
+/** Where a reader takes a sentence apart: the punctuation and the lines. */
+const DIRECTION_CLAUSE_BREAK = /[，,、：:。！？!?；;\r\n]+/u;
+
+/** The characters a Chinese letter can call a person. */
+const DIRECTION_PERSON_CHAR = /[我你您]/u;
+
+function directionClauses(text: string): string[] {
+  return (text ?? "")
+    .split(DIRECTION_CLAUSE_BREAK)
+    .map((clause) => clause.trim())
+    .filter(Boolean);
+}
+
+/**
+ * One clause, with its people taken out.
+ *
+ * Two clauses with the same shape say the same words; where the people
+ * sit is recorded as an index into the words that are left. Removing the
+ * people first is what lets 「饭后陪你打游戏」 and 「饭后陪我打游戏」 be
+ * compared at all — the subtraction may cut a word, and the person it
+ * names is the one thing it may not change.
+ */
+// i18n:allow-input — the Chinese pronouns the floor matches against, not copy.
+function personShape(clause: string): {
+  residual: string;
+  persons: Map<number, string>;
+} {
+  const residual: string[] = [];
+  const persons = new Map<number, string>();
+  for (const char of clause.replace(/\s/gu, "")) {
+    if (DIRECTION_PERSON_CHAR.test(char)) {
+      persons.set(residual.length, char === "您" ? "你" : char);
+    } else {
+      residual.push(char);
+    }
+  }
+  return { residual: residual.join(""), persons };
+}
+
+/**
+ * Whether two clauses with the same words name the same person in the
+ * same place.
+ *
+ * `shared` means at least one place carries a person in both clauses;
+ * `conflict` means the first such place carries opposite people. A place
+ * only one of them fills is a cut or a rephrase, not a flip.
+ */
+function comparePersonShapes(
+  letterPersons: Map<number, string>,
+  candidatePersons: Map<number, string>,
+): {
+  shared: boolean;
+  conflict: { candidatePerson: string; letterPerson: string } | null;
+} {
+  let shared = false;
+  let conflict: {
+    candidatePerson: string;
+    letterPerson: string;
+  } | null = null;
+  for (const [at, letterPerson] of letterPersons) {
+    const candidatePerson = candidatePersons.get(at);
+    if (!candidatePerson) continue;
+    shared = true;
+    if (candidatePerson !== letterPerson && !conflict) {
+      conflict = { candidatePerson, letterPerson };
+    }
+  }
+  return { shared, conflict };
+}
+
+/**
+ * Finds the clauses where the subtraction changed who an action belongs
+ * to (C6.6 follow-up).
+ *
+ * The reviewed said_it letter cut the candidate 「你带我去小区北门新开
+ * 的串串店，我答应十二点过去，饭后陪你打游戏」 down to 「…，答应十
+ * 二点过去，饭后陪我打游戏」: the candidate's "I promised to come over
+ * and play games with you" became "… and play games with me". The game
+ * is not a word the record owns, so the person floor did not look at it,
+ * and the coverage check passed because the rest of the clause traced
+ * back — but the subtraction may only cut, it may not turn 陪你 into
+ * 陪我.
+ *
+ * The check compares each clause of the letter with the candidate
+ * clauses whose words are the same once the people are taken out, and
+ * refuses a clause whose person sits where the candidate's opposite one
+ * did. A clause that traces back to any candidate with the same person
+ * is kept: the subtraction is allowed to cut and join.
+ *
+ * This is a floor like the attribution one: it reads the people in
+ * Chinese clauses and says nothing about a letter written in another
+ * language.
+ */
+export function farewellPersonDirectionFindings(
+  letter: string,
+  candidates: string[],
+): FarewellDirectionFinding[] {
+  const sources = candidates.flatMap((candidate) =>
+    directionClauses(candidate).map((clause) => ({
+      clause,
+      ...personShape(clause),
+    })),
+  );
+  const findings: FarewellDirectionFinding[] = [];
+  for (const clause of directionClauses(letter)) {
+    const shape = personShape(clause);
+    if (!shape.persons.size) continue;
+    // A one-character clause is too little to tell a flip from a rephrase.
+    if (Array.from(shape.residual).length < 2) continue;
+    let supported = false;
+    let conflict: FarewellDirectionFinding | null = null;
+    for (const source of sources) {
+      if (source.residual !== shape.residual) continue;
+      const compared = comparePersonShapes(shape.persons, source.persons);
+      if (!compared.shared) continue;
+      if (!compared.conflict) {
+        supported = true;
+        break;
+      }
+      if (!conflict) {
+        conflict = {
+          clause,
+          source: source.clause,
+          candidatePerson: compared.conflict.candidatePerson,
+          letterPerson: compared.conflict.letterPerson,
+        };
+      }
+    }
+    if (!supported && conflict) findings.push(conflict);
+  }
+  return findings;
+}
 
 /**
  * The candidates the person check accepts (C6.6).
@@ -1084,6 +1263,14 @@ const FAREWELL_RETRY_MIN_CANDIDATES = 3;
  *
  * The floor is the same lexical floor that judges the letter, applied to
  * the material the letter is cut from.
+ *
+ * The cleaned set is what the passes get, even when it is short. The
+ * floor used to hand the whole list back when fewer than three lines
+ * survived, which is the one thing cleaning exists to prevent: the
+ * subtraction may only cut, so a wrong-person line it is given cannot be
+ * repaired downstream. An empty set does not go to a pass at all; the
+ * two-pass path reports itself degraded honestly instead of writing from
+ * the lines the check refused (C6.6 follow-up).
  */
 export function cleanFarewellCandidates(
   candidates: FarewellCandidate[],
@@ -1097,9 +1284,6 @@ export function cleanFarewellCandidates(
     } else {
       kept.push(candidate);
     }
-  }
-  if (kept.length < FAREWELL_RETRY_MIN_CANDIDATES) {
-    return { candidates, dropped: [] };
   }
   return { candidates: kept, dropped };
 }
@@ -1159,6 +1343,15 @@ export function farewellLetterProblem(params: {
   kind: FarewellKind;
   /** Whose memories are whose; absent means there is nothing to compare. */
   attribution?: FarewellAttribution;
+  /**
+   * The candidate lines the letter was cut from (C6.6 follow-up).
+   *
+   * The attribution floor reads whose work a word is; it cannot see an
+   * action both people share, so a subtraction that flipped 「陪你」 to
+   * 「陪我」 passed it. When the material is here, the letter is read
+   * against it and the flip is refused as `person-attribution`.
+   */
+  candidates?: string[];
 }): FarewellLetterProblem | null {
   const text = (params.letter ?? "").trim();
   if (!text) return "letter-too-short";
@@ -1169,6 +1362,12 @@ export function farewellLetterProblem(params: {
   if (
     params.attribution &&
     farewellAttributionFindings(text, params.attribution).length > 0
+  ) {
+    return "person-attribution";
+  }
+  if (
+    params.candidates?.length &&
+    farewellPersonDirectionFindings(text, params.candidates).length > 0
   ) {
     return "person-attribution";
   }
@@ -1458,6 +1657,15 @@ export async function editFarewellCandidates(params: {
    * turns "do it again" into "this is the line that was wrong".
    */
   personFindings?: string[];
+  /**
+   * The clauses whose person direction the previous answer flipped
+   * (C6.6 follow-up).
+   *
+   * The person findings name whose work a word is; a direction flip on
+   * an action both people can do needs its own words — which candidate
+   * clause became which letter clause, and whose person moved where.
+   */
+  directionFindings?: string[];
 }): Promise<FarewellDraft> {
   const { persona, userId, candidates } = params;
   const locale = params.locale ?? "zh";
@@ -1488,6 +1696,11 @@ export async function editFarewellCandidates(params: {
     params.personFindings?.length
       ? copy(locale, "prompts.farewellEditPersonFix", {
           details: asMaterial(params.personFindings.join("\n"), locale),
+        })
+      : "",
+    params.directionFindings?.length
+      ? copy(locale, "prompts.farewellEditDirectionFix", {
+          details: asMaterial(params.directionFindings.join("\n"), locale),
         })
       : "",
   ]
@@ -1550,12 +1763,15 @@ const RETRYABLE_FAREWELL_PROBLEMS: ReadonlySet<FarewellFallbackReason> = new Set
  *
  * The subtraction's own guards, read in one place so the first answer and
  * the retried answer are judged by exactly the same rules — the retry is
- * a second chance to obey them, not a lower bar.
+ * a second chance to obey them, not a lower bar. The candidates are the
+ * lines the answer was cut from, so the person-direction floor reads the
+ * same material the pass was given (C6.6 follow-up).
  */
 function judgeTwoPassDraft(
   draft: FarewellDraft,
   kind: FarewellKind,
   attribution: FarewellAttribution,
+  candidates: string[],
 ): FarewellFallbackReason | null {
   if (!draft.letter.trim()) return "model-failed";
   if (draft.rawFallback) return "raw-candidates";
@@ -1564,6 +1780,7 @@ function judgeTwoPassDraft(
     kept: draft.kept,
     kind,
     attribution,
+    candidates,
   });
 }
 
@@ -1642,8 +1859,10 @@ export async function writeFarewellLetterInTwoPasses(params: {
        * candidates carried 「你在修车店累不累」, and the guard refusing
        * the letter afterwards left the defective material in place for
        * the retry. Refusing it here is the same rule applied to what the
-       * letter is cut from; the list is left whole when cleaning would
-       * leave too little to write a letter from.
+       * letter is cut from. The cleaned set is what is written from even
+       * when it is short — the floor used to hand the whole list back
+       * below three lines, which is the one thing the check exists to
+       * prevent (C6.6 follow-up).
        */
       const firstPass = cleanFarewellCandidates(generated, attribution);
       if (firstPass.dropped.length) {
@@ -1655,10 +1874,24 @@ export async function writeFarewellLetterInTwoPasses(params: {
         );
       }
       const material = firstPass.candidates;
+      if (!material.length) {
+        // Every candidate line gave one person's life to the other. The
+        // subtraction may only cut, so there is nothing honest to write
+        // from: the path reports itself degraded instead of handing the
+        // refused lines on (C6.6 follow-up).
+        console.warn(
+          "[Graduation] Every first-pass candidate line was refused by the person check; the two-pass letter degrades instead of writing from them.",
+        );
+        return {
+          draft: null as FarewellDraft | null,
+          problem: "person-attribution" as FarewellFallbackReason,
+        };
+      }
       const edit = (
         strict: boolean,
         retryCandidates: FarewellCandidate[] = material,
         personFindings: string[] = [],
+        directionFindings: string[] = [],
       ) =>
         editFarewellCandidates({
           ...params,
@@ -1667,9 +1900,15 @@ export async function writeFarewellLetterInTwoPasses(params: {
           signal,
           strict,
           personFindings,
+          directionFindings,
         });
       let draft = await edit(false);
-      let problem = judgeTwoPassDraft(draft, kind, attribution);
+      let problem = judgeTwoPassDraft(
+        draft,
+        kind,
+        attribution,
+        material.map((candidate) => candidate.text),
+      );
       if (problem && RETRYABLE_FAREWELL_PROBLEMS.has(problem)) {
         // One bounded retry under the stricter prompt, same budget, same
         // guard. If this answer is rejected too, the path degrades.
@@ -1687,15 +1926,38 @@ export async function writeFarewellLetterInTwoPasses(params: {
          *
          * The clauses of the refused answer are named back to the pass
          * when there are any: a retry that only repeats the rule has no
-         * reason to answer differently.
+         * reason to answer differently. A direction flip is named with
+         * both clauses, because "do it again" does not say which way the
+         * people went wrong (C6.6 follow-up).
          */
         const personFindings = farewellAttributionFindings(
           draft.letter,
           attribution,
         ).map((finding) => finding.clause);
+        const directionFindings = farewellPersonDirectionFindings(
+          draft.letter,
+          material.map((candidate) => candidate.text),
+        ).map((finding) =>
+          copy(locale, "prompts.farewellDirectionFinding", {
+            source: finding.source,
+            clause: finding.clause,
+            from: finding.candidatePerson,
+            to: finding.letterPerson,
+          }),
+        );
         const cleaned = cleanFarewellCandidates(generated, attribution);
-        draft = await edit(true, cleaned.candidates, personFindings);
-        problem = judgeTwoPassDraft(draft, kind, attribution);
+        draft = await edit(
+          true,
+          cleaned.candidates,
+          personFindings,
+          directionFindings,
+        );
+        problem = judgeTwoPassDraft(
+          draft,
+          kind,
+          attribution,
+          cleaned.candidates.map((candidate) => candidate.text),
+        );
       }
       return { draft, problem };
     }, FAREWELL_TWO_PASS_TIMEOUT_MS);
@@ -1716,11 +1978,13 @@ export async function writeFarewellLetterInTwoPasses(params: {
     if (!outcome.draft) {
       // The candidates exist and the second pass still could not deliver
       // a letter: the path as a whole is unavailable, not merely short.
+      // A refusal of the material itself is reported as the reason it is
+      // — the person check leaves nothing to write from honestly.
       return {
-        letter: joinCandidates(generated),
+        letter: outcome.problem ? "" : joinCandidates(generated),
         draft: null,
         degraded: true,
-        reason: "two-pass-unavailable",
+        reason: outcome.problem ?? "two-pass-unavailable",
         retried,
         droppedCandidates,
         attribution,

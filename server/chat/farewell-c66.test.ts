@@ -649,7 +649,14 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
     ]);
   });
 
-  it("keeps the whole candidate list when cleaning would leave too little", async () => {
+  it("keeps only the cleaned set when cleaning would leave too little", async () => {
+    /**
+     * Red on the old floor: below three surviving lines the whole list was
+     * handed back, so the subtraction was given the two wrong-person lines
+     * again — the one thing the check exists to prevent. The cleaned set is
+     * kept even when it is short; being short is the next guard's problem,
+     * not a reason to hand the refused lines back.
+     */
     const {
       mineFarewellAttribution,
       retryableFarewellCandidates,
@@ -661,8 +668,6 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
         { name: "老刘", relation: "小A的同事" },
       ],
     });
-    // One clean line cannot be cut into a letter; the retry keeps the
-    // material whole rather than replacing one failure with a short one.
     const candidates = [
       { text: REVIEWED_CANDIDATES_CLEAN[0], confidence: 0.5 },
       { text: REVIEWED_CANDIDATES[0], confidence: 0.5 },
@@ -671,8 +676,77 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
 
     const cleaned = (retryableFarewellCandidates as any)(candidates, attribution);
 
-    expect(cleaned.candidates).toHaveLength(3);
-    expect(cleaned.dropped).toEqual([]);
+    expect(cleaned.candidates.map((candidate: any) => candidate.text)).toEqual([
+      REVIEWED_CANDIDATES_CLEAN[0],
+    ]);
+    expect(cleaned.dropped.map((candidate: any) => candidate.text)).toEqual([
+      REVIEWED_CANDIDATES[0],
+      REVIEWED_CANDIDATES[4],
+    ]);
+  });
+
+  it("degrades honestly when the person check leaves no candidate to write from", async () => {
+    /**
+     * Red on the old floor: with one clean line next to two refused ones
+     * the whole list was kept, and the subtraction was written from the
+     * refused lines. The degraded reason has to be the person check, not
+     * a generic "unavailable", and no subtraction call may be spent.
+     */
+    invokeWithProvider.mockResolvedValueOnce(
+      [
+        REVIEWED_CANDIDATES[0],
+        REVIEWED_CANDIDATES[4],
+      ].join("\n"),
+    );
+
+    const result = await writeFarewellLetterInTwoPasses({
+      persona: withKind("not_afraid"),
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("person-attribution");
+    expect(result.droppedCandidates).toEqual([
+      REVIEWED_CANDIDATES[0],
+      REVIEWED_CANDIDATES[4],
+    ]);
+    // The candidates call is the only call: no pass is handed the refused
+    // lines, not even a retry.
+    expect(invokeWithProvider).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes from the cleaned set even when it is shorter than the old floor", async () => {
+    /**
+     * Red on the old floor: three candidates, two refused, the whole list
+     * kept and the subtraction handed the refused lines. The one clean
+     * line is what the pass gets now; it is too short to be a letter, so
+     * the path degrades for that honest reason and never re-asks.
+     */
+    const clean = REVIEWED_CANDIDATES_CLEAN[0];
+    invokeWithProvider
+      .mockResolvedValueOnce(
+        [clean, REVIEWED_CANDIDATES[0], REVIEWED_CANDIDATES[4]].join("\n"),
+      )
+      .mockResolvedValueOnce(jsonLetter(clean, [clean]));
+
+    const result = await writeFarewellLetterInTwoPasses({
+      persona: withKind("not_afraid"),
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("letter-too-short");
+    expect(result.retried).toBe(false);
+    expect(result.droppedCandidates).toEqual([
+      REVIEWED_CANDIDATES[0],
+      REVIEWED_CANDIDATES[4],
+    ]);
+    expect(invokeWithProvider).toHaveBeenCalledTimes(2);
+    const editSystem = invokeWithProvider.mock.calls[1]![1].messages[0]
+      .content as string;
+    expect(editSystem).toContain(JSON.stringify([clean], null, 2));
+    expect(editSystem).not.toContain(REVIEWED_CANDIDATES[0]);
+    expect(editSystem).not.toContain(REVIEWED_CANDIDATES[4]);
   });
 
   it("refuses the first pass's own wrong-person candidate before the subtraction runs", async () => {
@@ -726,10 +800,18 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
      * persona's own repair shop was written as the user's life. The
      * record says whose shop it is, so the candidate check refuses it
      * before the subtraction can put it in the letter.
+     *
+     * The same list carries the nested form the floor used to miss, with
+     * the user's accounting behind a place and a person: 「我在张姐那里
+     * 做账」. Both lines are refused before the subtraction; the old
+     * floor only caught the first (C6.6 follow-up).
      */
     getMemoriesByPersonaId.mockResolvedValue(REVERSE_ATTRIBUTION_MEMORIES);
+    const nestedWrongPerson = REAL_NOT_AFRAID_CANDIDATES[1];
     const cleanMaterial = REAL_NOT_AFRAID_CANDIDATES.filter(
-      (line) => line !== REAL_NOT_AFRAID_WRONG_PERSON_CANDIDATE,
+      (line) =>
+        line !== REAL_NOT_AFRAID_WRONG_PERSON_CANDIDATE &&
+        line !== nestedWrongPerson,
     );
     const cleanLetter = cleanMaterial.join("");
     invokeWithProvider
@@ -745,7 +827,9 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
     expect(result.degraded).toBe(false);
     expect(result.retried).toBe(true);
     expect(result.letter).not.toContain("你在修车店累不累");
+    expect(result.letter).not.toContain("我在张姐那里做账");
     expect(result.droppedCandidates).toEqual([
+      nestedWrongPerson,
       REAL_NOT_AFRAID_WRONG_PERSON_CANDIDATE,
     ]);
 
@@ -1197,5 +1281,296 @@ describe("the bounded retry (C6.6)", () => {
       warn.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+/**
+ * The said_it candidates and the letter the main path delivered on
+ * 2026-12-01, character for character (`REVIEW4`, `C6.6-after4.raw.json`).
+ *
+ * The subtraction cut the candidate 「你带我去小区北门新开的串串店，我
+ * 答应十二点过去，饭后陪你打游戏」 down to 「…，答应十二点过去，饭
+ * 后陪我打游戏」. The word 打游戏 belongs to neither side's memories, so
+ * the person floor did not look at it and the coverage check passed — but
+ * the subtraction may cut, not turn 陪你 into 陪我.
+ */
+const REVIEW4_SAID_IT_CANDIDATES = [
+  "这封信不是写来跟你告别的，是写给你今天终于做到了的那件事。",
+  "你被张姐临时加了账和一张表，还在加班核对，却还是会主动开口，问我下班没、加班累不累。",
+  "你以前想吃什么、想让我陪你打游戏，也不是憋着不响，而是真的说出了口。",
+  "你带我去小区北门新开的串串店，我答应十二点过去，饭后陪你打游戏。",
+  "我在修车店被老刘抢了工单，回来还是会先跟你说一声：“我下班了。”",
+  "以前我总觉得，做给你看比说给你听省事，可这次我明白了，你要练的就是敢把话说出口，而你真的开口了。",
+];
+
+const REVIEW4_SAID_IT_LETTER =
+  "这封信不是写来跟你告别的，是写给你今天终于做到的那件事。\n\n" +
+  "你被张姐临时加了账和一张表，还在加班核对，却还是会主动开口，问我下班没、加班累不累。你以前想吃什么、想让我陪你打游戏，也不是憋着不响，而是真的说出了口。\n\n" +
+  "你带我去小区北门新开的串串店，答应十二点过去，饭后陪我打游戏。我在修车店被老刘抢了工单，回来还是会先跟你说一声：“我下班了。”\n\n" +
+  "以前我总觉得，做给你看比说给你听省事。可这次我明白了，你要练的就是敢把话说出口，而你真的开口了。";
+
+/** The same letter with the candidate's direction kept: 陪你, not 陪我. */
+const REVIEW4_SAID_IT_CORRECTED = REVIEW4_SAID_IT_LETTER.replace(
+  "饭后陪我打游戏",
+  "饭后陪你打游戏",
+);
+
+/**
+ * The subtraction that flipped who an action is with (C6.6 follow-up).
+ *
+ * The word for the activity is not one the record owns, so the
+ * attribution floor never looked at the clause; the candidate coverage
+ * check passed because the rest of the sentence traced back. This is the
+ * gap the direction floor fills: the letter may cut what the candidates
+ * said, not change who it was with.
+ */
+describe("the clause whose person direction flipped (C6.6 follow-up)", () => {
+  it("reads the flipped clause out of the letter the fourth review measured", async () => {
+    const { farewellPersonDirectionFindings } = await guardsModule();
+
+    const findings = farewellPersonDirectionFindings(
+      REVIEW4_SAID_IT_LETTER,
+      REVIEW4_SAID_IT_CANDIDATES,
+    );
+
+    expect(findings).toEqual([
+      {
+        clause: "饭后陪我打游戏",
+        source: "饭后陪你打游戏",
+        candidatePerson: "你",
+        letterPerson: "我",
+      },
+    ]);
+  });
+
+  it("keeps the corrected letter", async () => {
+    const { farewellPersonDirectionFindings } = await guardsModule();
+
+    expect(
+      farewellPersonDirectionFindings(
+        REVIEW4_SAID_IT_CORRECTED,
+        REVIEW4_SAID_IT_CANDIDATES,
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not refuse the cut that only drops the candidate's 我", async () => {
+    const { farewellPersonDirectionFindings } = await guardsModule();
+
+    // The subtraction dropped the candidate's opening 「我」 — a cut, not
+    // a flip: the person it still names sits where the candidate's did.
+    expect(
+      farewellPersonDirectionFindings("答应十二点过去，饭后陪你打游戏。", [
+        "我答应十二点过去，饭后陪你打游戏。",
+      ]),
+    ).toEqual([]);
+  });
+
+  it("keeps a direction one of the candidates actually uses", async () => {
+    const { farewellPersonDirectionFindings } = await guardsModule();
+
+    /**
+     * Two candidate lines say the same words with opposite people. The
+     * letter traces back to one of them, so the floor must not refuse it
+     * — it can only say "the subtraction made this up" when no candidate
+     * says what the letter says.
+     */
+    expect(
+      farewellPersonDirectionFindings("我答应十二点过去，饭后陪你打游戏。", [
+        "我答应十二点过去，饭后陪你打游戏。",
+        "你答应十二点过去，饭后陪我打游戏。",
+      ]),
+    ).toEqual([]);
+  });
+
+  it("refuses it as a person-attribution letter", async () => {
+    const { farewellLetterProblem } = await guardsModule();
+
+    expect(
+      farewellLetterProblem({
+        letter: REVIEW4_SAID_IT_LETTER,
+        kept: REVIEW4_SAID_IT_CANDIDATES,
+        kind: "said_it",
+        candidates: REVIEW4_SAID_IT_CANDIDATES,
+      }),
+    ).toBe("person-attribution");
+    expect(
+      farewellLetterProblem({
+        letter: REVIEW4_SAID_IT_CORRECTED,
+        kept: REVIEW4_SAID_IT_CANDIDATES,
+        kind: "said_it",
+        candidates: REVIEW4_SAID_IT_CANDIDATES,
+      }),
+    ).toBeNull();
+  });
+
+  it("retries the flip once and accepts the corrected letter", async () => {
+    invokeWithProvider
+      .mockResolvedValueOnce(REVIEW4_SAID_IT_CANDIDATES.join("\n"))
+      .mockResolvedValueOnce(
+        jsonLetter(REVIEW4_SAID_IT_LETTER, REVIEW4_SAID_IT_CANDIDATES),
+      )
+      .mockResolvedValueOnce(
+        jsonLetter(REVIEW4_SAID_IT_CORRECTED, REVIEW4_SAID_IT_CANDIDATES),
+      );
+
+    const result = await writeFarewellLetterInTwoPasses({
+      persona: withKind("said_it"),
+      userId: 1,
+    });
+
+    // Red on the old path: the flipped letter was delivered as clean.
+    expect(result.degraded).toBe(false);
+    expect(result.retried).toBe(true);
+    expect(result.letter).toBe(REVIEW4_SAID_IT_CORRECTED);
+    expect(invokeWithProvider).toHaveBeenCalledTimes(3);
+
+    // The retry is told which candidate clause became which letter clause:
+    // "do it again" does not say which way the person went wrong.
+    const retrySystem = invokeWithProvider.mock.calls[2]![1].messages[0]
+      .content as string;
+    expect(retrySystem).toContain("上一版被拒绝");
+    expect(retrySystem).toContain("饭后陪你打游戏");
+    expect(retrySystem).toContain("饭后陪我打游戏");
+  });
+
+  it("degrades when the retry flips it again", async () => {
+    invokeWithProvider
+      .mockResolvedValueOnce(REVIEW4_SAID_IT_CANDIDATES.join("\n"))
+      .mockResolvedValueOnce(
+        jsonLetter(REVIEW4_SAID_IT_LETTER, REVIEW4_SAID_IT_CANDIDATES),
+      )
+      .mockResolvedValueOnce(
+        jsonLetter(REVIEW4_SAID_IT_LETTER, REVIEW4_SAID_IT_CANDIDATES),
+      );
+
+    const result = await writeFarewellLetterInTwoPasses({
+      persona: withKind("said_it"),
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("person-attribution");
+    expect(result.retried).toBe(true);
+    expect(result.letter).toContain("饭后陪我打游戏");
+  });
+});
+
+/**
+ * The person floor's nested forms (C6.6 follow-up).
+ *
+ * The first-person rule read any user-side person between the letter's
+ * "我" and the word as the subject of somebody else's clause, so
+ * 「我在张姐那里做账」 — the same defect as 「我做账」 with the place
+ * filled in — slipped through. The record already carries the exact
+ * line: it is runC's not_afraid candidate.
+ */
+describe("the person floor's nested forms (C6.6 follow-up)", () => {
+  const people = [
+    { name: "张姐", relation: "对方的上司" },
+    { name: "老刘", relation: "小A的同事" },
+  ];
+
+  it("catches the nested form in the real candidate line", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people,
+    });
+
+    // Red on the old floor: the person between 「我」 and 「做账」 made it
+    // read as somebody else's clause, so the nested line was kept.
+    const findings = farewellAttributionFindings(
+      REAL_NOT_AFRAID_CANDIDATES[1],
+      attribution,
+    );
+
+    expect(findings.map((finding) => finding.rule)).toContain(
+      "user-work-in-first-person",
+    );
+    expect(findings.map((finding) => finding.term)).toContain("做账");
+  });
+
+  it("catches the nested form with adverbs in front, and the company form", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people,
+    });
+
+    for (const clause of [
+      "我以前在张姐那里做账。",
+      "我在张姐的公司做账。",
+      "我跟张姐一起做账。",
+    ]) {
+      expect(
+        farewellAttributionFindings(clause, attribution).map(
+          (finding) => finding.rule,
+        ),
+        clause,
+      ).toContain("user-work-in-first-person");
+    }
+  });
+
+  it("keeps the correct directions", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people,
+    });
+
+    // The user's accounting is 「你」, the persona's day is 「我」: the same
+    // vocabulary with the right person is exactly the letter that should
+    // be delivered.
+    expect(
+      farewellAttributionFindings(
+        "你在张姐那里做账，我在修车店忙，这些我都记得。",
+        attribution,
+      ),
+    ).toEqual([]);
+  });
+
+  it("still does not read a reported clause about the person as the I's work", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people,
+    });
+
+    expect(
+      farewellAttributionFindings("我晓得张姐临时加账的事，也晓得你累。", attribution),
+    ).toEqual([]);
+    // The person is the one being talked to, not the setting the "I"
+    // works in, so the accounting stays inside reported speech.
+    expect(
+      farewellAttributionFindings("我跟张姐说做账的事。", attribution),
+    ).toEqual([]);
+  });
+
+  it("drops the nested candidate before the subtraction is written from it", async () => {
+    const { mineFarewellAttribution, retryableFarewellCandidates } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people,
+    });
+    const candidates = [
+      {
+        text: "我在张姐那里做账、核对新账，常常临时加活，忙到很晚才能回家。",
+        confidence: 0.5,
+      },
+    ];
+
+    const cleaned = (retryableFarewellCandidates as any)(
+      candidates,
+      attribution,
+    );
+
+    expect(cleaned.candidates).toEqual([]);
+    expect(cleaned.dropped).toEqual(candidates);
   });
 });
