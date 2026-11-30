@@ -44,6 +44,20 @@ import type { Locale } from "@shared/copy";
 /** The daily cap, in the user's own calendar. */
 export const REHEARSAL_DAILY_LIMIT = 20;
 
+/**
+ * The rehearsal's completion budget, in tokens.
+ *
+ * The planner computes its own `maxTokens`, but that number is a
+ * reply-length cap for models whose completion budget pays only for the
+ * visible answer. A reasoning model spends the budget on its hidden
+ * stream first. At the old 300 (and at the few dozen tokens a measured
+ * short line implies) the visible answer could come back empty, and the
+ * room showed the product's literal "（沉默）" fallback (C3.2, round 10).
+ * The room asks for enough completion room that the reasoning plus the
+ * line both fit; the displayed length is still the plan's own `maxChars`.
+ */
+export const REHEARSAL_MAX_TOKENS = 1024;
+
 export interface RehearsalVariant {
   act: string;
   share: number;
@@ -266,6 +280,18 @@ async function generateVariant(params: {
       userId: params.userId,
       userMessage: params.line,
       history: [{ role: "user", content: params.line }],
+      /**
+       * The room's context is exactly the line being rehearsed.
+       *
+       * A rehearsal is not persisted, so the planner's chat branch — which
+       * reads the conversation from the database — would find nothing and
+       * build a request with no user message at all; the real endpoint
+       * rejects that with HTTP 400 `chat content is empty (2013)` and the
+       * room never worked against a real model (C3.2, round 10). This is
+       * the same production flag the group room uses: use the provided
+       * history instead of reading the stored conversation.
+       */
+      providedHistoryOnly: true,
       now: params.now,
       locale: params.locale,
       memories: params.memories,
@@ -274,12 +300,18 @@ async function generateVariant(params: {
       ...(instruction ? { sceneOverlay: instruction } : {}),
     };
     const plan = await planTurn(turnInput);
+    /**
+     * The plan's own token count is the length cap, not a completion budget
+     * a reasoning model can work in — `REHEARSAL_MAX_TOKENS` explains why.
+     * Its `maxChars` still caps what the card shows.
+     */
+    const generationPlan = { ...plan, maxTokens: REHEARSAL_MAX_TOKENS };
     let text = "";
-    for await (const event of executePlan(plan, turnInput, {
+    for await (const event of executePlan(generationPlan, turnInput, {
       provider: params.provider,
       mode: "once",
       rerank: false,
-      options: { temperature: 0.8, maxTokens: 300 },
+      options: { temperature: 0.8, maxTokens: REHEARSAL_MAX_TOKENS },
     })) {
       if (event.type === "final") text = event.text || text;
     }

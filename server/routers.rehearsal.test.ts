@@ -60,6 +60,7 @@ vi.mock("./llm/user-provider", async (importOriginal) => ({
 
 import { rateLimiter } from "./_core/rate-limit";
 import { appRouter } from "./routers";
+import { REHEARSAL_MAX_TOKENS } from "./routers-v6/rehearsal";
 
 function ctxFor(userId: number): TrpcContext {
   return {
@@ -159,6 +160,60 @@ describe("rehearsal.run", () => {
       expect(result.mode).toBe("variants");
     }
     expect(planTurn).toHaveBeenCalled();
+  });
+
+  it("hands the planner the rehearsed line as its own history (C3.2 round 11)", async () => {
+    /**
+     * The round-10 acceptance found the room broken against the real
+     * model: a rehearsal is not persisted, so the planner's chat branch
+     * read the database conversation and found nothing — the request went
+     * out as one system message and MiniMax answered HTTP 400 `chat
+     * content is empty (2013)`. The line has to be the provided history,
+     * with the same production flag the group room uses.
+     */
+    const line = "对不起 那天我不该那样说";
+    await appRouter.createCaller(ctxFor(1)).rehearsal.run({ personaId: 5, line });
+
+    const input = planTurn.mock.calls[0]![0] as Record<string, any>;
+    expect(input.providedHistoryOnly).toBe(true);
+    expect(input.history).toEqual([{ role: "user", content: line }]);
+    expect(input.userMessage).toBe(line);
+
+    // The executor gets the same turn: planning and execution cannot
+    // disagree about what the model is answering.
+    const executedInput = executePlan.mock.calls[0]![1] as Record<string, any>;
+    expect(executedInput.providedHistoryOnly).toBe(true);
+    expect(executedInput.history).toEqual([{ role: "user", content: line }]);
+  });
+
+  it("asks for the rehearsal budget above the planner's length cap (C3.2 round 11)", async () => {
+    /**
+     * The plan's own `maxTokens` is a reply-length cap: for a measured
+     * short line it is a few dozen tokens. A reasoning model spends that
+     * on its hidden stream first and the visible answer comes back empty,
+     * which the room showed as the literal "（沉默）" card. The rehearsal
+     * must ask for the larger completion budget, and its own range is
+     * pinned so a later length change is a visible decision.
+     */
+    expect(REHEARSAL_MAX_TOKENS).toBeGreaterThanOrEqual(900);
+    expect(REHEARSAL_MAX_TOKENS).toBeLessThanOrEqual(1200);
+    planTurn.mockResolvedValue({
+      kind: "model",
+      sampledAct: "acknowledge",
+      messages: [],
+      layersUsed: [],
+      exemplarIds: [],
+      seedRecordIds: [],
+      maxTokens: 36,
+    });
+    await appRouter
+      .createCaller(ctxFor(1))
+      .rehearsal.run({ personaId: 5, line: "对不起 那天我不该那样说" });
+
+    const plannedForExecution = executePlan.mock.calls[0]![0] as Record<string, any>;
+    const io = executePlan.mock.calls[0]![2] as Record<string, any>;
+    expect(plannedForExecution.maxTokens).toBe(REHEARSAL_MAX_TOKENS);
+    expect(io.options.maxTokens).toBe(REHEARSAL_MAX_TOKENS);
   });
 
   it("does not generate the silent one", async () => {
