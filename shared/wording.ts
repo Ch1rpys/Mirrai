@@ -750,10 +750,16 @@ const ZH_FILLER_CHARS = new Set(
       // Function words, degrees and quantifiers.
       "是也还又才再很太真更最没不别要会能可该应须必需想得和跟给让把被对从向于为而且或但所与及比如若虽然因所以" +
       "这那哪什么怎么几多少一二两三点些个位次句件条有" +
+      // 「样」 is what turns 这/那/怎/多 into 这样/那样/怎样/多样; it is
+      // glue, not a new thing the sentence named.
+      "样" +
       "已正刚常总老挺蛮好差不多现直特非当时" +
       // Light verbs and spoken discourse. 「了解」 joins 知道/懂/明白: it is
       // how a wish to understand is named, not a new topic.
       "说听看讲聊谈回走到找拿做干用帮陪等起开关放抱觉知道懂明白清楚愿意希望请谢告诉解" +
+      // Light and mental verbs an apology uses for its own part: 「提到」
+      // and 「考虑」 say what the speaker did, they do not bring in a topic.
+      "提考虑" +
       // Reflexive pronouns: 「自己」 points back at the speaker; it names no
       // new fact, so an apology's own-part line may say it.
       "自己" +
@@ -780,7 +786,9 @@ const ZH_FILLER_CHARS = new Set(
 // i18n:allow-input — the function characters that may glue a new spoken phrase.
 const ZH_FUNCTION_CHARS = new Set(
   Array.from(
-    "我你他她它咱您俺们的之其了着过吗呢吧啊呀哦嗯么嘛呗啦哇喔唉哎诶嘿哈" +
+    // 「自己」 is a reflexive pronoun: it sits in a run of glue the way
+    // 我/你 do, so 「知道自己…」 is a phrase, not a new word.
+    "我你他她它咱您俺们自己的之其了着过吗呢吧啊呀哦嗯么嘛呗啦哇喔唉哎诶嘿哈" +
       "是也还又才再很太真更最没不别要会能可该应须必需想得和跟给让把被对从向于为而且或但所与及比如若虽然因所以" +
       "这那哪什么怎么几多少一二两三点些个位次句件条有已正刚常总老挺蛮好差不多现直特非当时第每诸各俩仨",
   ),

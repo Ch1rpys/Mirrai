@@ -581,6 +581,33 @@ describe("the hard part a suggestion may not delete", () => {
     );
   });
 
+  /**
+   * The fifth retest's own calls showed an apology's natural own-part
+   * line dropped as invented content because the glue characters were
+   * missing from the lists: 「知道自己说错了」 (自己 was not a glue
+   * character), 「那样做」 (样 was not one either) and 「提到」 (a light
+   * verb). None of them adds a topic; they are the speaker saying their
+   * own part, which is exactly what the apology rule asks for. The floor
+   * still catches a real new word — 「难堪」「心里话」「沉默」 — so this
+   * is about glue, not about opening the invention door.
+   */
+  it("does not read an apology's own-part glue as invented content", () => {
+    const lines = [
+      "那天我不该那样说你妈，我知道自己说错了，对不起。",
+      "那天提到你妈，我不该那样说话，对不起。",
+    ];
+    for (const text of lines) {
+      expect(wordingDropReason(apology, "soft", text)).toBeNull();
+    }
+    expect(
+      wordingDropReason(
+        "那天我不该把你一个人丢在商场 对不起",
+        "soft",
+        "那天让你一个人在商场等着，我很难受，对不起，我不该那样做。",
+      ),
+    ).toBeNull();
+  });
+
   it("drops a short that invents a word the sentence never said", () => {
     const bad = "我想听你说说心里话。";
     expect(wordingDropReason(complaint, "short", bad)).toBe("invented-content");
