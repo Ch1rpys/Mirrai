@@ -1958,6 +1958,8 @@ export const en = {
     minutes: "{{n}} min",
     shortTitle: "The short replies you repeat",
     shortLine: "You replied “{{text}}” {{n}} times. After {{k}} of them, {{name}} said less.",
+    // No emotion labels followed the reply, so the follow-up half is not a measurement.
+    shortNoLabels: "You replied “{{text}}” {{n}} times. Nothing after it has an emotion label yet, so that cannot be measured.",
     goingShortTitle: "The stretches where you went short",
     goingShortLine: "For {{n}} stretches, your lines were much shorter than usual.",
     delayTitle: "How fast you reply",

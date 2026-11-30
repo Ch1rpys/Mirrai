@@ -1965,6 +1965,8 @@ export const zh = {
     minutes: "{{n}} 分钟",
     shortTitle: "你常回的短句",
     shortLine: "你回「{{text}}」有 {{n}} 次。其中 {{k}} 次之后，{{name}} 的话变少了。",
+    // No emotion labels followed the reply, so the follow-up half is not a measurement.
+    shortNoLabels: "你回「{{text}}」有 {{n}} 次。后面还没有情绪标注，量不出来。",
     goingShortTitle: "你也有突然变短的时候",
     goingShortLine: "连着 {{n}} 段，你的话比平时短很多。",
     delayTitle: "你回消息的快慢",

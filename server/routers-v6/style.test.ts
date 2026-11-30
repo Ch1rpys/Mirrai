@@ -48,6 +48,51 @@ function ctxFor(userId: number): TrpcContext {
   } as unknown as TrpcContext;
 }
 
+/**
+ * Thirty-two replies, each answered by one line of theirs.
+ *
+ * Enough for the mirror to exist (`MIN_TEXT_LINES` is twenty on each
+ * side) and to clear the delay floor, so the short-reply block is the
+ * only thing that changes between a labelled and an unlabelled record.
+ */
+function mirrorRows(emotion: string | null) {
+  const start = Date.parse("2022-03-01T12:00:00.000Z");
+  const rows = [];
+  for (let i = 0; i < 32; i += 1) {
+    rows.push({
+      id: i * 2 + 1,
+      role: "user",
+      content: "嗯",
+      timestamp: new Date(start + i * 300_000),
+      kind: "text",
+      speaker: null,
+      meta: null,
+    });
+    rows.push({
+      id: i * 2 + 2,
+      role: "assistant",
+      content: "在。",
+      timestamp: new Date(start + i * 300_000 + 60_000),
+      kind: "text",
+      emotion,
+      speaker: null,
+      meta: null,
+    });
+  }
+  return rows;
+}
+
+function serveRows(rows: ReturnType<typeof mirrorRows>) {
+  iterateRecords.mockImplementation(async function* (
+    _personaId: number,
+    _userId: number,
+    options?: { register?: string },
+  ) {
+    if (options?.register) return;
+    for (const row of rows) yield row;
+  });
+}
+
 describe("the style profile routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -84,6 +129,65 @@ describe("the style profile routes", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("tells the page the follow-up cannot be measured when nothing is labelled", async () => {
+    // The record has replies, but no emotion labels: the mirror must say
+    // "cannot be measured" rather than hand the page a measured-looking 0.
+    serveRows(mirrorRows(null));
+    const measured = await appRouter.createCaller(ctxFor(1)).style.measure({ personaId: 5 });
+    const entry = measured.profile.mirror?.shortReplies.find((item) => item.text === "嗯");
+    expect(entry?.n).toBe(32);
+    expect(entry?.nextState).toEqual({});
+    expect(entry?.followUp).toEqual({ samples: 0, available: false, reason: "no-labels" });
+  });
+
+  it("keeps the measured follow-up when the turns carry labels", async () => {
+    serveRows(mirrorRows("distant"));
+    const measured = await appRouter.createCaller(ctxFor(1)).style.measure({ personaId: 5 });
+    const entry = measured.profile.mirror?.shortReplies.find((item) => item.text === "嗯");
+    expect(entry?.n).toBe(32);
+    expect(entry?.nextState).toEqual({ distant: 32 });
+    expect(entry?.followUp).toEqual({ samples: 32, available: true, reason: null });
+    // The page reads the same profile back through `style.get`.
+    getPersonaStyleProfile.mockResolvedValue(measured.profile);
+    const got = await appRouter.createCaller(ctxFor(1)).style.get({ personaId: 5 });
+    expect(got.profile.mirror).toEqual(measured.profile.mirror);
+  });
+
+  it("adds the availability signal to a profile stored before it existed", async () => {
+    // Existing users' profiles were written without the field. The route
+    // derives it from the labelled counts, so the honest copy appears
+    // without re-measuring, and a measured profile keeps its sentence.
+    getPersonaStyleProfile.mockResolvedValue({
+      version: 1,
+      measuredAt: "2026-01-01T00:00:00.000Z",
+      recordsVersion: "3:9",
+      mirror: {
+        shortReplies: [
+          { text: "嗯", n: 6, nextState: {}, nextGapMedianSec: 3600, exampleIds: [12] },
+          { text: "好。", n: 8, nextState: { distant: 3 }, nextGapMedianSec: 900, exampleIds: [14] },
+        ],
+        goingShort: { episodes: 0, byBand: {}, exampleIds: [] },
+        myDelay: null,
+        myDelayExampleIds: [],
+        repairBy: null,
+        repairExampleIds: [],
+        starts: { me: 0, them: 0 },
+        startExampleIds: [],
+      },
+    });
+    const got = await appRouter.createCaller(ctxFor(1)).style.get({ personaId: 5 });
+    expect(got.profile.mirror?.shortReplies[0]?.followUp).toEqual({
+      samples: 0,
+      available: false,
+      reason: "no-labels",
+    });
+    expect(got.profile.mirror?.shortReplies[1]?.followUp).toEqual({
+      samples: 3,
+      available: true,
+      reason: null,
+    });
   });
 
   it("measures again on the explicit route even when the records have not moved", async () => {

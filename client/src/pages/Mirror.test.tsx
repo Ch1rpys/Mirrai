@@ -89,6 +89,36 @@ describe("the mirror", () => {
     expect(navigate).toHaveBeenCalledWith("/persona/5/records?at=12");
   });
 
+  it("says the follow-up cannot be measured when nothing is labelled", () => {
+    // An undistilled persona has short replies but no emotion labels, so
+    // the old sentence printed a zero as if it had been measured.
+    mirror = {
+      ...full,
+      shortReplies: [
+        { text: "嗯", n: 6, nextState: {}, nextGapMedianSec: 3600, exampleIds: [12, 13] },
+      ],
+    };
+    render(<Mirror />);
+    expect(
+      screen.getByText(translate("zh", "mirror.shortNoLabels", { text: "嗯", n: 6 })),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/其中 0 次之后/)).toBeNull();
+  });
+
+  it("keeps the measured sentence where the turns are labelled", () => {
+    mirror = {
+      ...full,
+      shortReplies: [
+        { text: "好。", n: 8, nextState: { distant: 3 }, nextGapMedianSec: 900, exampleIds: [14] },
+      ],
+    };
+    render(<Mirror />);
+    expect(
+      screen.getByText(/你回「好。」有 8 次。其中 3 次之后，小满 的话变少了。/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/量不出来/)).toBeNull();
+  });
+
   it("does not show a block it could not measure", () => {
     mirror = { shortReplies: [], goingShort: { episodes: 0, byBand: {}, exampleIds: [] }, myDelay: null, myDelayExampleIds: [], repairBy: null, repairExampleIds: [], starts: { me: 3, them: 4 }, startExampleIds: [] };
     render(<Mirror />);

@@ -1975,6 +1975,7 @@ export const zhHant = {
     "minutes": "{{n}} 分鐘",
     "shortTitle": "你常回的短句",
     "shortLine": "你回「{{text}}」有 {{n}} 次。其中 {{k}} 次之後，{{name}} 的話變少了。",
+    "shortNoLabels": "你回「{{text}}」有 {{n}} 次。後面還沒有情緒標註，量不出來。",
     "goingShortTitle": "你也有突然變短的時候",
     "goingShortLine": "連著 {{n}} 段，你的話比平時短很多。",
     "delayTitle": "你回消息的快慢",

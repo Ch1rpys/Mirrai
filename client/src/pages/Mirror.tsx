@@ -97,12 +97,14 @@ export default function Mirror() {
               {mirror.shortReplies.slice(0, 3).map((entry) => (
                 <div key={entry.text} className="text-sm leading-relaxed text-foreground/90">
                   <p>
-                    {t("mirror.shortLine", {
-                      text: entry.text,
-                      n: entry.n,
-                      k: entry.nextState.distant ?? 0,
-                      name,
-                    })}
+                    {entry.followUp.available
+                      ? t("mirror.shortLine", {
+                          text: entry.text,
+                          n: entry.n,
+                          k: entry.nextState.distant ?? 0,
+                          name,
+                        })
+                      : t("mirror.shortNoLabels", { text: entry.text, n: entry.n })}
                   </p>
                   <div className="mt-0.5 flex gap-2">{entry.exampleIds.slice(0, 3).map(exampleLink)}</div>
                 </div>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildXiaomanRecords } from "../server/test-fixtures/xiaoman";
 import { splitScenes } from "./scenes";
-import { measureMirror } from "./mirror";
+import { measureMirror, normalizeMirror } from "./mirror";
 import { buildSystemPrompt } from "../server/_core/persona-utils";
 
 /**
@@ -32,6 +32,62 @@ describe("measureMirror", () => {
     expect(uh!.n).toBeGreaterThanOrEqual(6);
     expect(uh!.nextState.distant ?? 0).toBeGreaterThanOrEqual(6);
     expect(uh!.exampleIds.length).toBeGreaterThan(0);
+  });
+
+  it("records how many labelled turns the follow-up was measured from", () => {
+    const mirror = measureMirror(rows(), { personaTimeZone: "Asia/Shanghai" });
+    const uh = mirror!.shortReplies.find((entry) => entry.text === "嗯")!;
+    expect(uh.followUp.available).toBe(true);
+    expect(uh.followUp.reason).toBeNull();
+    // The counts in `nextState` are drawn from these labelled turns.
+    const counted = Object.values(uh.nextState).reduce((sum, n) => sum + n, 0);
+    expect(uh.followUp.samples).toBe(counted);
+    expect(uh.followUp.samples).toBeGreaterThanOrEqual(6);
+  });
+
+  it("marks the follow-up as unmeasured when no turn carries an emotion label", () => {
+    // A persona that has not been distilled has no labels at all. The
+    // page used to print the zero counts as if they were measurements.
+    const unlabelled = rows().map((row) => ({ ...row, emotion: null }));
+    const mirror = measureMirror(unlabelled, { personaTimeZone: "Asia/Shanghai" });
+    expect(mirror!.shortReplies.length).toBeGreaterThan(0);
+    for (const entry of mirror!.shortReplies) {
+      expect(entry.nextState).toEqual({});
+      expect(entry.followUp).toEqual({ samples: 0, available: false, reason: "no-labels" });
+    }
+  });
+
+  it("reads an old stored profile honestly: no labels is not a measured zero", () => {
+    // Profiles stored before the follow-up evidence was written.
+    const stored = {
+      shortReplies: [
+        { text: "嗯", n: 6, nextState: {}, nextGapMedianSec: 3600, exampleIds: [1] },
+      ],
+      goingShort: { episodes: 0, byBand: {}, exampleIds: [] },
+      myDelay: null,
+      myDelayExampleIds: [],
+      repairBy: null,
+      repairExampleIds: [],
+      starts: { me: 1, them: 1 },
+      startExampleIds: [],
+    };
+    expect(normalizeMirror(stored)!.shortReplies[0]!.followUp).toEqual({
+      samples: 0,
+      available: false,
+      reason: "no-labels",
+    });
+    // The same shape with labels keeps its measured sentence.
+    const labelled = {
+      ...stored,
+      shortReplies: [
+        { text: "嗯", n: 6, nextState: { distant: 6 }, nextGapMedianSec: 3600, exampleIds: [1] },
+      ],
+    };
+    expect(normalizeMirror(labelled)!.shortReplies[0]!.followUp).toEqual({
+      samples: 6,
+      available: true,
+      reason: null,
+    });
   });
 
   it("points a short reply's examples at the user's own lines", () => {

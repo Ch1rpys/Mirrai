@@ -22,6 +22,24 @@ export interface MirrorRow {
   emotion?: string | null;
 }
 
+/**
+ * The evidence behind "what followed a short reply".
+ *
+ * The second half of the mirror line is measured only from the
+ * persona's next turns that carry an emotion label. Distillation writes
+ * those labels scene by scene and in samples, so a reply can have no
+ * labelled follow-up at all. That is not a measured zero — there is no
+ * evidence — and the page has to say so instead of printing one.
+ */
+export interface MirrorFollowUp {
+  /** Their next turns, after this reply, that carried an emotion label. */
+  samples: number;
+  /** Whether at least one labelled turn followed the reply. */
+  available: boolean;
+  /** Why the follow-up is missing, when it is; null when measured. */
+  reason: "no-labels" | null;
+}
+
 export interface MirrorProfile {
   /** My shortest repeated replies, and what followed them. */
   shortReplies: Array<{
@@ -29,6 +47,8 @@ export interface MirrorProfile {
     n: number;
     /** The persona's next turn, by the state it was labeled with. */
     nextState: Record<string, number>;
+    /** Whether that follow-up was labelled at all. */
+    followUp: MirrorFollowUp;
     /** How long until the persona spoke again, seconds. */
     nextGapMedianSec: number;
     /** The record lines that show it, so the page can point at them. */
@@ -89,6 +109,29 @@ function medianOrNull(values: number[]): number | null {
     : sorted[middle];
 }
 
+/** The follow-up evidence for a short reply, from its labelled samples. */
+function followUpFrom(samples: number): MirrorFollowUp {
+  return samples > 0
+    ? { samples, available: true, reason: null }
+    : { samples: 0, available: false, reason: "no-labels" };
+}
+
+/**
+ * The follow-up evidence from a stored profile.
+ *
+ * Profiles written before the evidence was stored have no `followUp`.
+ * The labelled counts are already in `nextState`, and their sum is the
+ * number of labelled follow-ups: zero there means no turn carried a
+ * label — not a measured zero.
+ */
+function normalizeFollowUp(value: unknown, labelledCounts: number): MirrorFollowUp {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>;
+    if (typeof record.samples === "number") return followUpFrom(record.samples);
+  }
+  return followUpFrom(labelledCounts);
+}
+
 export function measureMirror(
   rows: MirrorRow[],
   extras: {
@@ -113,6 +156,7 @@ export function measureMirror(
   }
 
   const nextStates = new Map<string, Record<string, number>>();
+  const followUpSamples = new Map<string, number>();
   const nextGaps = new Map<string, number[]>();
   const shortIds = new Map<string, number[]>();
   const myDelayExampleIds: number[] = [];
@@ -143,6 +187,7 @@ export function measureMirror(
         const bucket = nextStates.get(text) ?? {};
         bucket[state] = (bucket[state] ?? 0) + 1;
         nextStates.set(text, bucket);
+        followUpSamples.set(text, (followUpSamples.get(text) ?? 0) + 1);
       }
       const from = at(mine[mine.length - 1] as MirrorRow);
       const to = at(theirs[0] as MirrorRow);
@@ -163,6 +208,7 @@ export function measureMirror(
       text,
       n,
       nextState: nextStates.get(text) ?? {},
+      followUp: followUpFrom(followUpSamples.get(text) ?? 0),
       nextGapMedianSec: medianOrNull(nextGaps.get(text) ?? []) ?? 0,
       exampleIds: shortIds.get(text) ?? [],
     }))
@@ -275,6 +321,12 @@ export function normalizeMirror(value: unknown): MirrorProfile | null {
           text: row.text,
           n: row.n,
           nextState,
+          // Old profiles have no follow-up field; the labelled counts are
+          // already in `nextState`, and their sum is the sample count.
+          followUp: normalizeFollowUp(
+            row.followUp,
+            Object.values(nextState).reduce((sum, n) => sum + n, 0),
+          ),
           nextGapMedianSec: typeof row.nextGapMedianSec === "number" ? row.nextGapMedianSec : 0,
           exampleIds: Array.isArray(row.exampleIds)
             ? row.exampleIds.filter((id): id is number => typeof id === "number")
