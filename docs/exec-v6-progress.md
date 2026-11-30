@@ -1149,7 +1149,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 **修复与重测（真实、诚实）**：C3.2 真实模型 5 次调用全部 200、无「（沉默）」，路由请求从只剩 system 变为 system+user；C6.6 重测 11 次调用——not_afraid 走通两遍法主路径（197 字），farewell/said_it/reconciled 因第二遍含候选外内容被既有减法守卫拒绝，按新逻辑返回 kind-aware 单遍兜底信（354/299/443 字，degraded=true）；C4.4 重测 6 轮、机械检查 0/6 重复指代、无编造钟点；C4.1 镜子短句写明抽样分母、k=0 不再「其中 0 次之后」、延迟句精确到秒；C4.6 导出安全类型中文化 + 空态范围说明；B3.7 词表确认列表 19→7（12 条误报剔除，长短词合并），B3.8 称呼史误报 4→0、真呼语保留，people-only 真值下人物表 P 0.667→1.000、召回 1.0，multiPoint 复核为内容方差非缺口；D3 默认关 + 未勾选开关，D6 recalled 与提示词同源过滤（pinned 记忆按既有策略保留）。**未改**：C3.6（首轮「整体不够好但可显示」），B3.5/B3.6（D8=A 保持 🟡）、B6.4（D4=B）、B5.3（D5=A）、B2.3（D1=A）不动。
 
-**验证**：`corepack pnpm gate` exit 0 —— **789 文件（762 passed | 27 skipped）/ 7335 用例（7189 passed | 146 skipped）**、doc-links 119/44、all seven steps passed；带库测试 **31 文件 / 158 用例 / 0 跳过**；迁移无新增；临时库 `mirrai_v6_testdb` 用后 drop；`mirrai_v6_r11`/`x111`/`x112`/`x121`/`x122` 保留供第二轮复核复现（复核结束后 drop），`mirrai_live` 未触碰。本轮真实模型调用 **24 次**（C3.2 5 + C6.6 11 + 诊断 2 + C4.4 6），另 0-call 确定性重渲染/抽取器测量。push 与 CI：[[R11_PUSH_CI]]。
+**验证**：`corepack pnpm gate` exit 0 —— **789 文件（762 passed | 27 skipped）/ 7335 用例（7189 passed | 146 skipped）**、doc-links 119/44、all seven steps passed；带库测试 **31 文件 / 158 用例 / 0 跳过**；迁移无新增；临时库 `mirrai_v6_testdb` 用后 drop；`mirrai_v6_r11`/`x111`/`x112`/`x121`/`x122` 保留供第二轮复核复现（复核结束后 drop），`mirrai_live` 未触碰。本轮真实模型调用 **24 次**（C3.2 5 + C6.6 11 + 诊断 2 + C4.4 6），另 0-call 确定性重渲染/抽取器测量。push 与 CI：push `8c7d0448..014f9fc6`（7 个代码/修复提交 + 1 个文档提交，含本地判断文档 3 提交）；CI 46427876953 ✓、CodeQL 46427877052 ✓、Semgrep 46427876800 ✓、Persona structure 46427876785 ✓（本轮路径过滤触发并全绿）。
 
 **第二轮复核包**：桌面 `Mirrai-review2-2026-11-30/`（README + 修复摘要 + 7 份修复后材料 + 原始数据 + 9 项复核答案表 + 提示词/模板），复核项 R1–R9（B3.7/B3.8/C3.2/C4.1/C4.4/C4.6/C6.6/B6.2 决策收口/C3.6 收口），返回后再决定翻绿与计数。
 
