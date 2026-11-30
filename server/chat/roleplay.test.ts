@@ -207,6 +207,19 @@ describe("buildSelfPrompt", () => {
     expect(instructions).toContain("时间、地点、行程、承诺、数字");
   });
 
+  it("restores the vagueness rule for a concrete detail it is asked about (C4.4)", () => {
+    // Round 4 of the retest answered 「六点左右」 to 「你明天几点下班」. The
+    // material holds no work hours, so the reply should have stayed vague.
+    // The earlier prompt said so; the first version of the new rule dropped
+    // the "do not land on a number" half.
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "阿哲", locale: "zh", examples: [] }),
+    );
+    expect(instructions).toContain("拿不准");
+    expect(instructions).toContain("不要落一个具体的数");
+    expect(instructions).toContain("几点下班");
+  });
+
   it("keeps the pronoun repair abstract, without a content example (C4.4)", () => {
     // The prompt used to repair 「你来找你」 with a concrete scene: 「我明天
     // 来接你」 → 「好呀，那我等你来接我」. Round 5's user line 「那我明天

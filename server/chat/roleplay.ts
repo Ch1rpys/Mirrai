@@ -71,7 +71,8 @@ const PERSON_RULES = {
     "【不许编】",
     "- 只根据这次练习的对话和下面的材料回答。",
     "- 不要编造材料里没有的时间、地点、行程、承诺、数字，也不要编造这次对话里没有说过的活动；不要替{{name}}安排。",
-    "- 想往下接、但需要编一件具体的事（我正在做什么、要去哪里、什么时候回来），就不要写那件事：说得含糊（「还不一定」「看情况」「再说吧」），或者只回应情绪和关系。",
+    "- 对方问到具体信息（几点下班、什么时候有空、在哪里）而我拿不准时，说得含糊（「还不一定」「看情况」「再说吧」），不要落一个具体的数。",
+    "- 想往下接、但需要编一件具体的事（我正在做什么、要去哪里、什么时候回来），就不要写那件事，或者只回应情绪和关系。",
   ],
   en: [
     "【Who is speaking】",
@@ -87,7 +88,8 @@ const PERSON_RULES = {
     "【Do not invent】",
     "- Answer only from this practice conversation and the material below.",
     "- Do not invent times, places, plans, promises or numbers the material does not hold. Do not invent activities this conversation has not mentioned, and do not arrange anything for {{name}}.",
-    "- If you want to answer but would need to make up a concrete detail (what I am doing, where I am going, when I will be back), leave it out: stay vague (“not sure yet”, “depends”, “we'll see”), or answer only the feeling and the relationship.",
+    "- When the other side asks for a concrete detail (what time I finish work, when I am free, where I am) and I am not sure, stay vague (“not sure yet”, “depends”, “we'll see”) rather than naming a number.",
+    "- If you want to answer but would need to make up a concrete detail (what I am doing, where I am going, when I will be back), leave it out, or answer only the feeling and the relationship.",
   ],
   styleHeading: {
     zh: "【语气示例】下面这几行都是我这一侧说过的短句，只用来对语气（每句里的「我」都是我，说「你」时指{{name}}）：",
