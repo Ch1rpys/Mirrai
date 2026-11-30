@@ -57,10 +57,52 @@ const NEGATIVE = new Set(["distant", "melancholy"]);
  * does not count. The window is the stretch itself plus the day after
  * it — an apology often arrives the next morning, and a fight that
  * never reaches words is not evidence a profile can use.
+ *
+ * Round 7 adds the third question: *who* are the words about? The
+ * three-signal definition rejected stretches with no words at all, but
+ * the one false positive that survived on the real records
+ * (2025-07-29) was a day of venting about work and the cat:
+ * 「煤球刚才把我杯子打翻了，气死我了」. Two negative replies, a
+ * silence, short replies — the shape of a fight — but every complaint
+ * word pointed at a third party, never at the two of them. So the
+ * evidence has to be interpersonal:
+ *
+ *   - relationship words (an accusation, a cold war, an apology, an
+ *     appeasement) only make sense between the two of them, and count
+ *     on their own;
+ *   - mood words (生气/气死/气人/滚) are how a day at work sounds too,
+ *     so they count only when the line — or one of the two lines next
+ *     to it, within half an hour — points at the other person
+ *     (你/妳/您) or at the two of them (我们/咱们/咱俩/两人/两个人/
+ *     彼此/对方). 「我」 alone is not a pointer:「气死我了」 is
+ *     exactly the venting line that started this;
+ *   - a line about a third party (work, colleagues, the cat) with no
+ *     such pointer is a vent, not evidence of a fight between the two
+ *     people. That is the suppression for the 2025-07-29 family. An
+ *     apology or an appeasement is still addressed to the other person
+ *     even when the topic is work, so it stays evidence.
+ *
+ * `道歉` is deliberately not added to the vocabulary: it is a repair
+ * trace, the corpus only uses it inside an already-counted cycle, and
+ * this gate is otherwise strictly narrowing (the baseline episode set
+ * is a superset of the new one), so any recall change stays
+ * attributable to the gate itself rather than to new words.
  */
-// i18n:allow-input — the words the records use for a fight.
-const CONFLICT_WORDS =
-  /(吵架|吵过|吵了|冷战|不理我|不理你|别理我|生气|气死|气人|别气|消气|不气了|对不起|抱歉|我错了|我的错|原谅|和好|闹别扭|哄我|哄你|凶我|凶你|凶嘛|滚|分手|翻脸|骂我|骂你|骗我)/;
+// i18n:allow-input — the words the records use for a fight between the two of them.
+const INTERPERSONAL_CONFLICT_WORDS =
+  /(吵架|吵过|吵了|冷战|不理我|不理你|别理我|对不起|抱歉|我错了|我的错|原谅|和好|闹别扭|哄我|哄你|凶我|凶你|凶嘛|分手|翻脸|骂我|骂你|骗我|别生气|别气|消气|不气了)/;
+// i18n:allow-input — conflict words that also describe a mood or a bad day.
+const MOOD_CONFLICT_WORDS = /(生气|气死|气人|滚)/;
+// i18n:allow-input — how a line points at the other person or at the two of them.
+const TWO_PERSON_POINTER = /(你|妳|您|我们|咱们|咱俩|两人|两个人|彼此|对方)/;
+// i18n:allow-input — subjects that make a complaint a vent about someone else.
+const THIRD_PARTY_SUBJECT =
+  /(王总|老板|领导|同事|客户|公司|项目|方案|需求|工作|加班|开会|会议|聚餐|团建|游戏|队友|猫|煤球|我妈|我爸|朋友|相亲|前任)/;
+// i18n:allow-input — words that address the other person whatever the topic is.
+const ADDRESSED_TO_THEM =
+  /(对不起|抱歉|我错了|我的错|原谅|和好|别生气|别气了|消气|不气了|哄你|哄我)/;
+/** How close a line has to be to count as the "nearby line" that points at them. */
+const CONFLICT_POINTER_NEAR_MS = 30 * 60_000;
 // i18n:allow-input — the words a repair leaves, not a greeting.
 // The corpus's designed repairs also promise a change ("我改", "下不为例")
 // or a make-up purchase ("我买了", "晚上我做饭"). Only apology / reconcile
@@ -183,15 +225,53 @@ function triggerAct(line: FlatLine | undefined): UserAct {
   return labelUserActByRule(line.content) ?? "other";
 }
 
-/** Whether any line in the window says this was a fight. */
+/**
+ * Whether a line is the user venting about a third party, not a fight.
+ *
+ * 「王总当着全组骂我」 has a relationship-ish word (骂我) and no
+ * second-person pointer: it is about a boss. A line like 「你老板骂我」
+ * points at the other person and is not a vent. Apologies and
+ * appeasements are exempt: they are addressed to the other person even
+ * when the sentence mentions work.
+ */
+function isThirdPartyVent(content: string): boolean {
+  if (ADDRESSED_TO_THEM.test(content)) return false;
+  if (!THIRD_PARTY_SUBJECT.test(content)) return false;
+  return !TWO_PERSON_POINTER.test(content);
+}
+
+/** Whether the line itself or one of its two neighbours points at the other person. */
+function hasPointerNearby(lines: FlatLine[], index: number): boolean {
+  const at = lines[index]!.at;
+  for (const other of [lines[index - 1], lines[index], lines[index + 1]]) {
+    if (!other) continue;
+    if (Math.abs(other.at - at) > CONFLICT_POINTER_NEAR_MS) continue;
+    if (TWO_PERSON_POINTER.test(other.content)) return true;
+  }
+  return false;
+}
+
+/** Whether this line is interpersonal evidence that these two were fighting. */
+function isFightEvidence(lines: FlatLine[], index: number): boolean {
+  const content = lines[index]!.content;
+  if (isThirdPartyVent(content)) return false;
+  if (INTERPERSONAL_CONFLICT_WORDS.test(content)) return true;
+  if (!MOOD_CONFLICT_WORDS.test(content)) return false;
+  return hasPointerNearby(lines, index);
+}
+
+/** Whether any line in the window says the two of them were fighting. */
 function hasConflictEvidence(
   lines: FlatLine[],
   from: number,
   to: number,
 ): boolean {
-  return lines.some(
-    (row) => row.at >= from && row.at <= to && CONFLICT_WORDS.test(row.content),
-  );
+  for (let i = 0; i < lines.length; i++) {
+    const row = lines[i]!;
+    if (row.at < from || row.at > to) continue;
+    if (isFightEvidence(lines, i)) return true;
+  }
+  return false;
 }
 
 /** The line that opens the way back, when it actually says sorry. */

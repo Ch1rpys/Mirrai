@@ -382,6 +382,193 @@ describe("mining the fights that used to go quiet", () => {
     expect(first).toBe(second);
   });
 
+  it("does not read a day of venting about a third party as a fight (B4.4 round 7)", () => {
+    /**
+     * The one false positive that survived the three-signal definition on
+     * the real records (2025-07-29): the user vents about work and about
+     * the cat, TA answers in three characters and goes quiet for hours,
+     * and the user opens the way back. The shape is a fight — two
+     * negative replies, a silence, short replies — but the complaint
+     * words point at a third party, never at the two of them:
+     * 「煤球刚才把我杯子打翻了，气死我了」. A venting day is not a
+     * fight, and the evidence gate has to say so.
+     */
+    const base = Date.parse("2025-07-29T02:12:08.000Z");
+    const at = (min: number) => new Date(base + Math.round(min * 60_000));
+    const scenes: ConflictLine[][] = [
+      [
+        {
+          role: "user",
+          content:
+            "三件事：1)王总又改方案了；2)下午三点还要碰客户；3)我午饭还没吃，你们公司今天几点下班",
+          timestamp: at(0),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "知道了", timestamp: at(15), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "下午再说", timestamp: at(15.5), kind: "text", emotion: "distant" },
+        {
+          role: "user",
+          content: "我先去楼下买饭，今天真的忙疯了",
+          timestamp: at(111),
+          kind: "text",
+          emotion: null,
+        },
+        {
+          role: "user",
+          content: "煤球刚才把我杯子打翻了，气死我了",
+          timestamp: at(112),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "吃过了", timestamp: at(328), kind: "text", emotion: "distant" },
+        {
+          role: "assistant",
+          content: "晚上可能会加班",
+          timestamp: at(329),
+          kind: "text",
+          emotion: "distant",
+        },
+        {
+          role: "user",
+          content: "刚结束客户沟通，方案又推翻重做，我今天不想看电脑了",
+          timestamp: at(665),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "在看需求", timestamp: at(1416), kind: "text", emotion: "warm" },
+      ],
+    ];
+    expect(mineConflictEpisodes(scenes)).toEqual([]);
+  });
+
+  it("does not read a scolding at work as a fight between the two of them (B4.4 round 7)", () => {
+    /**
+     * An accusation word is not enough either when its subject is a third
+     * party:「王总当着全组骂我」 is about a boss, not about the couple.
+     * The same shape as the 2025-07-29 family, with a word from the
+     * relationship vocabulary — the venting suppression has to catch it.
+     */
+    const base = Date.parse("2025-03-20T12:00:00.000Z");
+    const at = (min: number) => new Date(base + Math.round(min * 60_000));
+    const scenes: ConflictLine[][] = [
+      [
+        {
+          role: "user",
+          content: "今天王总当着全组骂我，我真的服了",
+          timestamp: at(0),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "哦", timestamp: at(1), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "嗯", timestamp: at(61), kind: "text", emotion: "distant" },
+        { role: "user", content: "算了 不想说了", timestamp: at(70), kind: "text", emotion: null },
+        { role: "assistant", content: "早点睡", timestamp: at(180), kind: "text", emotion: "warm" },
+      ],
+    ];
+    expect(mineConflictEpisodes(scenes)).toEqual([]);
+  });
+
+  it("does not read a generic bad mood as a fight (B4.4 round 7)", () => {
+    /**
+     * 气死/生气 also describe a day, a deadline, a game. Without a line
+     * that points at the other person they are a mood, not evidence of a
+     * conflict between the two of them.
+     */
+    const base = Date.parse("2025-04-02T12:00:00.000Z");
+    const at = (min: number) => new Date(base + Math.round(min * 60_000));
+    const scenes: ConflictLine[][] = [
+      [
+        {
+          role: "user",
+          content: "我真是气死了 烦死了",
+          timestamp: at(0),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "嗯", timestamp: at(1), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "知道了", timestamp: at(121), kind: "text", emotion: "distant" },
+        { role: "user", content: "算了 睡吧", timestamp: at(130), kind: "text", emotion: null },
+        { role: "assistant", content: "晚安", timestamp: at(300), kind: "text", emotion: "warm" },
+      ],
+    ];
+    expect(mineConflictEpisodes(scenes)).toEqual([]);
+  });
+
+  it("keeps a fight whose words point at the two of them (B4.4 round 7)", () => {
+    /**
+     * The guard on the other side: a fight with a relationship word
+     * (「不理我」), second-person lines, a silence and short replies is
+     * still an episode. The interpersonal gate must narrow the evidence,
+     * not reject real fights.
+     */
+    const base = Date.parse("2025-03-01T12:00:00.000Z");
+    const at = (min: number) => new Date(base + Math.round(min * 60_000));
+    const scenes: ConflictLine[][] = [
+      [
+        {
+          role: "user",
+          content: "你今天怎么一直不理我",
+          timestamp: at(0),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "哦", timestamp: at(1), kind: "text", emotion: "distant" },
+        { role: "user", content: "你说话啊", timestamp: at(10), kind: "text", emotion: null },
+        { role: "assistant", content: "在忙", timestamp: at(121), kind: "text", emotion: "distant" },
+        { role: "user", content: "你是不是生气了", timestamp: at(130), kind: "text", emotion: null },
+        { role: "assistant", content: "随便你", timestamp: at(181), kind: "text", emotion: "distant" },
+        { role: "user", content: "对不起", timestamp: at(240), kind: "text", emotion: null },
+        {
+          role: "assistant",
+          content: "我错了 别生气了",
+          timestamp: at(300),
+          kind: "text",
+          emotion: "warm",
+        },
+      ],
+    ];
+    const episodes = mineConflictEpisodes(scenes);
+    expect(episodes).toHaveLength(1);
+    expect(episodes[0]!.to).toBe("distant");
+    expect(episodes[0]!.coldShortLines).toEqual(["哦", "在忙", "随便你"]);
+    expect(episodes[0]!.repairLine).toBe("我错了 别生气了");
+  });
+
+  it("counts a mood word when the line next to it points at the other person (B4.4 round 7)", () => {
+    /**
+     * The gate allows a nearby line to be the pointer: 「我有点生气」 is a
+     * mood word on its own, but the line after it addresses the other
+     * person (「你都不回我消息」), so this stretch is a fight, not a bad
+     * day.
+     */
+    const base = Date.parse("2025-05-01T12:00:00.000Z");
+    const at = (min: number) => new Date(base + Math.round(min * 60_000));
+    const scenes: ConflictLine[][] = [
+      [
+        { role: "user", content: "我有点生气", timestamp: at(0), kind: "text", emotion: null },
+        {
+          role: "user",
+          content: "你都不回我消息",
+          timestamp: at(2),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "哦", timestamp: at(3), kind: "text", emotion: "distant" },
+        { role: "assistant", content: "在忙", timestamp: at(125), kind: "text", emotion: "distant" },
+        {
+          role: "user",
+          content: "你是不是觉得我无理取闹",
+          timestamp: at(130),
+          kind: "text",
+          emotion: null,
+        },
+        { role: "assistant", content: "随你", timestamp: at(300), kind: "text", emotion: "warm" },
+      ],
+    ];
+    expect(mineConflictEpisodes(scenes)).toHaveLength(1);
+  });
+
   it("forces a repair after every designed freeze and not after one hour", () => {
     const profile = syntheticProfile();
     expect(
