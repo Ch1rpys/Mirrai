@@ -24,6 +24,7 @@
  * The words are input, not copy: they are matched against what the user
  * typed. `i18n:allow-input`.
  */
+import type { TriggerEntry } from "@shared/conflicts";
 import { toSimplified } from "@shared/han-normalize";
 
 /** How many assistant turns one stretch may stay cold before it is capped. */
@@ -186,6 +187,210 @@ export function isUserRepair(text: unknown): boolean {
 export function isColdTrigger(text: unknown): boolean {
   const said = normalized(text);
   return said.length > 0 && COLD_TRIGGER_RE.test(said);
+}
+
+/**
+ * The words a complaint is spoken with.
+ *
+ * A landmine line is not labelled: it either complains at the other
+ * side — ignored, unanswered, still gaming at one in the morning, home
+ * late without a word — or it does not. This table is that reading,
+ * written from the trigger lines the acceptance corpus contains. It
+ * only runs after the landmine vocabulary matched, so it never decides
+ * on its own that an ordinary line is a fight.
+ */
+// i18n:allow-input — matched against what the user typed.
+const COLD_ACCUSATION_RE = new RegExp(
+  "(" +
+    // Being ignored, unanswered or unseen is the fight's core complaint.
+    "不理|不回|没回|没理|不搭理|没搭理|没动静|没反应|听不见|听不到|看不到|晾着|已读不回|" +
+    // "still / again / always" plus the thing they are doing instead.
+    "(还在|又在|老是|总是|成天|天天|整晚|一直在)[^，。！？,.!?]{0,8}" +
+    "(打游戏|玩游戏|熬夜|半夜|不睡|不回|不理|玩手机|刷手机|晚归|出去|喝酒)|" +
+    // A clock reading that turns the line into "it is this late".
+    "都\\s*(几|[一二三四五六七八九十两0-9]{1,2})\\s*点|" +
+    // Their own report: home late, or having forgotten to say so.
+    "才回(来|家)?|才到家|忘了(跟你)?说|忘记(跟你)?说|没来得及(说|告诉)|没(来得及)?报备|" +
+    // The grammar of an accusation.
+    "还不|就不|不管|连[^，。！？,.!?]{0,6}(都|也)|说好|答应|凭什么|到底|是不是又|" +
+    "这么晚|能不能别|别再|放鸽子|你行|算了" +
+  ")",
+);
+
+/**
+ * 「你怎么又忘了」 — a repetition read as a complaint.
+ *
+ * The 又 has to carry the offence that was repeated: bare「你又熬夜了
+ * 吧」is worry about the other side, not an accusation, and the fond
+ * 「别又打游戏了」is a joke. Both were read as fights by the vocabulary
+ * alone; the offence word is what tells a complaint from concern.
+ */
+// i18n:allow-input — matched against what the user typed.
+const COLD_AGAIN_RE = /(?<!别)又[^，。！？,.!?]{0,4}(忘|骗|凶|生气|吵|冷战|不|没)/;
+
+/**
+ * The subjects that are a landmine on their own.
+ *
+ * The records pair two subjects with the cold stretch even when the
+ * sentence is not a complaint: the ex, and the matchmaking their family
+ * pushes at them. The person is not accusing anyone — they are telling
+ * the other side something that has to be reacted to. Only their own
+ * history and their own family's matchmaking count; a neutral mention
+ * of somebody else's date is not this, and a celebration is excluded
+ * below.
+ */
+// i18n:allow-input — the subjects measured in the records.
+const COLD_OWN_EX_RE = /(前任|前女友|前男友|前妻|前夫|初恋)/;
+// i18n:allow-input — a family matchmaking push, in the records' words.
+const COLD_MATCHMAKING_RE = new RegExp(
+  "(我妈|我爸|我父母|我家里人|家里|亲戚|七大姑八大姨)" +
+    "[^，。！？,.!?]{0,8}(介绍|安排|张罗|提|催|说|又)" +
+    "[^，。！？,.!?]{0,8}(相亲|对象|见面)|" +
+    "(介绍对象|相亲对象|介绍相亲)",
+);
+
+/**
+ * The words that make a line a celebration, not a landmine.
+ *
+ * 「我表姐相亲成功了，替她开心」 names the same subject that can open a
+ * cold stretch and is the opposite of a fight: the person is happy for
+ * somebody else. A complaint is read before the celebration, so a
+ * sarcastic one still counts.
+ */
+// i18n:allow-input — matched against what the user typed.
+const COLD_CELEBRATION_RE = /(开心|恭喜|祝福|庆祝|高兴|成功|太好了|真棒|羡慕|替你|替她|替他)/;
+
+/**
+ * How much of the user's line has to sit inside one measured trigger
+ * example before the line counts as the same opening.
+ *
+ * Both sides are read as character bigrams, and the message is the
+ * denominator: a short rephrasing of a measured line keeps most of its
+ * pairs (「对了，我前同事发朋友圈晒结婚照」 reads 0.89 against the
+ * measured sentence), while a benign line that only says one of the
+ * same words does not (the six round-six benign lines top out at 0.33,
+ * 「晚上要打游戏吗」 sharing only 打游戏/游戏). Half is between them.
+ */
+export const COLD_OPENING_EXAMPLE_MIN_CONTAINMENT = 0.5;
+/**
+ * Below this many bigrams a line is too short to compare: one shared
+ * word would be most of it, and a three-character line would match
+ * everything.
+ */
+export const COLD_OPENING_EXAMPLE_MIN_BIGRAMS = 8;
+
+/**
+ * The measured trigger lines a caller may have built itself.
+ *
+ * `conflictMaterialForTurn` renders the measured examples with a
+ * user-act label («日常分享 …»); the extra words do not change the
+ * comparison, because the message side is the denominator.
+ */
+export interface ColdOpeningExampleLines {
+  triggerLines?: readonly string[] | null;
+}
+
+export interface ColdOpeningTriggerInput {
+  message: string;
+  /**
+   * The measured conflict evidence, or the normalized conflict profile.
+   *
+   * The profile keeps no example sentences — they live in the trigger
+   * table — so only its presence is read; a caller holding the measured
+   * examples may pass them as `triggerLines` instead. Without this and
+   * `triggers` the persona never measured a fight, and no line opens.
+   */
+  conflict?: ColdOpeningExampleLines | object | null;
+  /** The persona's trigger table, as `normalizeTriggers` returns it. */
+  triggers?: readonly TriggerEntry[] | null;
+}
+
+/** The character pairs of a line, with spacing and punctuation removed. */
+function characterBigrams(text: string): Set<string> {
+  const chars = Array.from(text.replace(/[\p{P}\p{S}\s]+/gu, ""));
+  const grams = new Set<string>();
+  for (let i = 0; i + 1 < chars.length; i++) grams.add(chars[i]! + chars[i + 1]!);
+  return grams;
+}
+
+/**
+ * How much of the message already appears in one measured example.
+ *
+ * The message is the denominator, so a caller-built label prefix on the
+ * example does not change the reading, and a long measured sentence
+ * cannot make a short message match on one shared word.
+ */
+function exampleContainment(said: string, example: string): number {
+  const message = characterBigrams(said);
+  if (message.size < COLD_OPENING_EXAMPLE_MIN_BIGRAMS) return 0;
+  const measured = characterBigrams(example);
+  if (measured.size === 0) return 0;
+  let shared = 0;
+  for (const gram of message) if (measured.has(gram)) shared += 1;
+  return shared / message.size;
+}
+
+/** The example sentences a trigger table measured, as text. */
+function triggerExampleTexts(triggers: readonly TriggerEntry[]): string[] {
+  const out: string[] = [];
+  for (const entry of triggers) {
+    const examples = Array.isArray(entry.examples) ? entry.examples : [];
+    for (const example of examples) {
+      const text = normalizeColdText(example.text);
+      if (text) out.push(text);
+    }
+  }
+  return out;
+}
+
+/** The measured lines a caller built itself, when it passed any. */
+function builtTriggerLines(conflict: ColdOpeningTriggerInput["conflict"]): string[] {
+  if (!conflict || typeof conflict !== "object") return [];
+  const lines = (conflict as { triggerLines?: unknown }).triggerLines;
+  if (!Array.isArray(lines)) return [];
+  return lines
+    .filter((line): line is string => typeof line === "string")
+    .map((line) => normalizeColdText(line))
+    .filter((line) => line.length > 0);
+}
+
+/**
+ * Whether this line may open a cold stretch (B4.5 context gate).
+ *
+ * `isColdTrigger` stays the outer check, and the persistence read of an
+ * already-open stretch is untouched: `detectColdRun` still finds the
+ * opening line from the same vocabulary. This gate decides the opening
+ * turn, where the words alone were too eager — round six measured every
+ * benign line that merely mentioned 游戏 / 几点回 / 熬夜 / 相亲 frozen
+ * (6/6). So a vocabulary match opens a stretch only when the line
+ *
+ *   (a) reads as a complaint or an accusation — ignored, unanswered,
+ *       still gaming, home late, a promise broken — or names one of the
+ *       measured subjects, the ex or the family matchmaking push; or
+ *   (b) already sits inside one of the persona's measured trigger
+ *       examples, unless the line is a celebration.
+ *
+ * A repair ends a stretch and never opens one, and a persona with no
+ * measured conflict and no trigger table has no fight to reproduce.
+ */
+export function isColdOpeningTrigger(input: ColdOpeningTriggerInput): boolean {
+  const said = normalizeColdText(input.message);
+  if (!said) return false;
+  /** The words have to name a landmine family before anything is read. */
+  if (!isColdTrigger(said)) return false;
+  /** An apology ends a stretch; it never opens one. */
+  if (isUserRepair(said)) return false;
+  const triggers: readonly TriggerEntry[] = Array.isArray(input.triggers) ? input.triggers : [];
+  if (!input.conflict && triggers.length === 0) return false;
+
+  if (COLD_ACCUSATION_RE.test(said) || COLD_AGAIN_RE.test(said)) return true;
+  if (COLD_CELEBRATION_RE.test(said)) return false;
+  if (COLD_OWN_EX_RE.test(said) || COLD_MATCHMAKING_RE.test(said)) return true;
+
+  const examples = [...triggerExampleTexts(triggers), ...builtTriggerLines(input.conflict)];
+  return examples.some(
+    (example) => exampleContainment(said, example) >= COLD_OPENING_EXAMPLE_MIN_CONTAINMENT,
+  );
 }
 
 /**
