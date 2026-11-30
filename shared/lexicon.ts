@@ -391,14 +391,22 @@ function whoOf(them: number, me: number): LexiconWho {
 }
 
 /**
- * How many lines at how many instants the term was actually seen on.
+ * Whether the term was actually seen on two different lines or instants.
  *
  * The counter records one hit per occurrence, so the same line counts
  * twice when it says the word twice. A sighting is the rendered line at
  * its instant: duplicates of the same line at the same instant collapse.
+ * Comparing against the first sighting is enough for "at least two", and
+ * it avoids building a large temporary string set per candidate.
  */
-function distinctEvidenceCount(hits: Array<{ at?: string; snippet: string }>): number {
-  return new Set(hits.map((hit) => `${hit.at ?? ""}\u0000${hit.snippet}`)).size;
+function hasTwoDistinctSightings(hits: Array<{ at?: string; snippet: string }>): boolean {
+  const first = hits[0];
+  if (!first) return false;
+  for (let index = 1; index < hits.length; index += 1) {
+    const hit = hits[index];
+    if (hit.at !== first.at || hit.snippet !== first.snippet) return true;
+  }
+  return false;
 }
 
 /**
@@ -451,10 +459,7 @@ export function collectLexiconCandidates(
     if (list.length < LEXICON_MIN_COUNT) continue;
     if (isCommon(term)) continue;
     // The confirm list needs two sightings; a frequency list does not.
-    if (
-      options.requireDistinctEvidence &&
-      distinctEvidenceCount(list) < LEXICON_MIN_EVIDENCE
-    ) {
+    if (options.requireDistinctEvidence && !hasTwoDistinctSightings(list)) {
       continue;
     }
     counts.set(term, list.length);
