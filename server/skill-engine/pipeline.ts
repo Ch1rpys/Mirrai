@@ -2036,31 +2036,6 @@ async function runSkillPipelineOnce(
       }
     })();
     const measuredHarmReport = mergeHarmDecision(harmReport, storedHarmReport);
-    /**
-     * Per-state pools read the emotion column. Labelling does not
-     * change the records-version string, so a profile measured at
-     * import would otherwise keep only `any`.
-     */
-    await measureStyleProfile({
-      personaId,
-      userId,
-      force: true,
-      /**
-       * The harm decision from this run, before it is stored (C10.1).
-       *
-       * Without it the first distillation measured the sample pool, the
-       * act clusters and the conflict lines from the same hurtful
-       * sentences the notice is asking the user about — the report exists
-       * only in this run's memory until the persona is written below.
-       *
-       * A stored `keep` / `soften` / `remove` wins over this run's
-       * `pending` decision (merged above): the categories are this run's,
-       * the decision is the user's.
-       */
-      ...(measuredHarmReport ? { personaDataOverride: { harmReport: measuredHarmReport } } : {}),
-    }).catch((e) =>
-      console.warn("[SkillEngine] The style profile could not be remade after labelling:", e.message),
-    );
     if (input.mineRules !== false) {
       microRules = [
         ...microRules,
@@ -2105,16 +2080,6 @@ async function runSkillPipelineOnce(
         timestamp: row.timestamp,
       })),
       locale,
-    });
-    const minedLexicon = await mineLexicon({
-      personaId,
-      userId,
-      locale,
-      records: contentRows,
-      invoke: invokeForDistill,
-    }).catch((e) => {
-      console.warn("[SkillEngine] The lexicon could not be mined:", e.message);
-      return [];
     });
 
     /**
@@ -2273,6 +2238,70 @@ async function runSkillPipelineOnce(
         return [];
       }
     })();
+    /**
+     * The names this run found — people and pets alike (D11, B3.7).
+     *
+     * The address-history miner and the word miner both have to tell a
+     * term used for the user apart from somebody the records mention.
+     * The people table is written at the end of this run, so on a first
+     * distillation the stored table is still empty at this point; the
+     * cards were just folded into `minedPeople`, and those names are
+     * handed to both miners here.
+     */
+    const minedPeopleForms = [
+      ...new Set(minedPeople.flatMap((person) => [person.name, ...person.aliases]).filter(Boolean)),
+    ];
+
+    /**
+     * Per-state pools read the emotion column. Labelling does not
+     * change the records-version string, so a profile measured at
+     * import would otherwise keep only `any`.
+     *
+     * It runs here, after the person cards were folded, so the address
+     * history can exclude the names this run found (D11) — on the
+     * upload-only path there are no cards and nothing changes.
+     */
+    await measureStyleProfile({
+      personaId,
+      userId,
+      force: true,
+      /**
+       * The harm decision from this run, before it is stored (C10.1).
+       *
+       * Without it the first distillation measured the sample pool, the
+       * act clusters and the conflict lines from the same hurtful
+       * sentences the notice is asking the user about — the report exists
+       * only in this run's memory until the persona is written below.
+       *
+       * A stored `keep` / `soften` / `remove` wins over this run's
+       * `pending` decision (merged above): the categories are this run's,
+       * the decision is the user's.
+       */
+      ...(measuredHarmReport ? { personaDataOverride: { harmReport: measuredHarmReport } } : {}),
+      addressExcludeForms: minedPeopleForms,
+    }).catch((e) =>
+      console.warn("[SkillEngine] The style profile could not be remade after labelling:", e.message),
+    );
+
+    /**
+     * The words only these two use (B3.7).
+     *
+     * Mined here, after the people cards: a name or a pet is not a
+     * private word, and letting the miner see the names this run found
+     * keeps them out of the confirm list (and out of the model material).
+     */
+    const minedLexicon = await mineLexicon({
+      personaId,
+      userId,
+      locale,
+      records: contentRows,
+      excludeForms: minedPeopleForms,
+      invoke: invokeForDistill,
+    }).catch((e) => {
+      console.warn("[SkillEngine] The lexicon could not be mined:", e.message);
+      return [];
+    });
+
     const minedStances = await (async (): Promise<Stance[]> => {
       const listCards = dbFn("listDistillationCards") as
         | ((personaId: number, userId: number, options?: { kind?: string }) => Promise<StanceCard[]>)

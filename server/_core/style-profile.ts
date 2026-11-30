@@ -64,6 +64,7 @@ import { toTurns } from "@shared/scenes";
 import { splitScenes } from "@shared/scenes";
 import { schedulePersonaEmbeddings } from "../chat/embeddings";
 import { interfaceLocale } from "@shared/locale";
+import { loadEntityNames } from "./entity-names";
 
 export async function measureStyleProfile(params: {
   personaId: number;
@@ -84,6 +85,16 @@ export async function measureStyleProfile(params: {
    * decision in instead.
    */
   personaDataOverride?: Record<string, unknown>;
+  /**
+   * Names of the people and pets this run found in the records (D11).
+   *
+   * On a first distillation the people table is written after this
+   * measurement, so `personaData.people` is still empty and a cat's name
+   * (「吨吨」) read from the lines became a way of calling the user. The
+   * pipeline hands the names it just aggregated in, and they are excluded
+   * from the address history exactly like a stored person's name.
+   */
+  addressExcludeForms?: string[];
 }): Promise<StyleProfile> {
   const { personaId, userId, now = new Date(), force = false } = params;
   const recordsVersion = await getRecordsVersion(personaId, userId);
@@ -212,13 +223,39 @@ export async function measureStyleProfile(params: {
    * (B3.8). A name the persona uses about somebody else — 琪琪 today —
    * must not become a term of address just because it starts a line.
    */
-  const peopleForms = normalizePeople(rawData.people).flatMap((person) => [
-    person.name,
-    ...person.aliases,
-  ]);
+  const people = normalizePeople(rawData.people);
+  const peopleForms = people.flatMap((person) => [person.name, ...person.aliases]);
+  /**
+   * The people table the pipeline just aggregated, before it is stored.
+   * On a re-run these names are in `rawData.people` already; on the first
+   * run this is the only place they exist (D11).
+   *
+   * The person cards are read too: they still name the pets the people
+   * table no longer lists (D7), and a manual re-measure from the profile
+   * editor has to exclude them exactly like a distillation does.
+   */
+  /**
+   * The two people in the chat are not third parties: the import writes
+   * each of them as the speaker of their own lines, and the extractor
+   * can write a card for either name. The speaker labels are where that
+   * pair is named — the user's own name (「唐悦」) has to stay a way of
+   * calling them, not become somebody to exclude.
+   */
+  const speakerLabels = new Set(
+    rows
+      .map((row) => (typeof row.speaker === "string" ? row.speaker.trim() : ""))
+      .filter(Boolean),
+  );
+  const cardNames = (await loadEntityNames(personaId, userId).catch(() => [] as string[])).filter(
+    (name) => !speakerLabels.has(name) && !knownForms.includes(name),
+  );
+  const addressExcludeForms = [
+    ...new Set([...peopleForms, ...(params.addressExcludeForms ?? []), ...cardNames]),
+  ];
   const addressHistory = mineAddressForms(rows, knownForms, {
     timeZone,
-    excludeForms: peopleForms,
+    excludeForms: addressExcludeForms,
+    people,
   });
   const minedForms = addressHistory
     .filter((entry) => entry.direction === "them_to_me")

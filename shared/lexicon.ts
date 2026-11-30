@@ -250,7 +250,10 @@ function isWrapperLeftover(text: string): boolean {
  * drop a longer wrapper when the extra characters are particles or a
  * common word ("又咕咕了" around "咕咕").
  */
-export function dropLexiconFragments(counts: Map<string, number>): string[] {
+export function dropLexiconFragments(
+  counts: Map<string, number>,
+  linesByTerm?: Map<string, string[]>,
+): string[] {
   const terms = [...counts.keys()].sort((a, b) => {
     if (a.length !== b.length) return a.length - b.length;
     return (counts.get(b) ?? 0) - (counts.get(a) ?? 0);
@@ -303,7 +306,67 @@ export function dropLexiconFragments(counts: Map<string, number>): string[] {
       if (i >= 0) kept.splice(i, 1);
     }
   }
+  /**
+   * A short piece that only ever shows up inside longer words is a
+   * fragment too.
+   *
+   * 点睡 is what the counter sees between 几/早 and 睡 in 「几点睡」
+   * 「早点睡」; it is not a word either side uses, but the 8% rule kept
+   * it because no single longer form accounted for it on its own. The
+   * occurrence lines are what settle it: if most of a term's lines also
+   * hold a longer term around it (and that longer term is not just a
+   * particle wrapper — 要得 in 要得嘛 stays, because 嘛 carries no
+   * content), the short piece is a cut through the longer word.
+   */
+  if (linesByTerm) {
+    return kept.filter((term) => !isCutFromLongerTerm(term, counts, linesByTerm));
+  }
   return kept;
+}
+
+/** The share of a term's lines that must sit inside longer terms. */
+const LONGER_COVER_SHARE = 0.6;
+
+function isCutFromLongerTerm(
+  term: string,
+  counts: Map<string, number>,
+  linesByTerm: Map<string, string[]>,
+): boolean {
+  const lines = linesByTerm.get(term) ?? [];
+  if (lines.length === 0) return false;
+  const longer = [...counts.keys()].filter(
+    (other) =>
+      other !== term &&
+      other.length > term.length &&
+      other.includes(term) &&
+      !isWrapperLeftover(leftoverAfter(other, term)),
+  );
+  if (longer.length === 0) return false;
+  let covered = 0;
+  for (const line of lines) {
+    if (longer.some((other) => line.includes(other))) covered += 1;
+  }
+  return covered / lines.length >= LONGER_COVER_SHARE;
+}
+
+/**
+ * A name the records mention is not a private word (B3.7).
+ *
+ * The people table already owns 张姐 / 老刘 / 布丁 / 煤球; letting them
+ * into the lexicon confirm list asked the user to confirm a person as a
+ * phrase. A piece that opens or closes with a name and keeps the rest of
+ * the sentence around it (张姐又, 煤球把, 王总又改) is a fragment of
+ * that sentence, not a term.
+ */
+export function dropLexiconNamedForms(
+  candidates: LexiconCandidate[],
+  names: string[],
+): LexiconCandidate[] {
+  const clean = [...new Set(names.map((name) => String(name ?? "").trim()).filter((name) => name.length >= 2))];
+  if (clean.length === 0) return candidates;
+  return candidates.filter(
+    (row) => !clean.some((name) => row.term.includes(name)),
+  );
 }
 
 function whoOf(them: number, me: number): LexiconWho {
@@ -339,12 +402,14 @@ export function collectLexiconCandidates(rows: LexiconRow[]): LexiconCandidate[]
   }
 
   const counts = new Map<string, number>();
+  const linesByTerm = new Map<string, string[]>();
   for (const [term, list] of hits) {
     if (list.length < LEXICON_MIN_COUNT) continue;
     if (isCommon(term)) continue;
     counts.set(term, list.length);
+    linesByTerm.set(term, list.map((hit) => hit.snippet));
   }
-  const kept = new Set(dropLexiconFragments(counts));
+  const kept = new Set(dropLexiconFragments(counts, linesByTerm));
 
   const candidates: LexiconCandidate[] = [];
   for (const term of kept) {
@@ -396,4 +461,54 @@ export function mergeLexicon(
     (row) => !confirmedTerms.has(row.term) && !rejected.has(lexiconRejectedKey(row.term)),
   );
   return [...confirmed, ...fresh];
+}
+
+/**
+ * The confirm list reads as one line per phrase.
+ *
+ * The counting stage deliberately keeps both 要得 and 要得嘛 (and the
+ * user judged that right: they are two forms). The confirm list, though,
+ * asked twice about the same in-joke. One group = one row = one confirm
+ * decision, while the entries themselves stay separate for the prompt
+ * (B3.7).
+ */
+export interface LexiconGroup {
+  rows: LexiconEntry[];
+}
+
+export function groupLexiconEntries(entries: LexiconEntry[]): LexiconGroup[] {
+  const rows = [...normalizeLexicon(entries)].sort(
+    (a, b) => b.count - a.count || a.term.localeCompare(b.term),
+  );
+  const parent = rows.map((_, index) => index);
+  const find = (index: number): number => {
+    if (parent[index] === index) return index;
+    parent[index] = find(parent[index]!);
+    return parent[index]!;
+  };
+  const relates = (a: LexiconEntry, b: LexiconEntry): boolean =>
+    a.term.includes(b.term) || b.term.includes(a.term);
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = i + 1; j < rows.length; j++) {
+      if (!relates(rows[i]!, rows[j]!)) continue;
+      const a = find(i);
+      const b = find(j);
+      if (a !== b) parent[b] = a;
+    }
+  }
+  const groups = new Map<number, LexiconEntry[]>();
+  rows.forEach((row, index) => {
+    const root = find(index);
+    const list = groups.get(root) ?? [];
+    list.push(row);
+    groups.set(root, list);
+  });
+  return [...groups.values()].map((group) => ({
+    rows: [...group].sort(
+      (a, b) =>
+        (b.verified ? 1 : 0) - (a.verified ? 1 : 0) ||
+        Array.from(a.term).length - Array.from(b.term).length ||
+        b.count - a.count,
+    ),
+  }));
 }

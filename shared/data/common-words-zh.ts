@@ -216,5 +216,18 @@ export const COMMON_WORDS_ZH = [
   "两手", "一脚", "两脚", "一心", "全身", "全体", "全场", "全校",
   "全班", "全家", "一次", "一遍", "一回", "一阵", "一会", "一会儿",
   "一下子", "一点点",
+  /**
+   * Ordinary workplace vocabulary.
+   *
+   * The big acceptance corpus talks about the same office in both chats;
+   * 工单 and 加活 reached the lexicon confirm list as if they were words
+   * only these two use (B3.7). They are everyday nouns, not private
+   * phrases — keeping them out here is the pipeline's own mechanism for
+   * "ordinary language", and the list grows only with words a human
+   * judged ordinary.
+   */
+  // i18n:allow-input — matched against lines in the records, not shown as copy.
+  "工单", "加活", "对账", "物料", "报价", "改稿", "排期", "复盘",
+  "需求", "版本", "上线", "提案", "交付", "加班", "开会", "下班",
 ] as const;
 

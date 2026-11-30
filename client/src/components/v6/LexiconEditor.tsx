@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { copy } from "@shared/copy";
-import { normalizeLexicon, type LexiconEntry } from "@shared/lexicon";
+import { groupLexiconEntries, normalizeLexicon, type LexiconEntry } from "@shared/lexicon";
 
 /**
  * Private words, editable.
@@ -40,9 +40,27 @@ export default function LexiconEditor({ personaId }: { personaId: number }) {
   const [term, setTerm] = useState("");
   const [gloss, setGloss] = useState("");
   const entries = normalizeLexicon(data?.entries);
+  /**
+   * One row per phrase (B3.7).
+   *
+   * 要得 and 要得嘛 are two entries on purpose — they are two forms —
+   * but they are the same in-joke, and the confirm list asked about it
+   * twice. The group keeps both entries while showing them on one line.
+   */
+  const groups = groupLexiconEntries(entries);
 
   function persist(next: LexiconEntry[]) {
     save.mutate({ personaId, entries: next });
+  }
+
+  function confirmGroup(group: LexiconEntry[]) {
+    const ids = new Set(group.map((row) => row.id));
+    persist(entries.map((row) => (ids.has(row.id) ? { ...row, verified: true } : row)));
+  }
+
+  function rejectGroup(group: LexiconEntry[]) {
+    const ids = new Set(group.map((row) => row.id));
+    persist(entries.filter((row) => !ids.has(row.id)));
   }
 
   return (
@@ -57,36 +75,44 @@ export default function LexiconEditor({ personaId }: { personaId: number }) {
         <p className="text-xs text-muted-subtle">{t("lexicon.empty")}</p>
       ) : (
         <ul className="space-y-2">
-          {entries.map((row) => (
-            <li key={row.id} className="rounded-md border border-border p-3 space-y-1.5">
-              <p className="text-sm">
-                <span className="font-medium">{row.term}</span>
-                {row.gloss ? <span className="text-muted-foreground"> — {row.gloss}</span> : null}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {!row.verified ? (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => persist(entries.map((item) => item.id === row.id ? { ...item, verified: true } : item))}
-                    >
-                      {t("lexicon.confirm")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => persist(entries.filter((item) => item.id !== row.id))}
-                    >
-                      {t("lexicon.reject")}
-                    </Button>
-                  </>
-                ) : (
-                  <span className="text-[11px] text-muted-subtle">{t("lexicon.verified")}</span>
-                )}
-              </div>
-            </li>
-          ))}
+          {groups.map((group) => {
+            const rows = group.rows;
+            const verified = rows.every((row) => row.verified);
+            const terms = rows.map((row) => row.term).join(" / ");
+            const glosses = [...new Set(rows.map((row) => row.gloss).filter(Boolean))];
+            return (
+              <li key={rows[0]!.id} className="rounded-md border border-border p-3 space-y-1.5">
+                <p className="text-sm">
+                  <span className="font-medium">{terms}</span>
+                  {glosses.length > 0 ? (
+                    <span className="text-muted-foreground"> — {glosses.join("；")}</span>
+                  ) : null}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {!verified ? (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => confirmGroup(rows)}
+                      >
+                        {t("lexicon.confirm")}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => rejectGroup(rows)}
+                      >
+                        {t("lexicon.reject")}
+                      </Button>
+                    </>
+                  ) : (
+                    <span className="text-[11px] text-muted-subtle">{t("lexicon.verified")}</span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className="flex flex-col sm:flex-row gap-2">

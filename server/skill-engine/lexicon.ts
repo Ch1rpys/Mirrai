@@ -12,6 +12,7 @@ import { resolveProviderForUser } from "../llm/user-provider";
 import { copy, type Locale } from "@shared/copy";
 import {
   collectLexiconCandidates,
+  dropLexiconNamedForms,
   lexiconWho,
   normalizeLexicon,
   type LexiconCandidate,
@@ -19,6 +20,7 @@ import {
   type LexiconRow,
 } from "@shared/lexicon";
 import * as db from "../db";
+import { loadEntityNames } from "../_core/entity-names";
 
 export interface MineLexiconParams {
   personaId: number;
@@ -27,6 +29,15 @@ export interface MineLexiconParams {
   records?: LexiconRow[];
   invoke?: (messages: LLMMessage[]) => Promise<string>;
   providerName?: string;
+  /**
+   * Names the records mention — people and pets (B3.7).
+   *
+   * A name belongs to the people table, not to the confirm list. The
+   * pipeline hands in the table it just aggregated; the editor's own
+   * re-mine call leaves this out and the names are read from the stored
+   * person cards below.
+   */
+  excludeForms?: string[];
 }
 
 function dbFn(name: string): ((...args: never[]) => unknown) | undefined {
@@ -122,7 +133,13 @@ function toEntry(candidate: LexiconCandidate, gloss: string): LexiconEntry {
 export async function mineLexicon(params: MineLexiconParams): Promise<LexiconEntry[]> {
   const locale = params.locale ?? "zh";
   const rows = params.records ?? (await loadRows(params.personaId, params.userId));
-  const candidates = collectLexiconCandidates(rows);
+  /**
+   * A name is the people table's job (B3.7); the candidate list must not
+   * offer it for confirmation, and the model must not be asked to read a
+   * private phrase into it.
+   */
+  const excluded = params.excludeForms ?? (await loadEntityNames(params.personaId, params.userId));
+  const candidates = dropLexiconNamedForms(collectLexiconCandidates(rows), excluded);
   if (!candidates.length) return [];
 
   let answer = "";

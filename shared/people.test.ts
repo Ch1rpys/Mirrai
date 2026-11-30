@@ -3,6 +3,8 @@ import { buildXiaomanRecords } from "../server/test-fixtures/xiaoman";
 import {
   aggregatePeople,
   isCounterpartNickname,
+  isPetPerson,
+  isPetRelation,
   mergePeople,
   mergePersonEntries,
   namesMatch,
@@ -221,6 +223,61 @@ describe("normalising stored people", () => {
     expect(people[0]?.name).toBe("琪琪");
     expect(people[0]?.relation.length).toBeLessThanOrEqual(20);
     expect(people[0]?.verified).toBe(true);
+  });
+});
+
+describe("pets are not people in the table (D7)", () => {
+  it("recognises a pet relation", () => {
+    expect(isPetRelation("双方的猫")).toBe(true);
+    expect(isPetRelation("猫")).toBe(true);
+    expect(isPetRelation("两人的猫")).toBe(true);
+    expect(isPetRelation("宠物")).toBe(true);
+    expect(isPetPerson({ relation: "猫" })).toBe(true);
+    expect(isPetPerson({ relation: "相手的上司" })).toBe(false);
+    expect(isPetPerson({ relation: "同事" })).toBe(false);
+    expect(isPetPerson({ relation: "" })).toBe(false);
+  });
+
+  it("drops an automatic pet row but keeps a person the user was shown, and the user's own decision", () => {
+    /**
+     * The big corpus's table listed 吨吨/布丁/煤球 as third parties; the
+     * human precision read dropped from 0.75 to 0.60 on exactly this
+     * (D7). A confirmed row (or a hand-written one) is the user's call
+     * and stays; the prompt filter keeps even that out of the people
+     * section.
+     */
+    const people = normalizePeople([
+      { name: "吨吨", relation: "双方的猫", side: "both", mentions: 35, aliases: [], evidence: [], source: "auto", verified: false },
+      { name: "张姐", relation: "对方的上司", side: "me", mentions: 181, aliases: [], evidence: [], source: "auto", verified: false },
+      { name: "布丁", relation: "猫", side: "them", mentions: 109, aliases: [], evidence: [], source: "auto", verified: true },
+      { name: "煤球", relation: "猫", side: "me", mentions: 111, aliases: [], evidence: [], source: "manual", verified: true },
+    ]);
+    expect(people.map((row) => row.name)).toEqual(["张姐", "布丁", "煤球"]);
+  });
+
+  it("does not take a generic species word for a person", () => {
+    // 「你快看猫猫」 is the record's way of saying "the cat", not a name.
+    const people = normalizePeople([
+      { name: "猫猫", relation: "双方的猫", side: "me", mentions: 5, aliases: [], evidence: [], source: "auto", verified: false },
+      { name: "狗狗", relation: "邻居的狗", side: "me", mentions: 6, aliases: [], evidence: [], source: "auto", verified: false },
+      { name: "琪琪", relation: "室友", side: "them", mentions: 12, aliases: [], evidence: [], source: "auto", verified: false },
+    ]);
+    expect(people.map((row) => row.name)).toEqual(["琪琪"]);
+  });
+
+  it("keeps a pet out of the prompt even if the user confirmed it", () => {
+    const confirmedPet = {
+      id: "p1",
+      name: "吨吨",
+      aliases: [],
+      relation: "双方的猫",
+      side: "both" as const,
+      mentions: 35,
+      evidence: [],
+      source: "auto" as const,
+      verified: true,
+    };
+    expect(mentionedPeople([confirmedPet], ["吨吨今天乖不乖"])).toEqual([]);
   });
 });
 

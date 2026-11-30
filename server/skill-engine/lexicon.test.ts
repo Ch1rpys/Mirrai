@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   collectLexiconCandidates,
   dropLexiconFragments,
+  groupLexiconEntries,
   mergeLexicon,
   renderLexicon,
   type LexiconEntry,
@@ -148,6 +149,187 @@ describe("counting the private lexicon", () => {
     }));
     const gugu = collectLexiconCandidates(rows).find((row) => row.term === "咕咕");
     expect(gugu?.count).toBe(30);
+  });
+
+  it("drops a truncated fragment that only ever sits inside a longer word (点睡)", async () => {
+    /**
+     * 顾言's round-10 confirm list held 「点睡」 with two examples:
+     * 「昨晚几点睡的」「你也早点睡」. It is not a word — it is what the
+     * counter saw between 几/早 and 睡. The candidate is covered by the
+     * longer n-grams that actually occur, so it is a fragment (B3.7).
+     */
+    const lines = [
+      "昨晚几点睡的",
+      "你几点睡？",
+      "早点睡吧",
+      "乖宝，早点睡",
+      "都说了早点睡",
+      "今晚早点睡啊宝",
+      "昨晚几点睡的啊",
+      "几点睡的啊？",
+      "昨晚赶稿几点睡",
+      "你也早点睡",
+      "早点睡嘛",
+      "我几点睡都行",
+      "早点睡别熬夜",
+      "昨晚几点睡的？",
+      "你今晚几点睡",
+      "早点睡呀",
+    ];
+    const rows = lines.map((content, index) => ({
+      role: index % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      content,
+      kind: "text",
+      timestamp: new Date(Date.UTC(2026, 7, 1 + index)),
+    }));
+    expect(collectLexiconCandidates(rows).map((row) => row.term)).not.toContain("点睡");
+    const invoke = vi.fn(async () => JSON.stringify([{ term: "点睡", gloss: "睡觉" }]));
+    const mined = await mineLexicon({ personaId: 1, userId: 1, records: rows, invoke });
+    expect(mined.map((row) => row.term)).not.toContain("点睡");
+    expect(termsSentToModel(invoke)).not.toContain("点睡");
+  });
+
+  it("drops a name or pet and the fragments built around it (B3.7)", async () => {
+    /**
+     * The round-10 list held 张姐 / 张姐又 / 老刘 / 吨吨 / 布丁 / 阿凯 /
+     * 煤球 / 王总又改. A name is the people table's job; a piece that
+     * starts with a name and keeps a verb or a particle (张姐又, 煤球把,
+     * 王总又改) is a fragment of the sentence around it, not a word.
+     */
+    const rows = [
+      ...Array.from({ length: 8 }, (_, i) => ({
+        role: "user" as const,
+        content: ["烦得很 张姐又加活啊", "忙啊 张姐又塞账", "还没 张姐叫对账"][i % 3]!,
+        kind: "text",
+        timestamp: new Date(Date.UTC(2026, 3, 1 + i)),
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        role: "user" as const,
+        content: ["煤球把我的发圈叼走了 你看见没", "煤球把杯子打翻了", "煤球把逗猫棒拖走了"][i % 3]!,
+        kind: "text",
+        timestamp: new Date(Date.UTC(2026, 3, 10 + i)),
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        role: "user" as const,
+        content: ["三件事：1)王总又改logo了 2)煤球把我杯子打翻了", "王总又改了物料", "王总又改主视觉"][i % 3]!,
+        kind: "text",
+        timestamp: new Date(Date.UTC(2026, 3, 20 + i)),
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        role: "assistant" as const,
+        content: ["吨吨昨晚折腾到好晚", "吨吨把我拖鞋叼走了", "我刚给吨吨称了体重"][i % 3]!,
+        kind: "text",
+        timestamp: new Date(Date.UTC(2026, 4, 1 + i)),
+      })),
+    ];
+    const invoke = vi.fn(async () =>
+      JSON.stringify([
+        { term: "张姐", gloss: "上司" },
+        { term: "张姐又", gloss: "吐槽上司加活" },
+        { term: "煤球把", gloss: "猫把东西弄坏" },
+        { term: "王总又改", gloss: "反复改稿" },
+        { term: "吨吨", gloss: "猫" },
+      ]),
+    );
+    const mined = await mineLexicon({
+      personaId: 1,
+      userId: 1,
+      records: rows,
+      excludeForms: ["张姐", "煤球", "王总", "吨吨"],
+      invoke,
+    });
+    expect(mined).toEqual([]);
+    const sent = termsSentToModel(invoke);
+    for (const term of ["张姐", "张姐又", "煤球把", "王总又改", "吨吨"]) {
+      expect(sent, term).not.toContain(term);
+    }
+  });
+
+  it("drops a plain workplace word that is not only theirs (工单 / 加活)", async () => {
+    /**
+     * The human judged 工单 and 加活 ordinary office words, not phrases
+     * only these two use. They live in the built-in everyday list with
+     * the rest of the office vocabulary (B3.7).
+     */
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      content: i % 3 === 0 ? "老刘今天抢我工单 烦死了" : i % 3 === 1 ? "嗯 老刘又抢工单" : "烦得很 张姐又加活啊",
+      kind: "text",
+      timestamp: new Date(Date.UTC(2026, 5, 1 + i)),
+    }));
+    expect(collectLexiconCandidates(rows).map((row) => row.term)).not.toContain("工单");
+    expect(collectLexiconCandidates(rows).map((row) => row.term)).not.toContain("加活");
+    const invoke = vi.fn(async () =>
+      JSON.stringify([
+        { term: "工单", gloss: "工作单" },
+        { term: "加活", gloss: "加工作" },
+      ]),
+    );
+    const mined = await mineLexicon({ personaId: 1, userId: 1, records: rows, invoke });
+    expect(mined).toEqual([]);
+  });
+
+  it("keeps the phrases the human read as theirs (宝宝 / 要得 / 要得嘛 / 莫得事 / 莫得事咯 / 三件事)", async () => {
+    const lines = [
+      ...Array.from({ length: 8 }, (_, i) => (i % 2 ? "宝宝 我喜欢你" : "明天见 宝宝")),
+      ...Array.from({ length: 10 }, () => "要得 我到了"),
+      ...Array.from({ length: 6 }, () => "要得嘛 打游戏不"),
+      ...Array.from({ length: 10 }, () => "莫得事 我陪你"),
+      ...Array.from({ length: 6 }, () => "莫得事咯 我就在这等你"),
+      ...Array.from({ length: 6 }, () => "三件事：1)客户又改物料 2)我在现场等反馈 3)今晚晚一点"),
+    ];
+    const rows = lines.map((content, index) => ({
+      role: "assistant" as const,
+      content,
+      kind: "text",
+      timestamp: new Date(Date.UTC(2026, 6, 1 + index)),
+    }));
+    const terms = collectLexiconCandidates(rows).map((row) => row.term);
+    for (const term of ["宝宝", "要得", "要得嘛", "莫得事", "莫得事咯", "三件事"]) {
+      expect(terms, term).toContain(term);
+    }
+    const invoke = vi.fn(async () =>
+      JSON.stringify(
+        ["宝宝", "要得", "要得嘛", "莫得事", "莫得事咯", "三件事"].map((term) => ({
+          term,
+          gloss: "我们的说法",
+        })),
+      ),
+    );
+    const mined = await mineLexicon({ personaId: 1, userId: 1, records: rows, invoke });
+    expect(mined.map((row) => row.term).sort()).toEqual(
+      ["宝宝", "要得", "要得嘛", "莫得事", "莫得事咯", "三件事"].sort(),
+    );
+  });
+
+  it("folds a longer form and the shorter one it contains into one confirm row", () => {
+    /**
+     * The 8% rule keeps 要得 and 要得嘛 as two entries on purpose — they
+     * are two forms. The confirm list still has to read as one line, or
+     * the same in-joke asks to be confirmed twice (B3.7).
+     */
+    const entry = (term: string, count: number, verified = false): LexiconEntry => ({
+      id: `id-${term}`,
+      term,
+      gloss: "我们的说法",
+      who: "them",
+      count,
+      evidence: [],
+      source: "auto",
+      verified,
+    });
+    const groups = groupLexiconEntries([
+      entry("要得", 184),
+      entry("莫得事咯", 39),
+      entry("宝宝", 257),
+      entry("要得嘛", 124),
+      entry("莫得事", 93),
+    ]);
+    expect(groups.map((group) => group.rows.map((row) => row.term))).toEqual([
+      ["宝宝"],
+      ["要得", "要得嘛"],
+      ["莫得事", "莫得事咯"],
+    ]);
   });
 
   it("keeps a confirmed word across a re-run and leaves a rejected one gone", () => {

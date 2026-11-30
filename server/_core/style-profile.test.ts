@@ -119,6 +119,71 @@ describe("measureStyleProfile", () => {
     expect(measured.fingerprint?.particles["呀"]).toBe(1);
   });
 
+  it("keeps the names this run found and the stored people out of the address history (D11)", async () => {
+    /**
+     * The round-10 artifact: 阿哲's address history listed 吨吨 (the cat)
+     * 8 times as a way of calling 唐悦. The cat's name is a person row
+     * (relation 双方的猫); on a first distillation the row is only in the
+     * pipeline's hands, on a re-run it is in personaData.people.
+     */
+    getRecordsVersion.mockResolvedValue("20:20");
+    getPersonaStyleProfile.mockResolvedValue(null);
+    getPersonaById.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      name: "阿哲",
+      personaData: {
+        nickname: "宝宝、乖宝宝",
+        people: [
+          { name: "吨吨", relation: "双方的猫", side: "both", mentions: 35, aliases: [], evidence: [], source: "auto", verified: false },
+        ],
+      },
+    });
+    getUserById.mockResolvedValue({ id: 1, name: "唐悦" });
+    iterateRecords.mockImplementation(async function* () {
+      for (let i = 0; i < 20; i++) {
+        yield {
+          role: "assistant",
+          content: i % 2 === 0 ? "吨吨咋个了" : "唐悦 下班了",
+          timestamp: new Date("2026-03-01T12:00:00.000Z"),
+          kind: "text",
+          emotion: "warm",
+        };
+      }
+    });
+    const measured = await measureStyleProfile({
+      personaId: 5,
+      userId: 1,
+      now: new Date("2026-02-01T00:00:00.000Z"),
+    });
+    const forms = (measured.addressHistory ?? [])
+      .filter((entry) => entry.direction === "them_to_me")
+      .map((entry) => entry.form);
+    expect(forms).toContain("唐悦");
+    expect(forms).not.toContain("吨吨");
+
+    // The first-run path: the pipeline hands the folded names in before
+    // they are stored.
+    getPersonaById.mockResolvedValue({
+      id: 5,
+      userId: 1,
+      name: "阿哲",
+      personaData: { nickname: "宝宝、乖宝宝" },
+    });
+    const firstRun = await measureStyleProfile({
+      personaId: 5,
+      userId: 1,
+      now: new Date("2026-02-01T00:00:00.000Z"),
+      force: true,
+      addressExcludeForms: ["吨吨"],
+    });
+    const firstRunForms = (firstRun.addressHistory ?? [])
+      .filter((entry) => entry.direction === "them_to_me")
+      .map((entry) => entry.form);
+    expect(firstRunForms).toContain("唐悦");
+    expect(firstRunForms).not.toContain("吨吨");
+  });
+
   it("writes the fixture's 晚安 / 早 / 在吗 table and keeps a handwritten one", async () => {
     getRecordsVersion.mockResolvedValue("3200:3200");
     getPersonaStyleProfile.mockResolvedValue({

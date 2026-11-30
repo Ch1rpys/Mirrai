@@ -663,6 +663,28 @@ describe("the people around them", () => {
     expect(result.people.map((row: { name: string }) => row.name)).toEqual(["张姐"]);
   });
 
+  it("does not read a pet out of the table (D7)", async () => {
+    /**
+     * The 20k people table listed the cat as a third party (吨吨/布丁/
+     * 煤球). A pet is not a person in the section even when an older
+     * table still holds the row — and even when it was confirmed.
+     */
+    getPersonaById.mockResolvedValue(persona({
+      name: "阿哲",
+      personaData: {
+        personality: "温柔",
+        people: [
+          { name: "吨吨", relation: "双方的猫", side: "both", mentions: 35, aliases: [], evidence: [], source: "auto", verified: false },
+          { name: "布丁", relation: "猫", side: "them", mentions: 109, aliases: [], evidence: [], source: "auto", verified: true },
+          { name: "张姐", relation: "对方的上司", side: "me", mentions: 181, aliases: [], evidence: [], source: "auto", verified: false },
+        ],
+      },
+    }));
+    const caller = appRouter.createCaller(makeCtx());
+    const result = await caller.people.list({ personaId: 1 });
+    expect(result.people.map((row: { name: string }) => row.name)).toEqual(["张姐"]);
+  });
+
   it("writes confirmed people into the persona's own data", async () => {
     const caller = appRouter.createCaller(makeCtx());
     await caller.people.save({

@@ -87,8 +87,11 @@ const NOT_A_PERSON = new Set([
   "护士", "厨子", "室友", "舍友", "同事", "主任", "班长", "组长", "教练",
   "甲方", "乙方", "主策", "主美", "策划", "画师", "编辑", "主编", "主管", "人事", "财务",
   "会计", "设计师", "程序员", "运营", "产品经理", "老板们", "甲方爸爸",
-  // Species and generic pets.
+  // Species and generic pets. The repeated forms are how the records
+  // say "the cat" without naming it (「你快看猫猫」); a big corpus card
+  // for 猫猫 made it a person (D7).
   "猫", "狗", "猫咪", "小狗", "小猫", "狗子", "兔子", "仓鼠", "鸟", "鱼", "猪", "宠物",
+  "猫猫", "狗狗", "咪咪", "喵喵", "兔兔", "鸟鸟", "鱼鱼", "鼠鼠", "汪星人", "喵星人",
   // Forms of address rather than names: in the records both people call
   // each other these, and a person card for "宝" gave the persona a
   // third person they address 227 times.
@@ -99,6 +102,28 @@ const NOT_A_PERSON = new Set([
   "外婆", "外公", "奶奶", "爷爷", "姥姥", "姥爷", "姑姑", "舅舅", "姨妈", "表哥", "表姐",
   "堂哥", "堂姐", "岳父", "岳母", "婆婆", "公公", "继母", "继父", "孙子", "孙女",
 ]);
+
+/**
+ * A relation that says the row is an animal, not a person (D7).
+ *
+ * The big corpus's people table listed the cat (「吨吨」「布丁」「煤球」)
+ * as a third party. A pet is somebody the records mention, but the
+ * people section is about the people in their life — a pet name in it
+ * reads as a third person and the 20k artifacts lost precision to it.
+ * The relation is the card's own words; a row the user confirmed stays
+ * their decision.
+ */
+// i18n:allow-input — relation words read from the records, not copy.
+const PET_RELATION = /(猫|狗|宠物|兔|仓鼠|鹦鹉|鸟|鱼|龟|咪|汪|喵|毛孩子|铲屎)/u;
+
+export function isPetRelation(relation: string): boolean {
+  return PET_RELATION.test(String(relation ?? ""));
+}
+
+/** Whether this row is a pet rather than a person. */
+export function isPetPerson(person: Pick<Person, "relation">): boolean {
+  return isPetRelation(person.relation);
+}
 
 // i18n:allow-input — particles and punctuation do not appear in a name.
 const NOT_IN_A_NAME = /[。！？!?，,、；;：:\s的了呢吗吧啊呀哦嘛哈]/;
@@ -215,11 +240,19 @@ export function normalizePeople(value: unknown): Person[] {
      * role.
      */
     if (source === "auto" && !record.verified && !isPersonName(name)) return;
+    const relation = toText(record.relation).slice(0, PERSON_RELATION_MAX);
+    /**
+     * A pet is not a person in this table (D7). The automatic row goes on
+     * the way out — a table written before this filter, or the fold that
+     * just produced it — while a row the user confirmed is their
+     * decision. The prompt never lists a pet either (see mentionedPeople).
+     */
+    if (source === "auto" && !record.verified && isPetRelation(relation)) return;
     const person: Person = {
       id: toText(record.id) || `person-${index + 1}`,
       name,
       aliases,
-      relation: toText(record.relation).slice(0, PERSON_RELATION_MAX),
+      relation,
       side: toSide(record.side),
       mentions: toCount(record.mentions),
       evidence: toEvidence(record.evidence),
@@ -474,6 +507,8 @@ export function mentionedPeople(
 ): Person[] {
   const hits = people.filter((person) => {
     if (!person.verified) return false;
+    // A pet is not a third person the persona can be told about (D7).
+    if (isPetPerson(person)) return false;
     const names = [person.name, ...person.aliases];
     return texts.some((text) => names.some((name) => mentionsName(text, name)));
   });

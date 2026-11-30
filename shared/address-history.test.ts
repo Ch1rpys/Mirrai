@@ -177,6 +177,124 @@ describe("mineAddressForms", () => {
   });
 });
 
+describe("not every token that opens a line is a way of addressing them (D11)", () => {
+  function row(
+    content: string,
+    role: "assistant" | "user" = "assistant",
+    index = 0,
+  ): FingerprintRow {
+    return {
+      role,
+      content,
+      timestamp: new Date(`2026-09-${String((index % 28) + 1).padStart(2, "0")}T04:00:00.000Z`),
+      kind: "text",
+      emotion: "warm",
+    };
+  }
+  function repeated(content: string, n: number, role: "assistant" | "user" = "assistant") {
+    return Array.from({ length: n }, (_, index) => row(content, role, index));
+  }
+  function forms(rows: FingerprintRow[], options: Parameters<typeof mineAddressForms>[2] = {}) {
+    return mineAddressForms(rows, ["宝宝", ...ADDRESS_WORDS_ZH], {
+      timeZone: "Asia/Shanghai",
+      ...options,
+    });
+  }
+
+  it("does not take a pet's name for a way of calling the user (吨吨)", () => {
+    /**
+     * The round-10 record: 阿哲's cat is 吨吨, and the miner read
+     * 「吨吨咋个了」「吨吨在干嘛」 as if the persona were calling the user
+     * 吨吨 (8 them_to_me). A name the people table says is a pet is not a
+     * form of address; the pipeline hands the pet in with its relation.
+     */
+    const rows = [
+      ...repeated("吨吨咋个了", 6),
+      ...repeated("吨吨在干嘛", 6),
+      ...repeated("哪有我家吨吨胖", 2),
+    ];
+    const mined = forms(rows, {
+      people: [{ name: "吨吨", relation: "双方的猫" }],
+    });
+    expect(mined.filter((entry) => entry.direction === "them_to_me")).toEqual([]);
+    // Sanity: without the hint the same lines do look name-like; D11 is
+    // about what data the caller supplies.
+    expect(
+      forms(rows).filter((entry) => entry.direction === "them_to_me").map((entry) => entry.form),
+    ).toContain("吨吨");
+  });
+
+  it("still excludes a person the records talk about, and keeps a real name at line start (唐悦)", () => {
+    /**
+     * 「唐悦 下班了」 is the address the human said must survive: 唐悦 is
+     * who the persona talks to, and she opens the line. 「张姐今天又加活」
+     * is somebody else, and the people table says so.
+     */
+    const rows = [
+      ...repeated("唐悦 下班了", 10),
+      ...repeated("张姐今天又加活", 10),
+    ];
+    // The user's own name is a known form in production (users.name), as
+    // it is here; 张姐 is not, she is only in the people table.
+    const mined = mineAddressForms(rows, ["宝宝", "唐悦", ...ADDRESS_WORDS_ZH], {
+      timeZone: "Asia/Shanghai",
+      people: [
+        { name: "唐悦" },
+        { name: "张姐", relation: "对方的上司" },
+      ],
+    });
+    const names = mined.filter((entry) => entry.direction === "them_to_me").map((entry) => entry.form);
+    expect(names).toContain("唐悦");
+    expect(names).not.toContain("张姐");
+  });
+
+  it("does not count an action word shouted as a whole line as a name (抱抱/亲亲)", () => {
+    /**
+     * 顾言's record: 「抱抱！还亲了一口」 (the first sample the human was
+     * shown), 「抱抱」「想抱抱你」. 抱抱 and 亲亲 are what they do, not
+     * what they call each other; the same lines used as predicates
+     * (想抱抱 / 抱抱你 / 要亲亲) are the data signal.
+     */
+    const rows = [
+      ...repeated("抱抱！还亲了一口", 10),
+      ...repeated("抱抱", 6),
+      ...repeated("想抱抱你", 8),
+      ...repeated("亲亲！", 8),
+      ...repeated("要亲亲", 8),
+    ];
+    const mined = forms(rows);
+    const names = mined.filter((entry) => entry.direction === "them_to_me").map((entry) => entry.form);
+    expect(names).not.toContain("抱抱");
+    expect(names).not.toContain("亲亲");
+  });
+
+  it("does not count the short echo of a repeated agreement (行行)", () => {
+    /**
+     * 「行行行，知道了」 repeats 行 three times; the miner's glued-name
+     * rule read the first two characters as a name and 顾言's record
+     * produced them_to_me-me 「行行」 10 times. 行行 only ever exists as
+     * part of the longer run here, so it is a fragment, not a name.
+     */
+    const rows = repeated("行行行，知道了", 12, "user");
+    const mined = forms(rows);
+    const names = mined.filter((entry) => entry.direction === "me_to_them").map((entry) => entry.form);
+    expect(names).not.toContain("行行");
+    // A standalone 行行 is not the fragment case and stays name-like.
+    const standalone = forms(repeated("行行，晚安", 10, "user"));
+    expect(
+      standalone.filter((entry) => entry.direction === "me_to_them").map((entry) => entry.form),
+    ).toContain("行行");
+  });
+
+  it("keeps a name learned from the lines when it opens a line with a separator", () => {
+    const rows = repeated("小周 下班了", 10);
+    const mined = forms(rows);
+    expect(
+      mined.filter((entry) => entry.direction === "them_to_me").map((entry) => entry.form),
+    ).toContain("小周");
+  });
+});
+
 describe("the nickname line", () => {
   const speaking = {
     personality: "温柔",

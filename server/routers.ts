@@ -234,6 +234,7 @@ import { mineLexicon } from "./skill-engine/lexicon";
 import { lexiconRejectedKey, normalizeLexicon } from "@shared/lexicon";
 import {
   aggregatePeople,
+  isPetPerson,
   mergePeople,
   namesMatch,
   normalizePeople,
@@ -7835,7 +7836,15 @@ export const appRouter = router({
             (row) =>
               !namesMatch(row.name, persona.name) &&
               !row.aliases.some((alias) => namesMatch(alias, persona.name)),
-          );
+          )
+          /**
+           * A pet is not a person the section lists (D7).
+           *
+           * The prompt never renders one either (`mentionedPeople`), so a
+           * table written before the filter cannot bring the cat back as
+           * a third party just by being read.
+           */
+          .filter((row) => !isPetPerson(row));
         return {
           people,
           hint: people.length ? undefined : copy(ctx.locale, "labels.people.minedNone"),
@@ -7867,13 +7876,14 @@ export const appRouter = router({
             ? data.rejectedFeedbackKeys.filter((key: unknown): key is string => typeof key === "string")
             : [];
           const people = mergePeople(data.people, mined, rejected);
+          const listed = people.filter((row) => !isPetPerson(row));
           if (!mined.length) {
-            return { people, hint: copy(input.locale, "labels.people.minedNone") };
+            return { people: listed, hint: copy(input.locale, "labels.people.minedNone") };
           }
           await updatePersona(input.personaId, ctx.user.id, {
             personaData: { ...data, people },
           });
-          return { people, hint: copy(input.locale, "labels.people.mine") };
+          return { people: listed, hint: copy(input.locale, "labels.people.mine") };
         });
       }),
     save: protectedProcedure

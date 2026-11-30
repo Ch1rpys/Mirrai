@@ -79,6 +79,47 @@ const NOT_NAME_REDUP = new Set([
 // "晚安" or "随便" has no such opening and stays out.
 const NICKNAME_PREFIXES = new Set(["小", "阿", "老"]);
 
+/**
+ * The closed class of words that turns a following copy of itself into a
+ * verb: 「想抱抱」「要亲亲」「来抱抱」. Chinese has no word boundaries, so
+ * 抱抱 and 亲亲 are indistinguishable from a reduplicated name by shape
+ * alone; what distinguishes them is that the record also uses them as
+ * predicates (D11).
+ *
+ * The set is function words only — a desire/imperative marker. The
+ * evidence needed is a share of the form's occurrences (ACTION_FRAME_SHARE
+ * below), so a name that once follows 「想」 in the record is not lost.
+ */
+// i18n:allow-input — function words before a verb, not copy.
+const ACTION_BEFORE = new Set(Array.from("想要得来去再会让多快先别"));
+// i18n:allow-input — object pronouns after a verb, not copy.
+const ACTION_AFTER = new Set(Array.from("你他她它"));
+
+/** Share of a form's occurrences that must be verb frames to call it a verb. */
+const ACTION_FRAME_SHARE = 0.15;
+/** A share alone is noise on two occurrences. */
+const ACTION_FRAME_MIN = 2;
+
+/** How one occurrence of a candidate sits in a line. */
+interface OccurrenceContext {
+  before?: string;
+  after?: string;
+}
+
+/** A person (or pet) the records mention, as the people table holds them. */
+export interface AddressPerson {
+  name: string;
+  aliases?: string[];
+  /**
+   * The relation the people table wrote down — 「猫」「同事」「对方的上司」.
+   *
+   * A pet's name is not a way of addressing the user either (D11), so a
+   * caller that has the relation should hand the whole row in rather than
+   * a bare name.
+   */
+  relation?: string;
+}
+
 export function mineAddressForms(
   rows: FingerprintRow[],
   known: string[] = [],
@@ -91,6 +132,16 @@ export function mineAddressForms(
      * being talked about is not the person being talked to.
      */
     excludeForms?: string[];
+    /**
+     * The people table, structured (D11).
+     *
+     * Names go in the exclude set like `excludeForms`; the relation is
+     * what tells the caller's story apart (a 「双方的猫」 row is why 吨吨
+     * must not become a way of calling the user). A form that the
+     * nickname/user name/persona name already claims stays an address
+     * form even when a pet happens to carry the same word.
+     */
+    people?: AddressPerson[];
   },
 ): AddressEntry[] {
   const knownSet = new Set(known.map((form) => form.trim()).filter(Boolean));
@@ -99,6 +150,12 @@ export function mineAddressForms(
       .map((form) => form.trim())
       .filter((form) => form.length > 0 && !knownSet.has(form)),
   );
+  for (const person of options?.people ?? []) {
+    for (const form of [person.name, ...(person.aliases ?? [])]) {
+      const trimmed = String(form ?? "").trim();
+      if (trimmed && !knownSet.has(trimmed)) excludeSet.add(trimmed);
+    }
+  }
   const timeZone = options?.timeZone ?? null;
   const them = collectDirection(
     rows.filter((row) => row.role === "assistant" && isTextRecord(row)),
@@ -194,12 +251,26 @@ function collectDirection(
       bumpVocative(vocative, form, row, timeZone);
     }
   }
+  /**
+   * How each occurrence of a candidate sits in its line.
+   *
+   * Only the forms the data read, and only the ones that are not already
+   * known — those are the ones the non-address filters below may drop.
+   * A known form is the nickname / user name / persona name: it is an
+   * address form whatever else the record uses it for.
+   */
+  const contexts = new Map<string, OccurrenceContext[]>();
   for (const row of rows) {
     const text = String(row.content ?? "").trim();
     if (!text) continue;
     for (const form of candidates) {
-      const n = countOccurrences(text, form);
-      if (n > 0) total.set(form, (total.get(form) ?? 0) + n);
+      const found = occurrencesIn(text, form);
+      if (found.length === 0) continue;
+      total.set(form, (total.get(form) ?? 0) + found.length);
+      if (known.has(form)) continue;
+      const list = contexts.get(form) ?? [];
+      list.push(...found);
+      contexts.set(form, list);
     }
   }
 
@@ -210,6 +281,12 @@ function collectDirection(
     if (!stats || all < 1) continue;
     if (stats.count < VOCATIVE_MIN) continue;
     if (stats.count / all < VOCATIVE_SHARE) continue;
+    /**
+     * A token that opens a line is not automatically a term of address
+     * (D11): 吨吨 is a cat, 抱抱/亲亲 are what they do, 行行 is the echo
+     * of 行行行. The record itself says so — see `isNonAddressForm`.
+     */
+    if (!known.has(form) && isNonAddressForm(form, contexts.get(form) ?? [])) continue;
     out.push({
       form,
       direction,
@@ -223,6 +300,59 @@ function collectDirection(
     });
   }
   return out.sort((a, b) => b.total - a.total || a.form.localeCompare(b.form));
+}
+
+/**
+ * Every occurrence of a form in a line, with the characters around it.
+ *
+ * Overlapping occurrences count: 「行行行」 holds 行行 twice, which is
+ * exactly the evidence that the pair is a fragment of the run.
+ */
+function occurrencesIn(text: string, form: string): OccurrenceContext[] {
+  if (!form) return [];
+  const out: OccurrenceContext[] = [];
+  for (let at = text.indexOf(form); at >= 0; at = text.indexOf(form, at + 1)) {
+    const before = at > 0 ? Array.from(text.slice(0, at)).at(-1) : undefined;
+    const end = at + form.length;
+    const after = end < text.length ? Array.from(text.slice(end)).at(0) : undefined;
+    out.push({ before, after });
+  }
+  return out;
+}
+
+/**
+ * Whether a mined form is not an address form at all (D11).
+ *
+ * Two data-driven cases, both read from how the record uses the token:
+ *
+ * 1. **A repeated-word fragment.** 「行行行，知道了」 is one long 行 run;
+ *    the miner's glued-name rule takes its first two characters as a
+ *    reduplicated name. When *every* occurrence touches another copy of
+ *    the same character, the pair only exists inside the longer run and
+ *    is a fragment, not a word. 树树/吨吨 stand alone somewhere and stay.
+ * 2. **A verb.** 抱抱 and 亲亲 have the shape of a reduplicated name, and
+ *    whole-line 「抱抱」 / 「抱抱！还亲了一口」 looks exactly like a
+ *    vocative. What gives them away is that the same record also uses
+ *    them as predicates — 「想抱抱你」「要亲亲」 — a closed class of
+ *    function words around the form. A name can appear after 「想」 once;
+ *    it does not spend a sixth of its occurrences there.
+ */
+function isNonAddressForm(form: string, occurrences: OccurrenceContext[]): boolean {
+  if (occurrences.length === 0) return false;
+  const chars = Array.from(form);
+  if (chars.length === 2 && chars[0] === chars[1]) {
+    const char = chars[0]!;
+    const onlyInsideRun = occurrences.every(
+      (occurrence) => occurrence.before === char || occurrence.after === char,
+    );
+    if (onlyInsideRun) return true;
+  }
+  let frames = 0;
+  for (const occurrence of occurrences) {
+    if (occurrence.before && ACTION_BEFORE.has(occurrence.before)) frames += 1;
+    if (occurrence.after && ACTION_AFTER.has(occurrence.after)) frames += 1;
+  }
+  return frames >= ACTION_FRAME_MIN && frames / occurrences.length >= ACTION_FRAME_SHARE;
 }
 
 interface Stats {
