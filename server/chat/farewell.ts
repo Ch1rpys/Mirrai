@@ -215,6 +215,13 @@ export async function writeFarewellLetterWithStatus(params: {
   };
   /** Whether the two-pass second pass had to be asked twice. */
   retried?: boolean;
+  /**
+   * The first-pass candidate lines the person check refused (C6.6).
+   *
+   * Kept in the status because the acceptance package has to show the
+   * check working on the material the model actually wrote.
+   */
+  droppedCandidates?: string[];
 }> {
   const { persona, userId } = params;
   const locale = params.locale ?? "zh";
@@ -289,6 +296,7 @@ export async function writeFarewellLetterWithStatus(params: {
               }
             : undefined,
           retried: two.retried,
+          droppedCandidates: two.droppedCandidates ?? [],
         };
       }
       logFarewellFallback(problem, persona.id);
@@ -299,6 +307,7 @@ export async function writeFarewellLetterWithStatus(params: {
         reason: problem,
         draft: rejectedDraft(two.draft),
         retried: two.retried,
+        droppedCandidates: two.droppedCandidates ?? [],
       };
     }
     logFarewellFallback(two.reason ?? "two-pass-unavailable", persona.id);
@@ -309,6 +318,7 @@ export async function writeFarewellLetterWithStatus(params: {
       reason: two.reason ?? "two-pass-unavailable",
       draft: rejectedDraft(two.draft),
       retried: two.retried,
+      droppedCandidates: two.droppedCandidates ?? [],
     };
   } catch (e) {
     logFarewellFallback("two-pass-unavailable", persona.id);

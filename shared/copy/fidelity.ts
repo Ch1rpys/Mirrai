@@ -206,7 +206,7 @@ export const FIDELITY = {
       "- 保留停顿、不完整、没说完的半句",
       "- 不要新增任何信息——只能用候选里已经有的东西改写",
       "- 不要写成情书，也不要写成日记",
-      "- 最终的信要能读成一封完整的信，200-400 字；候选不够长时，在候选范围内重写、合并，不要新增信息",
+      "- 最终的信要能读成一封完整的信，200-400 字；候选不够长时，在候选范围内重写、合并，不要新增信息——宁可短一些，也不要为了凑字数写候选里没有的事",
       "",
       "输出 JSON：{\"letter\":\"最终的信\",\"kept\":[\"保留的句子\"],\"removed\":[\"删掉的句子\"]}",
       "",
@@ -222,7 +222,7 @@ export const FIDELITY = {
       "- Keep the pauses, the incompleteness, the half-finished sentence.",
       "- Do not add any new information — only rewrite what is already in the candidates.",
       "- Do not write a love letter, and do not write a diary entry.",
-      "- The final letter has to read as a complete letter, between 200 and 400 characters. When the candidates are too short, rewrite and merge them within what they already contain; do not add new information.",
+      "- The final letter has to read as a complete letter, between 200 and 400 characters. When the candidates are too short, rewrite and merge them within what they already contain; do not add new information — a shorter letter is better than one padded with things the candidates never said.",
       "",
       "Output JSON: {\"letter\":\"the final letter\",\"kept\":[\"the lines you kept\"],\"removed\":[\"the lines you cut\"]}",
       "",
@@ -266,6 +266,33 @@ export const FIDELITY = {
     ].join("\n"),
   },
   /**
+   * The person rule at the candidate stage (C6.6).
+   *
+   * The reviewed run wrote the wrong person in the first pass, before
+   * the subtraction had any say: said_it's candidates included
+   * 「我做账本来就忙」 (the user's accounting as the letter's "I") and
+   * not_afraid's included 「你在修车店累不累」 (the persona's own shop
+   * as the user's life). A subtraction that may only cut cannot repair
+   * them, so the rule is stated for the candidate itself, with the two
+   * exact lines the run wrote as the negative examples.
+   */
+  "prompts.farewellCandidatePersonRule": {
+    zh: [
+      "候选句的人称（第一遍就要守住；第二遍只能从这些句子出发，写错人称的句子会被整句丢掉）：",
+      "- 写对方的事——对方的工作、对方的账目、对方加班——必须用「你」。",
+      "- 写你自己的事——你自己的店、你自己的工单、你自己的忙碌——必须用「我」。",
+      "- 反例（这样写会被丢掉）：「我做账本来就忙」（把对方的事写成我）、「你在修车店累不累」（把我自己的店写成你）。",
+      "- 每写一句先看一眼：「我」做的事，是我自己真做过的吗？「你」做的事，是对方真做过的吗？",
+    ].join("\n"),
+    en: [
+      "The person in the candidate line (hold it in the first pass; the second pass may only work from these lines, and a line with the wrong person is dropped whole):",
+      "- The other person's life — their accounts, their ledgers, the work their manager adds for them — is always \"you\".",
+      "- Your own life — your repair shop, your tickets, the tickets your colleague takes from you — is always \"I\".",
+      "- Wrong (a line written this way is dropped): \"I am busy with the accounts\" (the other person's accounts written as my own), \"are you tired at the repair shop\" (my own shop written as their life).",
+      "- Before writing each line, ask: is what \"I\" does here something I really did? Is what \"you\" does here something the other person really did?",
+    ].join("\n"),
+  },
+  /**
    * The second pass, retried under a stricter instruction (C6.6).
    *
    * The reviewed run's second pass kept adding a closing paragraph of its
@@ -285,7 +312,7 @@ export const FIDELITY = {
       "- 候选里没有的东西——人物、事情、时间、地点、承诺——一个字都不要写。",
       "- 信的结尾只能落在候选已经说到的内容上。",
       "- 保留停顿、不完整、没说完的半句；不要写成情书，也不要写成日记。",
-      "- 信仍要读起来是一封完整的信，200-400 字；候选不够长时，在候选范围内重写、合并，不要新增信息。",
+      "- 信仍要读起来是一封完整的信，200-400 字；候选不够长时，在候选范围内重写、合并，不要新增信息——宁可短一些，也不要为了凑字数写候选里没有的事。",
       "- 人称：写你自己（分身）的事用「我」，写对方的事用「你」；标了「关于用户」的候选是对方的事，不要写成「我」。",
       "",
       "输出 JSON：{\"letter\":\"最终的信\",\"kept\":[\"保留的句子\"],\"removed\":[\"删掉的句子\"]}",
@@ -302,7 +329,7 @@ export const FIDELITY = {
       "- Anything the candidates do not contain — people, events, times, places, promises — is not to be written at all.",
       "- The letter may only end on something the candidates already said.",
       "- Keep the pauses, the incompleteness, the half-finished sentence; do not write a love letter and do not write a diary entry.",
-      "- The letter still has to read as a complete letter, between 200 and 400 characters. When the candidates are too short, rewrite and merge them within what they already contain; do not add new information.",
+      "- The letter still has to read as a complete letter, between 200 and 400 characters. When the candidates are too short, rewrite and merge them within what they already contain; do not add new information — a shorter letter is better than one padded with things the candidates never said.",
       "- Person: your own life (the persona's) is \"I\"; the other person's life is \"you\". A candidate marked \"(about the user)\" belongs to them — do not write it as \"I\".",
       "",
       "Output JSON: {\"letter\":\"the final letter\",\"kept\":[\"the lines you kept\"],\"removed\":[\"the lines you cut\"]}",

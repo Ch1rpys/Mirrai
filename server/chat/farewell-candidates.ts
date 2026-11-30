@@ -1055,27 +1055,37 @@ export function farewellAttributionFindings(
 }
 
 /**
- * The fewest candidates a retry may still be given.
+ * The fewest candidates the person check may leave behind.
  *
- * The cleaning below exists so a retry cannot simply copy the defect the
- * first answer was refused for. Removing so much material that the
- * subtraction has nothing left to cut from would replace one failure
- * with another, so below this floor the candidate list is left whole and
- * the retry's prompt does the work instead.
+ * The cleaning below exists so the subtraction cannot be handed, or a
+ * retry cannot copy, a line that gives one person's life to the other.
+ * Removing so much material that there is nothing left to cut from would
+ * replace one failure with another, so below this floor the candidate
+ * list is left whole and the prompt does the work instead.
  */
 const FAREWELL_RETRY_MIN_CANDIDATES = 3;
 
 /**
- * The candidates a person-attribution retry may still use.
+ * The candidates the person check accepts (C6.6).
  *
- * The reviewed said_it failure was written in the first pass: one
- * candidate line was 「你问我下班没，我说还在做账…」, which gives the
- * user's accounting to the letter's "I". The subtraction can only keep
- * what it was given, so the retry is handed the candidates with the
- * wrong-person lines removed — the same lexical floor that judges the
- * letter, applied to the material the letter is cut from.
+ * The check runs in two places now.
+ *
+ * It runs on the first pass's own output, before the subtraction can
+ * keep anything: the reviewed run's said_it candidates contained
+ * 「我做账本来就忙」 (the user's accounting as the letter's "I") and its
+ * not_afraid candidates contained 「你在修车店累不累」 (the persona's own
+ * shop as the user's life). The subtraction may only cut, so a line that
+ * wrong cannot be repaired downstream — it has to be refused here.
+ *
+ * And it runs on every retried subtraction, whatever refused the first
+ * answer. The retry used to be cleaned only for `person-attribution`;
+ * when the refusal was `raw-candidates` the retry was handed the same
+ * defective material, so it answered with the same defect twice.
+ *
+ * The floor is the same lexical floor that judges the letter, applied to
+ * the material the letter is cut from.
  */
-export function retryableFarewellCandidates(
+export function cleanFarewellCandidates(
   candidates: FarewellCandidate[],
   attribution: FarewellAttribution,
 ): { candidates: FarewellCandidate[]; dropped: FarewellCandidate[] } {
@@ -1093,6 +1103,14 @@ export function retryableFarewellCandidates(
   }
   return { candidates: kept, dropped };
 }
+
+/**
+ * The name this function had when it was only applied to a retry.
+ *
+ * Kept so the callers and tests that predate the first-pass check keep
+ * reading the same thing; both names are the same check.
+ */
+export const retryableFarewellCandidates = cleanFarewellCandidates;
 
 /**
  * The anchors, with the ones about the user marked.
@@ -1357,6 +1375,18 @@ export async function buildFarewellCandidates(params: {
      * that straight.
      */
     copy(locale, "prompts.farewellPersonRule"),
+    /**
+     * The same rule at the candidate stage (C6.6).
+     *
+     * The generic person rule above reads as advice for the letter; the
+     * first pass writes separate candidate lines, and the reviewed run
+     * wrote the wrong person in two of the four candidate lists
+     * (「我做账本来就忙」, 「你在修车店累不累」). The subtraction may
+     * only cut, so a candidate that already has the wrong person is
+     * refused by the candidate check below it — this is the paragraph
+     * that tells the first pass how not to write one.
+     */
+    copy(locale, "prompts.farewellCandidatePersonRule"),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -1568,6 +1598,13 @@ export async function writeFarewellLetterInTwoPasses(params: {
   /** Whether the second pass was asked a second time. */
   retried?: boolean;
   /**
+   * The first-pass candidate lines the person check refused (C6.6).
+   *
+   * Returned so the acceptance run can show the check working on the
+   * material the model actually wrote, not only in a unit test.
+   */
+  droppedCandidates?: string[];
+  /**
    * The attribution material the letter was checked against.
    *
    * Returned so the caller's own check at the seam (C6.6) reads the same
@@ -1582,6 +1619,7 @@ export async function writeFarewellLetterInTwoPasses(params: {
   });
   let generated: FarewellCandidate[] = [];
   let retried = false;
+  let droppedCandidates: string[] = [];
 
   try {
     const outcome = await withinBudget(async (signal) => {
@@ -1593,9 +1631,33 @@ export async function writeFarewellLetterInTwoPasses(params: {
         };
       }
       const kind = resolveFarewellKind(params.persona);
+      /**
+       * The first pass's own output is checked before the subtraction
+       * runs (C6.6).
+       *
+       * The subtraction may only cut, so a candidate line that already
+       * gives one person's life to the other cannot be repaired by it —
+       * it can only be kept or dropped. The reviewed run's said_it
+       * candidates carried 「我做账本来就忙」 and its not_afraid
+       * candidates carried 「你在修车店累不累」, and the guard refusing
+       * the letter afterwards left the defective material in place for
+       * the retry. Refusing it here is the same rule applied to what the
+       * letter is cut from; the list is left whole when cleaning would
+       * leave too little to write a letter from.
+       */
+      const firstPass = cleanFarewellCandidates(generated, attribution);
+      if (firstPass.dropped.length) {
+        droppedCandidates = firstPass.dropped.map(
+          (candidate) => candidate.text,
+        );
+        console.warn(
+          `[Graduation] The first-pass candidate check drops ${firstPass.dropped.length} candidate line(s) that give one person's life to the other.`,
+        );
+      }
+      const material = firstPass.candidates;
       const edit = (
         strict: boolean,
-        retryCandidates: FarewellCandidate[] = generated,
+        retryCandidates: FarewellCandidate[] = material,
         personFindings: string[] = [],
       ) =>
         editFarewellCandidates({
@@ -1613,32 +1675,26 @@ export async function writeFarewellLetterInTwoPasses(params: {
         // guard. If this answer is rejected too, the path degrades.
         retried = true;
         /**
-         * A person-attribution retry gets the material cleaned, and the
-         * refused lines named.
+         * Every retry gets the material cleaned, whatever refused the
+         * first answer (C6.6).
          *
-         * The reviewed said_it draft was refused twice for the same
-         * first-pass line, and a retry that hands the subtraction the
-         * same material in the same words has no reason to answer
-         * differently. Dropping the wrong-person candidates (when enough
-         * are left) and telling the pass which clauses were refused is
-         * the same rule, applied to the material and to the retry.
+         * The retry used to be cleaned only for `person-attribution`.
+         * The reviewed run's said_it and not_afraid answers were refused
+         * for `raw-candidates`, so the retry was handed the same
+         * wrong-person candidate lines and wrote the same defect back.
+         * The material is the first pass's output either way, so the
+         * person check is applied to it on both triggers.
+         *
+         * The clauses of the refused answer are named back to the pass
+         * when there are any: a retry that only repeats the rule has no
+         * reason to answer differently.
          */
-        let retryCandidates = generated;
-        let personFindings: string[] = [];
-        if (problem === "person-attribution") {
-          personFindings = farewellAttributionFindings(
-            draft.letter,
-            attribution,
-          ).map((finding) => finding.clause);
-          const cleaned = retryableFarewellCandidates(generated, attribution);
-          retryCandidates = cleaned.candidates;
-          if (cleaned.dropped.length) {
-            console.warn(
-              `[Graduation] The person-attribution retry drops ${cleaned.dropped.length} candidate line(s) that gave the user's life to the letter's I.`,
-            );
-          }
-        }
-        draft = await edit(true, retryCandidates, personFindings);
+        const personFindings = farewellAttributionFindings(
+          draft.letter,
+          attribution,
+        ).map((finding) => finding.clause);
+        const cleaned = cleanFarewellCandidates(generated, attribution);
+        draft = await edit(true, cleaned.candidates, personFindings);
         problem = judgeTwoPassDraft(draft, kind, attribution);
       }
       return { draft, problem };
@@ -1653,6 +1709,7 @@ export async function writeFarewellLetterInTwoPasses(params: {
         degraded: true,
         reason: "empty-candidates",
         retried,
+        droppedCandidates,
         attribution,
       };
     }
@@ -1665,6 +1722,7 @@ export async function writeFarewellLetterInTwoPasses(params: {
         degraded: true,
         reason: "two-pass-unavailable",
         retried,
+        droppedCandidates,
         attribution,
       };
     }
@@ -1684,6 +1742,7 @@ export async function writeFarewellLetterInTwoPasses(params: {
         degraded: true,
         reason: outcome.problem,
         retried,
+        droppedCandidates,
         attribution,
       };
     }
@@ -1692,6 +1751,7 @@ export async function writeFarewellLetterInTwoPasses(params: {
       draft: outcome.draft,
       degraded: false,
       retried,
+      droppedCandidates,
       attribution,
     };
   } catch (e) {
@@ -1707,6 +1767,7 @@ export async function writeFarewellLetterInTwoPasses(params: {
       degraded: true,
       reason,
       retried,
+      droppedCandidates,
       attribution,
     };
   }

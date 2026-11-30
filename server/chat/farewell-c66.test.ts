@@ -304,6 +304,41 @@ const REVERSE_ATTRIBUTION_MEMORIES = [
   { subject: "them", title: "在修车店忙完", description: "阿哲在修车店忙完才回家。" },
 ];
 
+/**
+ * The two candidate lines the 2026-12-01 acceptance run (runC) wrote
+ * with the wrong person, verbatim.
+ *
+ * The first pass wrote the user's accounting as the letter's "I" in
+ * said_it's candidates, and the persona's own repair shop as the user's
+ * life in not_afraid's. The subtraction may only cut, so both were kept
+ * or rewritten into the answer the guard refused — and on a
+ * `raw-candidates` refusal the retry was handed the same lines again.
+ */
+const REAL_SAID_IT_WRONG_PERSON_CANDIDATE =
+  "我做账本来就忙，张姐还隔三差五加账加表，加班核对到人都麻了。";
+const REAL_NOT_AFRAID_WRONG_PERSON_CANDIDATE =
+  "你在修车店累不累虽然不会讲得很严重，可我听得出来，你只是想把日子过稳当点。";
+
+/** said_it's six candidates from the same run, verbatim. */
+const REAL_SAID_IT_CANDIDATES = [
+  "你晓得我最近为啥总想练习把话说清楚不。",
+  REAL_SAID_IT_WRONG_PERSON_CANDIDATE,
+  "爸问铺面租金和存款的时候，我怕他误会你，心里一下就慌了。",
+  "还好你马上帮我打圆场，说他只是担心，没有反对。",
+  "我在心里排了好多遍，怕一开口又说软了，让那口气白憋这么久。",
+  "后来我真的把话说出口了，也让你晓得我到底在怕啥。",
+];
+
+/** not_afraid's six candidates from the same run, verbatim. */
+const REAL_NOT_AFRAID_CANDIDATES = [
+  "你总是主动问我下班没，哪怕自己忙得脚不沾地，也记得问我一句。",
+  "我在张姐那里做账、核对新账，常常临时加活，忙到很晚才能回家。",
+  "你下班后会跟我说一声，我晓得你是怕我又念叨你。",
+  REAL_NOT_AFRAID_WRONG_PERSON_CANDIDATE,
+  "你记得带我去吃新开的串串，也答应吃完饭陪我打游戏，连这些小事情都放在心上。",
+  "以前我怕你哪天又抢不走、留不住，后来怕意慢慢淡了，不再害怕，心里也踏实了。",
+];
+
 /** The same persona with one ending chosen (C6.6). */
 function withKind(kind: "farewell" | "said_it" | "reconciled" | "not_afraid") {
   return { ...persona, settings: { graduationKind: kind } } as any;
@@ -640,6 +675,117 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
     expect(cleaned.dropped).toEqual([]);
   });
 
+  it("refuses the first pass's own wrong-person candidate before the subtraction runs", async () => {
+    /**
+     * The first pass wrote this line; the subtraction may only cut, so
+     * the reviewed run carried it into the letter. The candidate check
+     * runs on the first pass's output itself, so neither the first
+     * subtraction nor the retry is ever handed it.
+     */
+    const cleanMaterial = REAL_SAID_IT_CANDIDATES.filter(
+      (line) => line !== REAL_SAID_IT_WRONG_PERSON_CANDIDATE,
+    );
+    const cleanLetter = cleanMaterial.join("");
+    invokeWithProvider
+      .mockResolvedValueOnce(REAL_SAID_IT_CANDIDATES.join("\n"))
+      // The reviewed run's first subtraction for said_it answered with
+      // nothing, so the raw candidates were used for judging.
+      .mockResolvedValueOnce("")
+      .mockResolvedValueOnce(jsonLetter(cleanLetter, cleanMaterial));
+
+    const result = await writeFarewellLetterInTwoPasses({
+      persona: withKind("said_it"),
+      userId: 1,
+    });
+
+    // Red on the old path: the line reached the subtraction and came
+    // back out through the raw fallback, and the retry re-got it.
+    expect(result.degraded).toBe(false);
+    expect(result.retried).toBe(true);
+    expect(result.letter).not.toContain("我做账本来就忙");
+    expect(result.droppedCandidates).toEqual([
+      REAL_SAID_IT_WRONG_PERSON_CANDIDATE,
+    ]);
+
+    const candidateBlock = (texts: string[]) =>
+      JSON.stringify(texts, null, 2);
+    const firstEditSystem = invokeWithProvider.mock.calls[1]![1].messages[0]
+      .content as string;
+    const retrySystem = invokeWithProvider.mock.calls[2]![1].messages[0]
+      .content as string;
+    for (const prompt of [firstEditSystem, retrySystem]) {
+      expect(prompt).toContain(candidateBlock(cleanMaterial));
+      expect(prompt).not.toContain(candidateBlock(REAL_SAID_IT_CANDIDATES));
+      expect(prompt).not.toContain(REAL_SAID_IT_WRONG_PERSON_CANDIDATE);
+    }
+  });
+
+  it("refuses the first pass's person-on-the-wrong-side candidate too", async () => {
+    /**
+     * The reverse direction, with runC's not_afraid candidate line: the
+     * persona's own repair shop was written as the user's life. The
+     * record says whose shop it is, so the candidate check refuses it
+     * before the subtraction can put it in the letter.
+     */
+    getMemoriesByPersonaId.mockResolvedValue(REVERSE_ATTRIBUTION_MEMORIES);
+    const cleanMaterial = REAL_NOT_AFRAID_CANDIDATES.filter(
+      (line) => line !== REAL_NOT_AFRAID_WRONG_PERSON_CANDIDATE,
+    );
+    const cleanLetter = cleanMaterial.join("");
+    invokeWithProvider
+      .mockResolvedValueOnce(REAL_NOT_AFRAID_CANDIDATES.join("\n"))
+      .mockResolvedValueOnce("")
+      .mockResolvedValueOnce(jsonLetter(cleanLetter, cleanMaterial));
+
+    const result = await writeFarewellLetterInTwoPasses({
+      persona: withKind("not_afraid"),
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(false);
+    expect(result.retried).toBe(true);
+    expect(result.letter).not.toContain("你在修车店累不累");
+    expect(result.droppedCandidates).toEqual([
+      REAL_NOT_AFRAID_WRONG_PERSON_CANDIDATE,
+    ]);
+
+    const candidateBlock = (texts: string[]) =>
+      JSON.stringify(texts, null, 2);
+    const firstEditSystem = invokeWithProvider.mock.calls[1]![1].messages[0]
+      .content as string;
+    const retrySystem = invokeWithProvider.mock.calls[2]![1].messages[0]
+      .content as string;
+    for (const prompt of [firstEditSystem, retrySystem]) {
+      expect(prompt).toContain(candidateBlock(cleanMaterial));
+      expect(prompt).not.toContain(
+        candidateBlock(REAL_NOT_AFRAID_CANDIDATES),
+      );
+    }
+  });
+
+  it("tells the first pass whose life each candidate line is", async () => {
+    /**
+     * Red on the old prompt: the person rule read as advice for the
+     * letter, and the first pass wrote runC's two wrong-person
+     * candidate lines. The candidate rule names them and says a line
+     * with the wrong person is dropped whole.
+     */
+    invokeWithProvider.mockResolvedValueOnce(
+      REAL_SAID_IT_CANDIDATES.join("\n"),
+    );
+
+    await buildFarewellCandidates({ persona: withKind("said_it"), userId: 1 });
+
+    const system = invokeWithProvider.mock.calls.at(-1)![1].messages[0]
+      .content as string;
+    expect(system).toContain("候选句的人称");
+    expect(system).toContain("必须用「我」");
+    expect(system).toContain("必须用「你」");
+    // The exact lines the reviewed run wrote are the negative examples.
+    expect(system).toContain("我做账本来就忙");
+    expect(system).toContain("你在修车店累不累");
+  });
+
   it("turns the wrong person into the right one through the bounded retry", async () => {
     invokeWithProvider
       .mockResolvedValueOnce(candidatesLine())
@@ -662,21 +808,58 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
     /**
      * The retry is not handed the same material again: the lines that
      * gave the user's accounting to the letter's "I" are gone from the
-     * candidate list, so the defect cannot simply be copied back, and
-     * the refused clause is named in the prompt.
+     * candidate list, so the defect cannot simply be copied back. The
+     * first subtraction is given the same cleaned material — the check
+     * runs before the cut, not only when a retry reuses it.
      */
-    const retrySystem = invokeWithProvider.mock.calls[2]![1].messages[0]
-      .content as string;
     const candidateBlock = (texts: string[]) =>
       JSON.stringify(texts, null, 2);
-    // The candidate list the cut is given is the cleaned one...
-    expect(retrySystem).toContain(
-      candidateBlock(REVIEWED_CANDIDATES_CLEAN.map((text) => text)),
+    expect(result.droppedCandidates).toEqual([
+      REVIEWED_CANDIDATES[0],
+      REVIEWED_CANDIDATES[4],
+    ]);
+    for (const call of [1, 2]) {
+      const prompt = invokeWithProvider.mock.calls[call]![1].messages[0]
+        .content as string;
+      expect(prompt).toContain(
+        candidateBlock(REVIEWED_CANDIDATES_CLEAN.map((text) => text)),
+      );
+      expect(prompt).not.toContain(candidateBlock(REVIEWED_CANDIDATES));
+    }
+  });
+
+  it("names the refused clause back to a person-attribution retry", async () => {
+    /**
+     * The retry that has to answer a person defect still gets the exact
+     * clause the guard refused, so it has something more specific to
+     * correct than "do it again". The first answer here is built from
+     * the cleaned material and puts the letter's "I" on the candidate
+     * word the user's memories own.
+     */
+    const personDefective = REVIEWED_CLEAN_LETTER.replace(
+      "怕临时来新账",
+      "我怕临时来新账",
     );
-    expect(retrySystem).not.toContain(candidateBlock(REVIEWED_CANDIDATES));
-    // ...and the refused clause is named back to the pass.
+    invokeWithProvider
+      .mockResolvedValueOnce(candidatesLine())
+      .mockResolvedValueOnce(
+        jsonLetter(personDefective, REVIEWED_CANDIDATES_CLEAN),
+      )
+      .mockResolvedValueOnce(
+        jsonLetter(REVIEWED_CLEAN_LETTER, REVIEWED_CANDIDATES_CLEAN),
+      );
+
+    const result = await writeFarewellLetterInTwoPasses({
+      persona: withKind("not_afraid"),
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(false);
+    expect(result.retried).toBe(true);
+    const retrySystem = invokeWithProvider.mock.calls[2]![1].messages[0]
+      .content as string;
     expect(retrySystem).toContain("上一版被拒绝");
-    expect(retrySystem).toContain("以前我最怕临时加账");
+    expect(retrySystem).toContain("我怕临时来新账");
   });
 
   it("rejects the letter when the retry still speaks for the wrong person", async () => {
