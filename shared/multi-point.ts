@@ -2,12 +2,20 @@
  * How they used to answer a message that said several things.
  *
  * A reply that tries to cover every clause is the product being
- * thorough. In the record they often picked one — usually the last —
- * and left the rest. That habit is measured here, then offered as a
- * subtraction the user has to confirm.
+ * thorough. In the record they often picked one and left the rest. That
+ * habit is measured here, then offered as a subtraction the user has to
+ * confirm.
+ *
+ * Two "which one" measurements live here, in the order they are claimed:
+ * the addressed point (the question or 「你 ...」 ask, measured with the
+ * message's other points as the control, B4.7 2026-11-30), then the older
+ * positional habit (first/last). Each has a floor of evidence; below it
+ * the pattern stays empty and the prompt keeps the generic "pick only one
+ * of them" line rather than inventing a direction from noise.
  */
 import { copy, type Locale } from "./copy";
 import { isTextRecord } from "./records";
+import { isQuestionTurn } from "./reply-delay";
 import { toTurns } from "./scenes";
 import type { Suppression } from "./suppressions";
 
@@ -29,6 +37,33 @@ export const MULTI_POINT_EVIDENCE = 3;
  * "pick only one of them" line and records that no preference was measured.
  */
 export const MULTI_POINT_MIN_DECISIVE = 8;
+/**
+ * How much evidence is needed before "answer the part addressed to them" is
+ * claimed (B4.7, 2026-11-30).
+ *
+ * The positional habit was measured empty, but the record does keep turning to
+ * the point that is addressed to them — the question, or the "you ..." ask —
+ * more often than to the other points in the same message. On the luchen
+ * corpus (213 multi-point messages, the product's own bigram coverage): 73
+ * messages have exactly one such point; of those the addressed point's
+ * coverage is higher than the others' 21 times, lower 14 times, equal 38; the
+ * mean coverage lift is +0.022. The addressed points are also *longer* than
+ * the others (12.9 vs 8.6 characters on average), and a longer point scores a
+ * lower bigram coverage for the same reply, so the length bias runs against
+ * this measurement rather than creating it.
+ *
+ * Those numbers are thin — the sign of the win/loss split is not significant
+ * on its own — so this is a candidate whose effect still needs the blind arm.
+ * The floor keeps it from being claimed from a handful of comparisons: a
+ * persona with fewer than 20 addressed samples, fewer than 20 informative
+ * comparisons, a win share below 55%, or a non-positive lift falls back to
+ * the generic "pick only one of them" line (the azhe and guyan corpora, with
+ * 13 and 8 addressed samples and 3 and 1 informative comparisons, both fail
+ * the floor — they keep the generic line).
+ */
+export const MULTI_POINT_ADDRESS_MIN_SAMPLES = 20;
+export const MULTI_POINT_ADDRESS_MIN_INFORMATIVE = 20;
+export const MULTI_POINT_ADDRESS_WIN_SHARE = 0.55;
 
 /** 。！？!?；; and newlines. Commas stay inside a point. */
 const POINT_SPLIT = /[。！？!?；;\n]+/u;
@@ -128,6 +163,19 @@ export interface MultiPointPicks {
   middle: number;
 }
 
+/** How the reply treated the one point addressed to them, if there was one. */
+export interface MultiPointAddress {
+  /** Samples where exactly one point is addressed to them (question or 你). */
+  samples: number;
+  /** Of those, how many have the addressed point's coverage != the others' mean. */
+  informative: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  /** Mean coverage(addressed) - mean coverage(other points), over `samples`. */
+  lift: number;
+}
+
 export interface MultiPointProfile {
   samples: number;
   coverageMedian: number;
@@ -148,11 +196,22 @@ export interface MultiPointProfile {
    * rather than counted as either side (B4.7).
    */
   picks: MultiPointPicks;
+  /**
+   * The addressed-point measurement (B4.7).
+   *
+   * A message that says several things often asks them one thing directly
+   * ("你晚上几点回"); this records whether the reply's coverage keeps landing
+   * on that point. Old stored profiles normalize to all zeros, which means
+   * "not measured" and renders the generic line.
+   */
+  address: MultiPointAddress;
   examples: MultiPointExample[];
 }
 
 export interface MultiPointSample {
   points: string[];
+  /** Continuous bigram coverage for each point; `covered` is its >= threshold form. */
+  coverages: number[];
   covered: boolean[];
   coverage: number;
   user: string;
@@ -194,6 +253,41 @@ export function pointCoverage(point: string, reply: string): number {
   return hit / source.size;
 }
 
+/**
+ * A point that is addressed to them, rather than one they are just told.
+ *
+ * A question asks them to answer; a 「你」/「您」 line calls on them. Both are
+ * the part of a multi-point message that the reply can pick up, and the corpus
+ * measurement above found the reply's coverage does lean that way. A plain
+ * statement ("晚上要陪客户吃饭") is not addressed to them even when it is
+ * about something they will care about.
+ */
+export function isAddressedPoint(point: string): boolean {
+  return isQuestionTurn(point) || /[你您]/u.test(String(point ?? ""));
+}
+
+/** Whether the measured lift is strong enough to name the addressed rule. */
+export function addressedSupported(address: MultiPointAddress): boolean {
+  if (address.samples < MULTI_POINT_ADDRESS_MIN_SAMPLES) return false;
+  const informative = address.wins + address.losses;
+  if (informative < MULTI_POINT_ADDRESS_MIN_INFORMATIVE) return false;
+  if (!(address.lift > 0)) return false;
+  return address.wins / informative >= MULTI_POINT_ADDRESS_WIN_SHARE;
+}
+
+/**
+ * The sentence the addressed rule adds to the subtraction line.
+ *
+ * It lives next to the measurement rather than in the copy table because it
+ * is the *output of a measurement*, not a fixed caption: a persona whose
+ * data does not clear the floor never renders it. The pair is still
+ * bilingual by construction, so it stays out of the copy audit's way.
+ */
+const ADDRESSED_PATTERN: { zh: string; en: string } = {
+  zh: "先接在问你、要你回应的那一件",
+  en: "First answer the part that asks you or calls on you.",
+};
+
 function quantile(sorted: number[], q: number): number {
   if (sorted.length === 0) return 0;
   const pos = (sorted.length - 1) * q;
@@ -230,10 +324,12 @@ export function collectMultiPointSamples(turns: MultiPointLine[][]): MultiPointS
     const reply = turnText(replyTurn);
     const points = splitPoints(user);
     if (points.length < 2 || !reply) continue;
-    const covered = points.map((point) => pointCoverage(point, reply) >= MULTI_POINT_COVERED);
+    const coverages = points.map((point) => pointCoverage(point, reply));
+    const covered = coverages.map((coverage) => coverage >= MULTI_POINT_COVERED);
     const hits = covered.filter(Boolean).length;
     samples.push({
       points,
+      coverages,
       covered,
       coverage: hits / points.length,
       user,
@@ -259,19 +355,62 @@ export function measureMultiPoint(turns: MultiPointLine[][]): MultiPointProfile 
   const lastOnly = samples.filter(
     (row) => row.covered.filter(Boolean).length === 1 && row.covered[row.covered.length - 1],
   );
-  const examples = (lastOnly.length > 0 ? lastOnly : samples)
-    .slice(0, MULTI_POINT_EVIDENCE)
-    .map((row) => ({
-      user: row.user,
-      reply: row.reply,
-      ...(row.at ? { at: row.at } : {}),
-    }));
+  /**
+   * The addressed-point comparison (B4.7).
+   *
+   * Only messages with exactly one addressed point are comparable: with none,
+   * there is nothing to answer; with two, "which one" is ambiguous. For each
+   * comparable message the addressed point's coverage is compared with the
+   * mean coverage of the others, so the reply's whole attention is the ruler.
+   */
+  const address: MultiPointAddress = {
+    samples: 0,
+    informative: 0,
+    wins: 0,
+    losses: 0,
+    ties: 0,
+    lift: 0,
+  };
+  const addressedWins: MultiPointSample[] = [];
+  for (const row of samples) {
+    const addressed = row.points.map(isAddressedPoint);
+    if (addressed.filter(Boolean).length !== 1) continue;
+    address.samples += 1;
+    const index = addressed.indexOf(true);
+    const target = row.coverages[index] ?? 0;
+    const others = row.coverages.filter((_, i) => i !== index);
+    const otherMean = others.length > 0 ? others.reduce((sum, value) => sum + value, 0) / others.length : 0;
+    const diff = target - otherMean;
+    address.lift += diff;
+    if (diff > 1e-9) {
+      address.wins += 1;
+      addressedWins.push(row);
+    } else if (diff < -1e-9) {
+      address.losses += 1;
+    } else {
+      address.ties += 1;
+    }
+  }
+  address.informative = address.wins + address.losses;
+  if (address.samples > 0) address.lift /= address.samples;
+  const evidenceRows =
+    addressedSupported(address) && addressedWins.length > 0
+      ? addressedWins
+      : lastOnly.length > 0
+        ? lastOnly
+        : samples;
+  const examples = evidenceRows.slice(0, MULTI_POINT_EVIDENCE).map((row) => ({
+    user: row.user,
+    reply: row.reply,
+    ...(row.at ? { at: row.at } : {}),
+  }));
   return {
     samples: samples.length,
     coverageMedian: quantile(rates, 0.5),
     preferLast: single.length > 0 ? picks.last / single.length : 0,
     decisive: single.length,
     picks,
+    address,
     examples,
   };
 }
@@ -284,9 +423,17 @@ export function measureMultiPoint(turns: MultiPointLine[][]): MultiPointProfile 
  * so the prompt keeps the generic "pick only one" line instead of
  * inventing "usually the first/last one" from noise.
  */
-export type MultiPointPreference = "last" | "first" | "none";
+export type MultiPointPreference = "addressed" | "last" | "first" | "none";
 
 export function multiPointPreference(profile: MultiPointProfile): MultiPointPreference {
+  /*
+   * The addressed rule is tried first: it was measured with position controlled
+   * (the addressed points sit at the end of the message far more often than not,
+   * yet the coverage lift of a persona with a positional habit is a separate,
+   * stronger signal). The positional preference is still the honest fallback
+   * for a persona whose data supports that and not this.
+   */
+  if (addressedSupported(profile.address)) return "addressed";
   const positional = profile.picks.first + profile.picks.last;
   if (positional < MULTI_POINT_MIN_DECISIVE) return "none";
   const lastShare = profile.picks.last / positional;
@@ -317,6 +464,25 @@ export function normalizeMultiPoint(value: unknown): MultiPointProfile | undefin
   if (samples < 1 || !Number.isFinite(coverageMedian) || !Number.isFinite(preferLast)) {
     return undefined;
   }
+  const addressSource =
+    source.address && typeof source.address === "object"
+      ? (source.address as Record<string, unknown>)
+      : {};
+  const addressCount = (key: "samples" | "wins" | "losses" | "ties"): number => {
+    const raw = Number(addressSource[key]);
+    return Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+  };
+  const liftRaw = Number(addressSource.lift);
+  const addressWins = addressCount("wins");
+  const addressLosses = addressCount("losses");
+  const address: MultiPointAddress = {
+    samples: addressCount("samples"),
+    informative: addressWins + addressLosses,
+    wins: addressWins,
+    losses: addressLosses,
+    ties: addressCount("ties"),
+    lift: Number.isFinite(liftRaw) ? liftRaw : 0,
+  };
   const examples: MultiPointExample[] = [];
   if (Array.isArray(source.examples)) {
     for (const item of source.examples) {
@@ -330,7 +496,7 @@ export function normalizeMultiPoint(value: unknown): MultiPointProfile | undefin
       if (examples.length >= MULTI_POINT_EVIDENCE) break;
     }
   }
-  return { samples, coverageMedian, preferLast, decisive, picks, examples };
+  return { samples, coverageMedian, preferLast, decisive, picks, address, examples };
 }
 
 /**
@@ -354,11 +520,15 @@ export function mineMultiPoint(params: {
   if (!profile || profile.coverageMedian > MULTI_POINT_CANDIDATE_MAX) return [];
   const preference = multiPointPreference(profile);
   const pattern =
-    preference === "last"
-      ? copy(locale, "labels.multiPoint.preferLast")
-      : preference === "first"
-        ? copy(locale, "labels.multiPoint.preferFirst")
-        : "";
+    preference === "addressed"
+      ? locale === "en"
+        ? ADDRESSED_PATTERN.en
+        : ADDRESSED_PATTERN.zh
+      : preference === "last"
+        ? copy(locale, "labels.multiPoint.preferLast")
+        : preference === "first"
+          ? copy(locale, "labels.multiPoint.preferFirst")
+          : "";
   return [
     {
       id: idFor(preference),

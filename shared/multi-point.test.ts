@@ -3,6 +3,8 @@ import { buildXiaomanRecords } from "../server/test-fixtures/xiaoman";
 import { splitScenes, toTurns } from "./scenes";
 import {
   MULTI_POINT_MIN_DECISIVE,
+  addressedSupported,
+  isAddressedPoint,
   measureMultiPoint,
   measureMultiPointFromRows,
   mineMultiPoint,
@@ -160,6 +162,10 @@ describe("how they used to pick up one of several things", () => {
     expect(measured!.picks.last + measured!.picks.first).toBeGreaterThanOrEqual(
       MULTI_POINT_MIN_DECISIVE,
     );
+    // The fixture's three points are all statements with no 「你」: there is no
+    // addressed point to measure, so the older positional answer is claimed.
+    expect(measured!.address.samples).toBe(0);
+    expect(addressedSupported(measured!.address)).toBe(false);
   });
 
   it("mines a last-thing candidate with three examples", () => {
@@ -172,5 +178,160 @@ describe("how they used to pick up one of several things", () => {
     expect(mined[0]?.evidence.every((row) => row.snippet.includes("→") || row.snippet.includes("对方"))).toBe(
       true,
     );
+  });
+});
+
+/**
+ * B4.7 (2026-11-30): the corpus has no positional preference, but the record
+ * does keep turning to the part that is addressed to them (a question, or a
+ * "you ..." ask). These fixtures measure that, and only that: the same
+ * sentence shapes as the earlier positional fixtures so the two measurements
+ * cannot be confused with each other.
+ */
+const THREE_ADDRESSED = "1)甲甲乙乙 2)你丙丙丁丁 3)戊戊己己";
+const ADDRESSED_REPLY = "丙丙丁丁";
+const NO_POINT_REPLY = "哦哦";
+
+function addressedRows(
+  counts: Array<{ reply: string; n: number }>,
+): MultiPointLine[] {
+  const pairs: Array<{ user: string; reply: string }> = [];
+  for (const { reply, n } of counts) {
+    for (let i = 0; i < n; i++) pairs.push({ user: THREE_ADDRESSED, reply });
+  }
+  return rowsFor(pairs);
+}
+
+describe("answering the part that was addressed to them, measured rather than assumed", () => {
+  it("reads a question or a 你-line as addressed to them", () => {
+    expect(isAddressedPoint("你晚上几点回")).toBe(true);
+    expect(isAddressedPoint("周六下午你有空吗")).toBe(true);
+    expect(isAddressedPoint("您看着办")).toBe(true);
+    expect(isAddressedPoint("晚上要陪客户吃饭")).toBe(false);
+    expect(isAddressedPoint("甲甲乙乙")).toBe(false);
+  });
+
+  it("fills the addressed pattern when the reply keeps turning to the 你-point", () => {
+    const rows = addressedRows([
+      { reply: ADDRESSED_REPLY, n: 20 },
+      { reply: FIRST_REPLY, n: 5 },
+      { reply: NO_POINT_REPLY, n: 5 },
+    ]);
+    const measured = measureMultiPointFromRows(rows)!;
+    expect(measured.samples).toBe(30);
+    expect(measured.address).toEqual({
+      samples: 30,
+      informative: 25,
+      wins: 20,
+      losses: 5,
+      ties: 5,
+      lift: (20 * 0.75 - 5 * 0.5) / 30,
+    });
+    expect(addressedSupported(measured.address)).toBe(true);
+    expect(multiPointPreference(measured)).toBe("addressed");
+    const mined = mineMultiPoint({ messages: rows, locale: "zh" });
+    expect(mined).toHaveLength(1);
+    expect(mined[0]?.pattern).toBe("先接在问你、要你回应的那一件");
+    expect(mined[0]?.id).toBe("suppression-multi_point-addressed");
+    expect(mined[0]?.evidence.length).toBe(3);
+    expect(
+      mined[0]?.evidence.every((row) => row.snippet.includes(ADDRESSED_REPLY)),
+    ).toBe(true);
+    expect(mined[0]?.verified).toBe(false);
+    expect(mineMultiPoint({ messages: rows, locale: "en" })[0]?.pattern).toBe(
+      "First answer the part that asks you or calls on you.",
+    );
+  });
+
+  it("keeps the generic rule when the addressed point is picked no more often than the others", () => {
+    const rows = addressedRows([
+      { reply: ADDRESSED_REPLY, n: 10 },
+      { reply: FIRST_REPLY, n: 10 },
+      { reply: "戊戊己己", n: 10 },
+    ]);
+    const measured = measureMultiPointFromRows(rows)!;
+    expect(measured.address.wins).toBe(10);
+    expect(measured.address.losses).toBe(20);
+    expect(addressedSupported(measured.address)).toBe(false);
+    expect(multiPointPreference(measured)).toBe("none");
+    expect(mineMultiPoint({ messages: rows, locale: "zh" })[0]?.pattern).toBe(
+      "",
+    );
+  });
+
+  it("needs a floor of addressed samples before claiming the rule", () => {
+    const pairs: Array<{ user: string; reply: string }> = [];
+    for (let i = 0; i < 15; i++)
+      pairs.push({ user: THREE_ADDRESSED, reply: ADDRESSED_REPLY });
+    for (let i = 0; i < 15; i++) {
+      pairs.push({
+        user: "1)甲甲乙乙 2)丙丙丁丁 3)戊戊己己",
+        reply: NO_POINT_REPLY,
+      });
+    }
+    const measured = measureMultiPointFromRows(rowsFor(pairs))!;
+    expect(measured.address.samples).toBe(15);
+    expect(addressedSupported(measured.address)).toBe(false);
+    expect(multiPointPreference(measured)).toBe("none");
+    expect(
+      mineMultiPoint({ messages: rowsFor(pairs), locale: "zh" })[0]?.pattern,
+    ).toBe("");
+  });
+
+  it("does not let the addressed candidate outrank a strong positional habit", () => {
+    const rows = addressedRows([
+      { reply: FIRST_REPLY, n: 25 },
+      { reply: NO_POINT_REPLY, n: 5 },
+    ]);
+    const measured = measureMultiPointFromRows(rows)!;
+    expect(measured.address.losses).toBe(25);
+    expect(addressedSupported(measured.address)).toBe(false);
+    expect(multiPointPreference(measured)).toBe("first");
+    expect(mineMultiPoint({ messages: rows, locale: "zh" })[0]?.pattern).toBe(
+      "通常接第一件",
+    );
+  });
+
+  it("keeps the addressed stats in a stored profile and defaults old profiles to none", () => {
+    const normalized = normalizeMultiPoint({
+      samples: 40,
+      coverageMedian: 1 / 3,
+      preferLast: 0.5,
+      decisive: 20,
+      picks: { first: 10, last: 10, middle: 0 },
+      address: {
+        samples: 25,
+        informative: 20,
+        wins: 17,
+        losses: 3,
+        ties: 5,
+        lift: 0.3,
+      },
+      examples: [],
+    });
+    expect(normalized?.address).toEqual({
+      samples: 25,
+      informative: 20,
+      wins: 17,
+      losses: 3,
+      ties: 5,
+      lift: 0.3,
+    });
+    expect(multiPointPreference(normalized!)).toBe("addressed");
+    const legacy = normalizeMultiPoint({
+      samples: 40,
+      coverageMedian: 1 / 3,
+      preferLast: 0.5,
+      examples: [],
+    });
+    expect(legacy?.address).toEqual({
+      samples: 0,
+      informative: 0,
+      wins: 0,
+      losses: 0,
+      ties: 0,
+      lift: 0,
+    });
+    expect(multiPointPreference(legacy!)).toBe("none");
   });
 });
