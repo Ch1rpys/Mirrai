@@ -503,8 +503,21 @@ describe("the counsellor summary (C4.6)", () => {
   it("says when the theme list was capped (C4.6)", () => {
     // Twelve of forty words silently looked like the whole list.
     const words = Array.from({ length: 14 }, (_, index) => `zorblat${String.fromCharCode(97 + index)}`);
+    /**
+     * Five sightings per word on five different days.
+     *
+     * The lexicon offers a candidate on evidence a person can confirm, so
+     * the same line copied five times is one sighting, not five (B3.7 /
+     * R1: 「冰的」 reached the confirm list on one line that said it
+     * twice). This fixture gives each word its own days, so the cap is
+     * what the test is about.
+     */
     const messages = words.flatMap((word) =>
-      Array.from({ length: 5 }, () => ({ role: "user" as const, content: `${word} again` })),
+      Array.from({ length: 5 }, (_, day) => ({
+        role: "user" as const,
+        content: `${word} again, day ${day + 1}`,
+        timestamp: new Date(`2026-02-0${day + 1}T10:00:00Z`),
+      })),
     );
     const html = generateCounselorSummaryHTML(
       { ...input, messages, includeThemes: true },
