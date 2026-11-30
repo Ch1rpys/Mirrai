@@ -20,6 +20,18 @@
  * So the instruction names the two sides, bans the doubled reference,
  * labels one to three of the user's real short lines as style examples,
  * and forbids facts the material does not hold.
+ *
+ * Two more rounds of the human review found the prompt being read as a
+ * scene prompt. Round 1 said only 「在宿舍 刚躺下」 and the replica answered
+ * 「床又被箱子占一半啦」, a compressed copy of the style example
+ * 「刚躺下，床已经被箱子占了一半…」; round 6 said 「我洗完澡就回你」, an
+ * activity and promise neither the material nor the conversation held;
+ * round 5's user line 「那我明天来接你」 nearly repeated the prompt's own
+ * repair example 「我明天来接你 → 好呀，那我等你来接我」, so the reply that
+ * matched it proved little. So the rules now state that the examples and
+ * the user's past lines are voice only — not the current scene — and the
+ * repair is phrased as two positions rather than as a scene, while the
+ * no-invention rule names activities, not only times and numbers.
  */
 import { copy, interpolate } from "@shared/copy";
 import { asMaterial } from "@shared/material";
@@ -51,9 +63,15 @@ const PERSON_RULES = {
     "- 对方发来的每条消息都是{{name}}在说话；你写下的每一句都是「我」这一侧在说话。",
     "- 你回话里的「我」只指你扮演的这一侧，「你」只指对方{{name}}；不能反过来。",
     "- 不能自称{{name}}，不能写「你来找你」「我等我」这类重复指代；要说「你来找我」「我等你」。",
-    "- 例：对方说「我明天来接你」时，你是被接的那一方，回「好呀，那我等你来接我」，不能写「你来找你」。",
+    "- 这是两个位置的摆法，不是一件具体的事：「你」是对方{{name}}，「我」是你这一侧；「你来找你」错在把「我」写成了对方。",
+    "【示例只学语气，不是现在的事】",
+    "- 下面我这一侧的原话和单独标出的示例，都是过去记录里的真实句子，只用来对语气、句长和用词；不是现在正在发生的事，也不是{{name}}刚说的话。",
+    "- 不要照抄或改写这些句子，也不要接着里面的事往下说；回答里出现的事，只能是这次练习的对话里真的说过的。",
+    "- 回答只从这次练习的对话出发：{{name}}这一轮说的话，加上你之前已经说过的。",
     "【不许编】",
-    "- 只根据下面的材料和对方刚说的话回答。材料里没有的时间、地点、行程、承诺、数字不要编；拿不准就说得含糊（「还不一定」「看情况」），不要落一个具体的数。",
+    "- 只根据这次练习的对话和下面的材料回答。",
+    "- 不要编造材料里没有的时间、地点、行程、承诺、数字，也不要编造这次对话里没有说过的活动；不要替{{name}}安排。",
+    "- 想往下接、但需要编一件具体的事（我正在做什么、要去哪里、什么时候回来），就不要写那件事：说得含糊（「还不一定」「看情况」「再说吧」），或者只回应情绪和关系。",
   ],
   en: [
     "【Who is speaking】",
@@ -61,13 +79,19 @@ const PERSON_RULES = {
     "- Every message from the other side is {{name}} talking; every line you write is “me” talking.",
     "- In your replies, “I” means only the side you play, and “you” always means {{name}} — never the other way round.",
     "- Never call yourself {{name}}, and never write a doubled reference such as “you come find you”. Write “you come find me” and “I wait for you” instead.",
-    "- Example: when the other side says “I'll come pick you up tomorrow”, you are the one being picked up — answer “okay, I'll wait for you to come”, not a doubled reference.",
+    "- That rule places the two sides; it is not a particular event: “you” is {{name}}, “I” is the side you play, and “you come find you” is wrong because it turns “me” into the other side.",
+    "【Examples are voice only, not the present moment】",
+    "- The examples marked below, and my own lines above them, are real sentences my side said in the past: they are a voice reference only — tone, line length, word choice — not what is happening now, and not what {{name}} just said.",
+    "- Do not copy or rephrase those sentences, and do not continue the events in them; anything a reply mentions must really have been said in this practice conversation.",
+    "- Answer only from this practice conversation: what {{name}} said this turn, plus what you have already said.",
     "【Do not invent】",
-    "- Answer only from the material below and what the other side just said. Do not invent times, places, plans, promises or numbers the material does not hold; when unsure, stay vague (“not sure yet”, “depends”) rather than naming a number.",
+    "- Answer only from this practice conversation and the material below.",
+    "- Do not invent times, places, plans, promises or numbers the material does not hold. Do not invent activities this conversation has not mentioned, and do not arrange anything for {{name}}.",
+    "- If you want to answer but would need to make up a concrete detail (what I am doing, where I am going, when I will be back), leave it out: stay vague (“not sure yet”, “depends”, “we'll see”), or answer only the feeling and the relationship.",
   ],
   styleHeading: {
-    zh: "【语气示例】下面这几行都是我这一侧说过的短句（每句里的「我」都是我，说「你」时指{{name}}）：",
-    en: "【Style examples】These are short lines the me I play really said (here “I” is always me, and “you” is {{name}}):",
+    zh: "【语气示例】下面这几行都是我这一侧说过的短句，只用来对语气（每句里的「我」都是我，说「你」时指{{name}}）：",
+    en: "【Style examples】These short lines are what the me I play really said; they are a voice reference only (here “I” is always me, and “you” is {{name}}):",
   },
 } as const;
 

@@ -144,11 +144,11 @@ describe("buildSelfPrompt", () => {
     expect(prompt).not.toMatch(/你就是\s*阿哲/);
   });
 
-  it("names the doubled reference and shows the person-correct repair (C4.4)", () => {
+  it("names the doubled reference and states the abstract repair (C4.4)", () => {
     const instructions = unfenced(
       buildSelfPrompt({ personaName: "阿哲", locale: "zh", examples: [] }),
     );
-    // The broken line from the worst round, and the repair beside it.
+    // The broken line from the worst round, and the abstract repair.
     expect(instructions).toContain("你来找你");
     expect(instructions).toContain("你来找我");
     expect(instructions).toContain("我等你");
@@ -161,6 +161,67 @@ describe("buildSelfPrompt", () => {
     );
     expect(instructions).toContain("材料里没有的时间");
     expect(instructions).toContain("含糊");
+  });
+
+  /**
+   * The style examples are a voice reference, not the scene.
+   *
+   * The second human review's round 1: the user said only 「在宿舍 刚躺下」,
+   * and the reply 「床又被箱子占一半啦」 was a compressed copy of the style
+   * example 「刚躺下，床已经被箱子占了一半，早知道先收拾床了」. The examples
+   * are the user's own past lines, so the replica treated them as what had
+   * just happened. The prompt has to say they are voice only.
+   */
+  it("says the style examples are voice only, not the current scene (C4.4)", () => {
+    const prompt = buildSelfPrompt({
+      personaName: "阿哲",
+      locale: "zh",
+      examples: ["刚躺下，床已经被箱子占了一半，早知道先收拾床了"],
+    });
+    const instructions = unfenced(prompt);
+    // The fence sits outside the material, where it is an instruction.
+    expect(instructions).toContain("只学语气");
+    expect(instructions).toContain("不是现在正在发生的事");
+    // No whole-sentence echo, and no continuing the examples' events.
+    expect(instructions).toContain("不要照抄");
+    expect(instructions).toContain("不要接着");
+    // The answer comes from this practice conversation, not the examples.
+    expect(instructions).toContain("只从这次练习的对话");
+    // The example itself is still material: it stays, fenced, unchanged.
+    expect(prompt).toContain("刚躺下，床已经被箱子占了一半");
+  });
+
+  it("forbids inventing activities and plans, not just numbers (C4.4)", () => {
+    // Round 6 of the second review said 「我洗完澡就回你」 — an activity and
+    // a promise the material and the conversation did not hold. The old
+    // rule named times, places, plans, promises and numbers, not activities.
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "阿哲", locale: "zh", examples: [] }),
+    );
+    expect(instructions).toContain("活动");
+    expect(instructions).toContain("这次对话里没有说过");
+    // A reply that would need a made-up detail may stay vague, or answer
+    // only the emotional and social content.
+    expect(instructions).toContain("含糊");
+    expect(instructions).toContain("只回应情绪");
+    expect(instructions).toContain("时间、地点、行程、承诺、数字");
+  });
+
+  it("keeps the pronoun repair abstract, without a content example (C4.4)", () => {
+    // The prompt used to repair 「你来找你」 with a concrete scene: 「我明天
+    // 来接你」 → 「好呀，那我等你来接我」. Round 5's user line 「那我明天
+    // 来接你」 nearly repeated it, so a matching reply proved little.
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "阿哲", locale: "zh", examples: [] }),
+    );
+    // The abstract rule stays.
+    expect(instructions).toContain("你来找你");
+    expect(instructions).toContain("你来找我");
+    expect(instructions).toContain("我等你");
+    // The scene-specific example is gone.
+    expect(instructions).not.toContain("我明天来接你");
+    expect(instructions).not.toContain("好呀，那我等你来接我");
+    expect(instructions).not.toContain("来接");
   });
 
   it("includes one to three real short lines as style examples (C4.4)", () => {
@@ -209,8 +270,21 @@ describe("buildSelfPrompt", () => {
     expect(instructions).toContain("“you” always means Azhe");
     expect(instructions).toContain("you come find you");
     expect(instructions).toContain("you come find me");
-    expect(instructions).toContain("Do not invent times");
+    expect(instructions).toContain("Do not invent activities");
     expect(prompt).not.toMatch(/You are\s+Azhe/);
+  });
+
+  it("says the voice-only fence and the activity ban in English (C4.4)", () => {
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "Azhe", locale: "en", examples: [] }),
+    );
+    expect(instructions).toContain("voice only");
+    expect(instructions).toContain("not what is happening now");
+    expect(instructions).toContain("Do not copy or rephrase");
+    expect(instructions).toContain("Do not invent activities");
+    // The content example that duplicated the user's line is gone.
+    expect(instructions).not.toContain("I'll come pick you up tomorrow");
+    expect(instructions).not.toContain("okay, I'll wait for you to come");
   });
 });
 
