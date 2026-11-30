@@ -867,6 +867,7 @@ function firstPersonActionTerm(
       if (at < 0) break;
       from = at + 1;
       const before = clause.slice(0, at);
+      // i18n:allow-input — scans a clause for the Chinese pronoun, not rendered.
       const me = before.lastIndexOf("我");
       if (me < 0) continue;
       const between = before.slice(me + 1);
@@ -921,6 +922,7 @@ function personaWorkInSecondPerson(
     const at = clause.indexOf(term);
     if (at < 0) continue;
     const before = clause.slice(0, at);
+    // i18n:allow-input — scans a clause for the Chinese pronouns, not rendered.
     const you = Math.max(before.lastIndexOf("你"), before.lastIndexOf("您"));
     if (you < 0) continue;
     const between = before.slice(you + 1);

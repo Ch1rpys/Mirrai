@@ -370,7 +370,11 @@ describe("the graduation mutation", () => {
       "graduated",
       result.farewellLetter,
       true,
-      undefined,
+      {
+        kept: [],
+        letter: "猫爬架到了。等你回来，自己挑个位置。",
+        removed: ["猫爬架到了。等你回来，自己挑个位置。"],
+      },
     );
   });
 

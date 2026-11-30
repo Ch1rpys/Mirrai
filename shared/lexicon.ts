@@ -394,6 +394,7 @@ export function dropLexiconNamedForms(
  * nickname or in-joke ending in 的), so it is left to the human confirm
  * step instead of being dropped here.
  */
+// i18n:allow-input — compares one character of a candidate, not shown as copy.
 export function isLexiconGrammarForm(term: string): boolean {
   const chars = Array.from(term);
   return chars.length === 2 && chars[1] === "的";
