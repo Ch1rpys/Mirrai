@@ -50,8 +50,7 @@ const full = {
     samples: 60,
     resolution: "second",
     buckets: {
-      evening: { n: 40, mu: Math.log(40), sigma: 0.8 },
-      all: { n: 60, mu: Math.log(45), sigma: 0.8 },
+      night: { n: 40, mu: Math.log(127), sigma: 0.8, medianSec: 127 },
     },
   },
   myDelayExampleIds: [31],
@@ -70,7 +69,9 @@ describe("the mirror", () => {
     expect(screen.getByText("你回消息的快慢")).toBeInTheDocument();
     expect(screen.getByText("吵架之后先开口的")).toBeInTheDocument();
     expect(screen.getByText("每个场景谁先开口")).toBeInTheDocument();
-    expect(screen.getByText(/你回「嗯」有 6 次。其中 6 次之后，小满 的话变少了。/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/你回「嗯」有 6 次。抽到并标了情绪的下一轮共 6 次，其中 6 次被标成「疏离」。/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/你 2 次，小满 4 次/)).toBeInTheDocument();
   });
 
@@ -114,9 +115,57 @@ describe("the mirror", () => {
     };
     render(<Mirror />);
     expect(
-      screen.getByText(/你回「好。」有 8 次。其中 3 次之后，小满 的话变少了。/),
+      screen.getByText(/你回「好。」有 8 次。抽到并标了情绪的下一轮共 3 次，其中 3 次被标成「疏离」。/),
     ).toBeInTheDocument();
     expect(screen.queryByText(/量不出来/)).toBeNull();
+  });
+
+  /**
+   * The old sentence read a zero as a verdict.
+   *
+   * "其中 k 次之后，TA 的话变少了" took k from the sampled "distant"
+   * labels, so a reply whose labelled follow-ups were all warm printed
+   * "其中 0 次之后，TA 的话变少了" — a claim about their words made
+   * from a label that does not measure words. The rewrite says what was
+   * actually counted, with its denominator.
+   */
+  it("says what the labelled follow-ups were, not what was not measured", () => {
+    mirror = {
+      ...full,
+      shortReplies: [
+        { text: "还没", n: 10, nextState: { warm: 3, melancholy: 2 }, nextGapMedianSec: 38, exampleIds: [15] },
+      ],
+    };
+    render(<Mirror />);
+    expect(
+      screen.getByText(/你回「还没」有 10 次。抽到并标了情绪的下一轮共 5 次，没有一次被标成「疏离」。/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/其中 0 次之后/)).toBeNull();
+    expect(screen.queryByText(/的话变少了/)).toBeNull();
+  });
+
+  /**
+   * "Half within X" has to cover the median it describes.
+   *
+   * Math.round(127 / 60) printed "2 minutes" and called it the bound
+   * half the replies fell within; half of them took longer than that.
+   */
+  it.each([
+    [64, "1 分 4 秒"],
+    [127, "2 分 7 秒"],
+    [222, "3 分 42 秒"],
+  ])("prints the measured bound of a %ss median exactly", (medianSec, expected) => {
+    mirror = {
+      ...full,
+      myDelay: {
+        samples: 60,
+        resolution: "second",
+        buckets: { night: { n: 40, mu: Math.log(medianSec), sigma: 0.8, medianSec } },
+      },
+    };
+    render(<Mirror />);
+    expect(screen.getByText(new RegExp(`一半在 ${expected} 之内`))).toBeInTheDocument();
+    expect(screen.queryByText(/2 分钟/)).toBeNull();
   });
 
   it("does not show a block it could not measure", () => {

@@ -1962,9 +1962,13 @@ export const zh = {
     empty: "记录还太少，量不出来。",
     example: "在记录里看",
     seconds: "{{n}} 秒",
-    minutes: "{{n}} 分钟",
+    minutesSeconds: "{{m}} 分 {{s}} 秒",
     shortTitle: "你常回的短句",
-    shortLine: "你回「{{text}}」有 {{n}} 次。其中 {{k}} 次之后，{{name}} 的话变少了。",
+    // The follow-up counts come from the sampled, labelled next turns, so
+    // the sentence names that denominator. "k 次之后 TA 的话变少了" read the
+    // "distant" label as a statement about word count; it is not one.
+    shortLine: "你回「{{text}}」有 {{n}} 次。抽到并标了情绪的下一轮共 {{samples}} 次，其中 {{k}} 次被标成「疏离」。",
+    shortLineNoDistant: "你回「{{text}}」有 {{n}} 次。抽到并标了情绪的下一轮共 {{samples}} 次，没有一次被标成「疏离」。",
     // No emotion labels followed the reply, so the follow-up half is not a measurement.
     shortNoLabels: "你回「{{text}}」有 {{n}} 次。后面还没有情绪标注，量不出来。",
     goingShortTitle: "你也有突然变短的时候",

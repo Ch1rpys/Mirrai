@@ -2,7 +2,7 @@ import { useParams, useLocation } from "wouter";
 import { ArrowLeft } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { useLocale } from "@/contexts/LocaleContext";
-import { normalizeMirror } from "@shared/mirror";
+import { normalizeMirror, durationParts } from "@shared/mirror";
 import { DELAY_BANDS, DELAY_BUCKET_MIN, delayQuantiles } from "@shared/reply-delay";
 import PageLoader from "@/components/PageLoader";
 import NotFound from "@/pages/NotFound";
@@ -53,10 +53,19 @@ export default function Mirror() {
     evening: t("profile.delayEvening"),
   } as const;
 
+  /**
+   * A bound, not a rounded-down number.
+   *
+   * The line says "half within X", so X has to cover the measured median
+   * (127 s printed as "2 minutes" was a claim the record did not make).
+   * `durationParts` rounds up; the page shows the exact minutes and
+   * seconds so the sentence stays true.
+   */
   function duration(seconds: number): string {
-    return seconds >= 60
-      ? t("mirror.minutes", { n: Math.round(seconds / 60) })
-      : t("mirror.seconds", { n: Math.round(seconds) });
+    const parts = durationParts(seconds);
+    return parts.minutes > 0
+      ? t("mirror.minutesSeconds", { m: parts.minutes, s: parts.seconds })
+      : t("mirror.seconds", { n: parts.seconds });
   }
 
   const exampleLink = (id: number) => (
@@ -98,12 +107,18 @@ export default function Mirror() {
                 <div key={entry.text} className="text-sm leading-relaxed text-foreground/90">
                   <p>
                     {entry.followUp.available
-                      ? t("mirror.shortLine", {
-                          text: entry.text,
-                          n: entry.n,
-                          k: entry.nextState.distant ?? 0,
-                          name,
-                        })
+                      ? (entry.nextState.distant ?? 0) > 0
+                        ? t("mirror.shortLine", {
+                            text: entry.text,
+                            n: entry.n,
+                            k: entry.nextState.distant ?? 0,
+                            samples: entry.followUp.samples,
+                          })
+                        : t("mirror.shortLineNoDistant", {
+                            text: entry.text,
+                            n: entry.n,
+                            samples: entry.followUp.samples,
+                          })
                       : t("mirror.shortNoLabels", { text: entry.text, n: entry.n })}
                   </p>
                   <div className="mt-0.5 flex gap-2">{entry.exampleIds.slice(0, 3).map(exampleLink)}</div>

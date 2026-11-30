@@ -417,6 +417,73 @@ describe("the counsellor summary (C4.6)", () => {
     expect(html).toContain("深夜 0–5 点来的 1/5 条");
   });
 
+  /**
+   * The safety section printed the database's enum ids.
+   *
+   * The page is for a person to read: it said "crisis: 1", the internal
+   * English id of the event type, on a Chinese page. The ids stay in the
+   * database; the page prints words.
+   */
+  it("prints safety-event types in words, not enum ids (C4.6)", () => {
+    const safetyCounts = {
+      crisis: 1,
+      usage: 2,
+      dependency: 1,
+      graduation_trajectory: 1,
+      distress: 1,
+    };
+    const zhHtml = generateCounselorSummaryHTML({ ...input, safetyCounts }, "zh");
+    expect(zhHtml).toContain("危机信号: 1");
+    expect(zhHtml).toContain("使用强度: 2");
+    expect(zhHtml).toContain("依赖倾向: 1");
+    expect(zhHtml).toContain("情感轨迹: 1");
+    expect(zhHtml).toContain("状态不好的迹象: 1");
+    expect(zhHtml).not.toContain("crisis:");
+    expect(zhHtml).not.toContain("graduation_trajectory:");
+
+    const enHtml = generateCounselorSummaryHTML({ ...input, safetyCounts }, "en");
+    expect(enHtml).toContain("A crisis signal: 1");
+    expect(enHtml).toContain("Conversation intensity: 2");
+    expect(enHtml).not.toContain("crisis:");
+  });
+
+  /**
+   * An empty page has to say what it is empty of.
+   *
+   * The summary counts only what happened inside the app; the imported
+   * chat records are not in it by design. On a machine whose records are
+   * all imported, every section read "没有记录", which a reader could
+   * take as "this person has no records" instead of "this page counts a
+   * narrower thing".
+   */
+  it("tells an empty page what it does and does not count (C4.6)", () => {
+    const empty = {
+      ...input,
+      moods: [],
+      weeks: [],
+      checkins: [],
+      events: [],
+      safetyCounts: {},
+      messages: [],
+    };
+    const zhHtml = generateCounselorSummaryHTML(empty, "zh");
+    expect(zhHtml).toContain("不包含导入的聊天记录");
+    expect(zhHtml).toContain("它不是诊断");
+    expect(zhHtml).not.toMatch(/https?:\/\//);
+    expect(zhHtml).not.toContain("消息里的哨兵串");
+
+    const enHtml = generateCounselorSummaryHTML(empty, "en");
+    expect(enHtml).toContain("imported chat records are not included");
+    expect(enHtml).toContain("not a diagnosis");
+    expect(enHtml).not.toMatch(/https?:\/\//);
+
+    // A page with something on it is not the empty state.
+    const filled = generateCounselorSummaryHTML(input, "zh");
+    expect(filled).not.toContain("不包含导入的聊天记录");
+    expect(filled).toContain("不是诊断");
+    expect(filled).not.toContain("crisis:");
+  });
+
   it("says when the theme list was capped (C4.6)", () => {
     // Twelve of forty words silently looked like the whole list.
     const words = Array.from({ length: 14 }, (_, index) => `zorblat${String.fromCharCode(97 + index)}`);

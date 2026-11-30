@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildXiaomanRecords } from "../server/test-fixtures/xiaoman";
 import { splitScenes } from "./scenes";
-import { measureMirror, normalizeMirror } from "./mirror";
+import { durationParts, measureMirror, normalizeMirror } from "./mirror";
 import { buildSystemPrompt } from "../server/_core/persona-utils";
 
 /**
@@ -132,6 +132,27 @@ describe("measureMirror", () => {
 
   it("is absent when the record is too short", () => {
     expect(measureMirror(rows().slice(0, 30))).toBeNull();
+  });
+
+  /**
+   * The delay line says "half within X".
+   *
+   * It used to round the measured median to whole minutes, so a 127 s
+   * median printed "2 minutes" and claimed the half of the replies that
+   * took longer than two minutes did not exist. The bound has to cover
+   * the median; the page then prints exact minutes and seconds.
+   */
+  it("covers a measured delay instead of rounding it down", () => {
+    expect(durationParts(64)).toEqual({ minutes: 1, seconds: 4 });
+    expect(durationParts(127)).toEqual({ minutes: 2, seconds: 7 });
+    expect(durationParts(222)).toEqual({ minutes: 3, seconds: 42 });
+    // The median of an even number of gaps can be fractional; it rounds
+    // up, never down, so the printed bound stays true.
+    expect(durationParts(127.5)).toEqual({ minutes: 2, seconds: 8 });
+    expect(durationParts(45.2)).toEqual({ minutes: 0, seconds: 46 });
+    expect(durationParts(59.2)).toEqual({ minutes: 1, seconds: 0 });
+    expect(durationParts(60)).toEqual({ minutes: 1, seconds: 0 });
+    expect(durationParts(0)).toEqual({ minutes: 0, seconds: 0 });
   });
 
   it("never reaches the prompt", () => {

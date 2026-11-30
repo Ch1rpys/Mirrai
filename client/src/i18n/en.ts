@@ -1955,9 +1955,14 @@ export const en = {
     empty: "There is not enough record to measure this yet.",
     example: "See it in the record",
     seconds: "{{n}}s",
-    minutes: "{{n}} min",
+    minutesSeconds: "{{m}} min {{s}}s",
     shortTitle: "The short replies you repeat",
-    shortLine: "You replied “{{text}}” {{n}} times. After {{k}} of them, {{name}} said less.",
+    // The follow-up counts come from the sampled, labelled next turns, so
+    // the sentence names that denominator. “After k of them, {{name}} said
+    // less” read the “distant” label as a statement about word count; it is
+    // not one.
+    shortLine: "You replied “{{text}}” {{n}} times. Of the {{samples}} next turns that were sampled and labelled with an emotion, {{k}} were labelled “distant”.",
+    shortLineNoDistant: "You replied “{{text}}” {{n}} times. Of the {{samples}} next turns that were sampled and labelled with an emotion, none was labelled “distant”.",
     // No emotion labels followed the reply, so the follow-up half is not a measurement.
     shortNoLabels: "You replied “{{text}}” {{n}} times. Nothing after it has an emotion label yet, so that cannot be measured.",
     goingShortTitle: "The stretches where you went short",

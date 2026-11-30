@@ -730,6 +730,16 @@ const COUNSELOR_COPY = {
     range30: "最近 30 天",
     range90: "最近 90 天",
     rangeAll: "全部",
+    /**
+     * The empty page's scope note.
+     *
+     * The summary counts what happened inside the app. Imported chat
+     * records are not in it, so on a machine whose records are all
+     * imported every section read "没有记录" — which a reader could take
+     * as "this person has no records" rather than "this page counts a
+     * narrower thing".
+     */
+    emptyScope: "这一页只统计应用内的打卡、来访、关系事件和安全事件，不包含导入的聊天记录。这里的「没有记录」只说明这些项目为空，不代表你的记录里什么都没有。",
   },
   en: {
     title: "One-page summary for a counsellor",
@@ -756,8 +766,35 @@ const COUNSELOR_COPY = {
     range30: "The last 30 days",
     range90: "The last 90 days",
     rangeAll: "All of it",
+    // See the Chinese entry: the empty page says what it counts.
+    emptyScope: "This page counts only in-app check-ins, visits, relationship events and safety events; imported chat records are not included. “Nothing recorded” here means these sections are empty, not that you have no records at all.",
   },
 } as const;
+
+/**
+ * The safety-event types in words.
+ *
+ * The database stores enum ids (`crisis`, `graduation_trajectory`, …).
+ * The page printed them as-is, so a Chinese reader of a Chinese summary
+ * saw "crisis: 1". The words are the same ones the safety panel uses, so
+ * the two pages name the same event the same way.
+ */
+const COUNSELOR_SAFETY_TYPE_LABELS: Record<ExportLocale, Record<string, string>> = {
+  zh: {
+    crisis: "危机信号",
+    usage: "使用强度",
+    dependency: "依赖倾向",
+    graduation_trajectory: "情感轨迹",
+    distress: "状态不好的迹象",
+  },
+  en: {
+    crisis: "A crisis signal",
+    usage: "Conversation intensity",
+    dependency: "A dependency signal",
+    graduation_trajectory: "Emotional trajectory",
+    distress: "A sign they were not doing well",
+  },
+};
 
 export interface CounselorWeek {
   start: string;
@@ -864,9 +901,13 @@ export function generateCounselorSummaryHTML(
     // an event from New Year's Eve in New York under New Year's Day.
     `<li>${escapeHtml(zonedDateKey(event.happenedAt, input.timezone))} · ${escapeHtml(event.title)}</li>`,
   );
+  const safetyLabels = COUNSELOR_SAFETY_TYPE_LABELS[locale];
   const safetyRows = Object.entries(input.safetyCounts)
     .filter(([, n]) => n > 0)
-    .map(([type, n]) => `<li>${escapeHtml(type)}: ${n}</li>`);
+    // The stored ids are internal; the page prints the words a person
+    // reads, falling back to the id only for a type this build does not
+    // know.
+    .map(([type, n]) => `<li>${escapeHtml(safetyLabels[type] ?? type)}: ${n}</li>`);
   const themeCandidates = input.includeThemes
     ? collectLexiconCandidates(
         input.messages
@@ -897,11 +938,32 @@ export function generateCounselorSummaryHTML(
       )
     : [];
 
+  /**
+   * The empty page's scope note (C4.6).
+   *
+   * On a machine whose records are imported chats, every section says
+   * "nothing recorded" because this page counts only what happened in
+   * the app. Without saying so, the page reads as "this person has no
+   * records", which is false and would mislead the reader it is for.
+   */
+  const empty =
+    moodCount === 0 &&
+    input.weeks.length === 0 &&
+    input.checkins.length === 0 &&
+    input.events.length === 0 &&
+    safetyRows.length === 0 &&
+    themes.length === 0 &&
+    journalRows.length === 0;
+  const scopeNote = empty
+    ? `<p class="section-note">${escapeHtml(copy.emptyScope)}</p>`
+    : "";
+
   const section = (title: string, body: string) =>
     body ? `<section><h2>${escapeHtml(title)}</h2>${body}</section>` : "";
 
   const body = [
     `<p>${escapeHtml(copy.range)}: ${escapeHtml(rangeLabel)}</p>`,
+    scopeNote,
     section(copy.moods, moodSection),
     section(
       copy.weeks,
@@ -947,6 +1009,7 @@ export function generateCounselorSummaryHTML(
   h2 { font-size: 1.05rem; margin-top: 1.5rem; border-bottom: 1px solid #ddd; padding-bottom: 0.25rem; }
   ul { padding-left: 1.2rem; }
   .date { color: #888; font-size: 0.8rem; margin-bottom: 0; }
+  .section-note { color: #555; font-size: 0.85rem; }
   footer { margin-top: 2.5rem; border-top: 1px solid #ddd; padding-top: 0.75rem; color: #666; font-size: 0.85rem; }
   @media print { body { margin: 0; } }
 </style>

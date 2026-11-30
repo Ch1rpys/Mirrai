@@ -109,6 +109,20 @@ function medianOrNull(values: number[]): number | null {
     : sorted[middle];
 }
 
+/**
+ * A measured duration, rounded up to whole seconds and split.
+ *
+ * The delay line says "half within X", so X may not be shorter than the
+ * median it describes: 127 s rounded down to whole minutes printed
+ * "2 minutes" and claimed the longer half did not exist. The seconds are
+ * covered (`Math.ceil`) and the page prints the exact minutes and
+ * seconds, so the bound is always true.
+ */
+export function durationParts(seconds: number): { minutes: number; seconds: number } {
+  const covered = Number.isFinite(seconds) && seconds > 0 ? Math.ceil(seconds) : 0;
+  return { minutes: Math.floor(covered / 60), seconds: covered % 60 };
+}
+
 /** The follow-up evidence for a short reply, from its labelled samples. */
 function followUpFrom(samples: number): MirrorFollowUp {
   return samples > 0
