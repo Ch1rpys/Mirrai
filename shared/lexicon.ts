@@ -382,6 +382,28 @@ export function dropLexiconNamedForms(
   );
 }
 
+/**
+ * Whether a term is a one-character stem plus the attributive particle 的.
+ *
+ * 的 turns whatever precedes it into a modifier: 你的 / 我的 are possessive
+ * pronouns, 牛的 is the colloquial "awesome", 冰的 the ordinary drink word.
+ * Any single-character stem can take 的, so the pair is grammar either of
+ * these two can produce, not a phrase only they share, and the confirm
+ * list must not ask the user (or the model) to confirm grammar (B3.7,
+ * third review). A two-character stem plus 的 can be lexicalised (a whole
+ * nickname or in-joke ending in 的), so it is left to the human confirm
+ * step instead of being dropped here.
+ */
+export function isLexiconGrammarForm(term: string): boolean {
+  const chars = Array.from(term);
+  return chars.length === 2 && chars[1] === "的";
+}
+
+/** Drop the 的 grammar forms from the confirm-list candidates. */
+export function dropLexiconGrammarForms(candidates: LexiconCandidate[]): LexiconCandidate[] {
+  return candidates.filter((row) => !isLexiconGrammarForm(row.term));
+}
+
 function whoOf(them: number, me: number): LexiconWho {
   const total = them + me;
   if (total <= 0) return "both";
@@ -507,20 +529,58 @@ export function isLexiconWho(value: unknown): value is LexiconWho {
 }
 
 /**
+ * What the caller wants the merge to know about this run.
+ *
+ * The editor re-mines over the list it already stored, so the merge has
+ * to know which candidates the current sieve still offers (B3.7, third
+ * review). The distillation path passes a whole persona and leaves this
+ * out, keeping the older contract where only verified rows survive.
+ */
+export interface MergeLexiconOptions {
+  /**
+   * The terms the current confirm-list sieve still offers.
+   *
+   * With this set, an unverified machine row outside it is stale: the
+   * ordinary / evidence / named-form / 的-grammar sieve has moved past
+   * it, so it leaves the confirm list on the re-mine instead of waiting
+   * for a full re-distillation or a manual reject. Rows the user
+   * confirmed stay, and rows the user typed stay too — the sieve is for
+   * machine candidates, not for the user's own words. A row whose term
+   * this run tagged is rebuilt from this run's count and evidence.
+   */
+  currentTerms?: Iterable<string>;
+}
+
+/**
  * Confirmed entries survive a re-run. Rejected terms stay gone.
+ *
+ * A re-mine (the editor's route) also passes `currentTerms`: a stale,
+ * unverified candidate the sieve no longer offers is dropped there
+ * (B3.7, third review).
  */
 export function mergeLexicon(
   previous: unknown,
   mined: unknown,
   rejectedKeys: string[] = [],
+  options: MergeLexiconOptions = {},
 ): LexiconEntry[] {
-  const confirmed = normalizeLexicon(previous).filter((row) => row.verified);
-  const confirmedTerms = new Set(confirmed.map((row) => row.term));
+  const current = options.currentTerms ? new Set(options.currentTerms) : undefined;
+  const minedRows = normalizeLexicon(mined);
+  const minedTerms = new Set(minedRows.map((row) => row.term));
+  const kept = normalizeLexicon(previous).filter((row) => {
+    if (row.verified) return true;
+    if (!current) return false;
+    if (row.source === "manual") return true;
+    // A candidate this run re-tagged is rebuilt below from this run's
+    // count and evidence instead of keeping the old row.
+    return current.has(row.term) && !minedTerms.has(row.term);
+  });
+  const keptTerms = new Set(kept.map((row) => row.term));
   const rejected = new Set(rejectedKeys);
-  const fresh = normalizeLexicon(mined).filter(
-    (row) => !confirmedTerms.has(row.term) && !rejected.has(lexiconRejectedKey(row.term)),
+  const fresh = minedRows.filter(
+    (row) => !keptTerms.has(row.term) && !rejected.has(lexiconRejectedKey(row.term)),
   );
-  return [...confirmed, ...fresh];
+  return [...kept, ...fresh];
 }
 
 /**

@@ -3,6 +3,7 @@ import {
   collectLexiconCandidates,
   dropLexiconFragments,
   groupLexiconEntries,
+  isLexiconGrammarForm,
   mergeLexicon,
   renderLexicon,
   type LexiconEntry,
@@ -411,6 +412,70 @@ describe("counting the private lexicon", () => {
     expect(termsSentToModel(invoke)).not.toContain("冰的");
   });
 
+  it("does not offer a one-character stem plus 的 (你的 / 我的 / 牛的), B3.7 REVIEW3", async () => {
+    /**
+     * The third review found 你的 / 我的 / 牛的 still in 顾言's candidate
+     * list. 的 turns a one-character stem into a modifier — a possessive
+     * pronoun (你的 / 我的), or the colloquial 牛的 "awesome" — so the
+     * pair is grammar either of these two could say, not a phrase only
+     * they use. The counting stage sees it; the confirm-list sieve must
+     * not offer it to the model or to the person.
+     */
+    const lines = [
+      "这是你的 别拿错了",
+      "你的 放桌上了",
+      "对 是你的",
+      "那个是我的 别动",
+      "我的 在包里",
+      "对 是我的",
+      "牛的 这波稳",
+      "真牛的 笑死",
+      "牛的 太牛了",
+    ];
+    const rows = [
+      ...lines.flatMap((content, index) =>
+        [0, 1].map((repeat) => ({
+          role: (index + repeat) % 2 === 0 ? ("user" as const) : ("assistant" as const),
+          content,
+          kind: "text",
+          timestamp: new Date(Date.UTC(2026, 7, 1 + index * 2 + repeat)),
+        })),
+      ),
+      // A genuine private word is still offered, so the test also shows the
+      // material is sent for the rest (the rule is not "drop everything").
+      ...Array.from({ length: 6 }, (_, i) => ({
+        role: "assistant" as const,
+        content: "又咕咕了",
+        kind: "text",
+        timestamp: new Date(Date.UTC(2026, 7, 1 + i)),
+      })),
+    ];
+    const counted = collectLexiconCandidates(rows).map((row) => row.term);
+    for (const term of ["你的", "我的", "牛的"]) expect(counted, term).toContain(term);
+    const invoke = vi.fn(async () =>
+      JSON.stringify(["你的", "我的", "牛的"].map((term) => ({ term, gloss: "" }))),
+    );
+    const mined = await mineLexicon({ personaId: 1, userId: 1, records: rows, invoke });
+    expect(mined).toEqual([]);
+    const sent = termsSentToModel(invoke);
+    for (const term of ["你的", "我的", "牛的"]) expect(sent, term).not.toContain(term);
+    expect(sent).toContain("咕咕");
+  });
+
+  it("treats only a one-character stem as the 的 grammar form (B3.7 REVIEW3)", () => {
+    expect(isLexiconGrammarForm("你的")).toBe(true);
+    expect(isLexiconGrammarForm("我的")).toBe(true);
+    expect(isLexiconGrammarForm("牛的")).toBe(true);
+    // 冰的 is a one-character stem too; it is already ordinary through the
+    // everyday list and stays out either way.
+    expect(isLexiconGrammarForm("冰的")).toBe(true);
+    // A two-character stem + 的 can be a lexical phrase, so the human
+    // confirm step keeps it rather than this rule.
+    expect(isLexiconGrammarForm("要得的")).toBe(false);
+    expect(isLexiconGrammarForm("宝宝")).toBe(false);
+    expect(isLexiconGrammarForm("要得")).toBe(false);
+  });
+
   it("folds a longer form and the shorter one it contains into one confirm row", () => {
     /**
      * The 8% rule keeps 要得 and 要得嘛 as two entries on purpose — they
@@ -471,6 +536,116 @@ describe("counting the private lexicon", () => {
     );
     expect(merged.map((row) => row.term)).toEqual(["咕咕"]);
     expect(merged[0]?.gloss).toBe("放鸽子");
+  });
+
+  it("drops a stale unverified row on a re-mine but keeps one the sieve still offers", () => {
+    /**
+     * The third review's follow-up: a stored, unverified candidate the
+     * current sieve no longer offers must leave the confirm list on the
+     * editor's re-mine, not wait for a full re-distillation or a manual
+     * reject. A candidate the sieve still offers stays — a model run that
+     * tags nothing must not wipe it.
+     */
+    const row = (term: string, verified: boolean, count: number): LexiconEntry => ({
+      id: `id-${term}`,
+      term,
+      gloss: "我们的说法",
+      who: "them",
+      count,
+      evidence: [],
+      source: "auto",
+      verified,
+    });
+    const confirmed = row("宝宝", true, 257);
+    const stale = row("冰的", false, 16);
+    const stillOffered = row("咕咕", false, 15);
+    const merged = mergeLexicon([confirmed, stale, stillOffered], [], [], {
+      currentTerms: ["咕咕"],
+    });
+    expect(merged.map((item) => item.term)).toEqual(["宝宝", "咕咕"]);
+    expect(merged[1]).toMatchObject({ count: 15, verified: false });
+    // This run's own tags replace the old row's count and evidence.
+    const refreshed = mergeLexicon(
+      [stillOffered],
+      [{ ...stillOffered, id: "auto-new", count: 20, gloss: "重新数出来的" }],
+      [],
+      { currentTerms: ["咕咕"] },
+    );
+    expect(refreshed).toHaveLength(1);
+    expect(refreshed[0]).toMatchObject({ term: "咕咕", count: 20, gloss: "重新数出来的" });
+    // The distillation path leaves currentTerms out and keeps its old
+    // contract: a re-run keeps only the confirmed rows plus this run's tags.
+    expect(mergeLexicon([confirmed, stale, stillOffered], []).map((item) => item.term)).toEqual([
+      "宝宝",
+    ]);
+  });
+
+  it("drops a stored unverified 冰的 on a re-mine and keeps the confirmed 宝宝", async () => {
+    /**
+     * The exact follow-up the third review left: 顾言's stored list still
+     * holds a bare 冰的 (verified: false), and the editor's mine button
+     * kept it. Re-mining over the stored list with the current records
+     * drops it (the sieve no longer offers it) and keeps a word the user
+     * already confirmed, even though this run's records never say it.
+     */
+    const stored: LexiconEntry[] = [
+      {
+        id: "auto-baobao",
+        term: "宝宝",
+        gloss: "互相的昵称",
+        who: "them",
+        count: 257,
+        evidence: [{ snippet: "宝宝 我喜欢你" }],
+        source: "auto",
+        verified: true,
+      },
+      {
+        id: "auto-bingde",
+        term: "冰的",
+        gloss: "冬天反复互呛的饮品梗",
+        who: "both",
+        count: 16,
+        firstAt: "2025-12-20T06:42:03.000Z",
+        evidence: [{ at: "2025-12-20T06:42:03.000Z", snippet: "冰的 冬天冰的" }],
+        source: "auto",
+        verified: false,
+      },
+    ];
+    const invoke = vi.fn(async () => JSON.stringify([{ term: "咕咕", gloss: "放鸽子" }]));
+    const mined = await mineLexicon({
+      personaId: 1,
+      userId: 1,
+      records: guguRows(),
+      previous: stored,
+      invoke,
+    });
+    const terms = mined.map((item) => item.term);
+    expect(terms).toContain("宝宝");
+    expect(terms).toContain("咕咕");
+    expect(terms).not.toContain("冰的");
+    expect(mined.find((item) => item.term === "宝宝")).toMatchObject({
+      gloss: "互相的昵称",
+      verified: true,
+    });
+    // A word the sieve still offers keeps its unverified row even when the
+    // model tags nothing this run.
+    const quiet = vi.fn(async () => JSON.stringify([]));
+    const kept = await mineLexicon({
+      personaId: 1,
+      userId: 1,
+      records: guguRows(),
+      previous: [
+        {
+          ...stored[0]!,
+          id: "auto-gugu",
+          term: "咕咕",
+          verified: false,
+        },
+      ],
+      invoke: quiet,
+    });
+    expect(kept.map((item) => item.term)).toContain("咕咕");
+    expect(kept.find((item) => item.term === "咕咕")?.verified).toBe(false);
   });
 });
 

@@ -7745,33 +7745,41 @@ export const appRouter = router({
         return await withPersonaDataLock(input.personaId, async () => {
           const persona = await getPersonaById(input.personaId, ctx.user.id);
           if (!persona) throw new TRPCError({ code: "NOT_FOUND" });
+          const data = (persona.personaData as any) || {};
+          const existing = normalizeLexicon(data.lexicon);
+          const rejectedKeys: string[] = (
+            Array.isArray(data.rejectedFeedbackKeys) ? data.rejectedFeedbackKeys : []
+          ).filter((key: unknown): key is string => typeof key === "string");
           // mineLexicon reads every text line through iterateRecords.
           // The newest-20k helper would drop private words that only
           // appear earlier than that page.
-          const mined = await mineLexicon({
+          //
+          // A re-mine re-applies the current sieve to the stored list it
+          // merges into (B3.7, third review): an unverified candidate the
+          // evidence / ordinary / named-form sieve no longer offers leaves
+          // the confirm list here, instead of staying until a full
+          // re-distillation or a manual reject. The rows the user
+          // confirmed stay.
+          const entries = await mineLexicon({
             personaId: input.personaId,
             userId: ctx.user.id,
             locale: input.locale,
+            previous: existing,
+            rejectedKeys,
           });
-          if (!mined.length) {
-            return { entries: [], hint: copy(input.locale, "labels.lexicon.minedNone") };
-          }
-          const data = (persona.personaData as any) || {};
-          const existing = normalizeLexicon(data.lexicon);
           const known = new Set(existing.map((row) => row.term));
-          const rejected = new Set(
-            (Array.isArray(data.rejectedFeedbackKeys) ? data.rejectedFeedbackKeys : []).filter(
-              (key: unknown): key is string => typeof key === "string",
-            ),
-          );
-          const fresh = mined.filter(
-            (row) => !known.has(row.term) && !rejected.has(lexiconRejectedKey(row.term)),
-          );
-          const entries = normalizeLexicon([...existing, ...fresh]);
-          await updatePersona(input.personaId, ctx.user.id, {
-            personaData: { ...data, lexicon: entries },
-          });
-          return { entries: fresh, hint: copy(input.locale, "labels.lexicon.mine") };
+          const fresh = entries.filter((row) => !known.has(row.term));
+          const hint = fresh.length
+            ? copy(input.locale, "labels.lexicon.mine")
+            : copy(input.locale, "labels.lexicon.minedNone");
+          // Only write when the sieve actually changed the stored list, so
+          // a model that could not be reached leaves it untouched.
+          if (JSON.stringify(entries) !== JSON.stringify(existing)) {
+            await updatePersona(input.personaId, ctx.user.id, {
+              personaData: { ...data, lexicon: entries },
+            });
+          }
+          return { entries: fresh, hint };
         });
       }),
     save: protectedProcedure

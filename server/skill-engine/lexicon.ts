@@ -12,8 +12,10 @@ import { resolveProviderForUser } from "../llm/user-provider";
 import { copy, type Locale } from "@shared/copy";
 import {
   collectLexiconCandidates,
+  dropLexiconGrammarForms,
   dropLexiconNamedForms,
   lexiconWho,
+  mergeLexicon,
   normalizeLexicon,
   type LexiconCandidate,
   type LexiconEntry,
@@ -38,6 +40,19 @@ export interface MineLexiconParams {
    * person cards below.
    */
   excludeForms?: string[];
+  /**
+   * The stored list this run merges into (B3.7, third review).
+   *
+   * The editor's mine button re-mines over what is already stored. With
+   * this passed, a stale unverified machine candidate — one the current
+   * evidence / ordinary / named-form / 的-grammar sieve no longer offers
+   * — is dropped from the returned confirm list, while the rows the user
+   * confirmed (and typed) stay. The distillation pipeline leaves both
+   * this and `rejectedKeys` out: it merges into the whole persona itself.
+   */
+  previous?: LexiconEntry[];
+  /** Rejected terms stay out of the returned list, as on the pipeline path. */
+  rejectedKeys?: string[];
 }
 
 function dbFn(name: string): ((...args: never[]) => unknown) | undefined {
@@ -144,12 +159,21 @@ export async function mineLexicon(params: MineLexiconParams): Promise<LexiconEnt
    * once at one instant — however many times the import counted it — is
    * not two example lines, so it is not offered for confirmation. The
    * frequency lists keep the loose behaviour.
+   *
+   * A one-character stem plus 的 (你的 / 我的 / 牛的) is the grammar of
+   * the language, not a phrase only these two use (B3.7, third review).
    */
-  const candidates = dropLexiconNamedForms(
-    collectLexiconCandidates(rows, { requireDistinctEvidence: true }),
-    excluded,
+  const candidates = dropLexiconGrammarForms(
+    dropLexiconNamedForms(
+      collectLexiconCandidates(rows, { requireDistinctEvidence: true }),
+      excluded,
+    ),
   );
-  if (!candidates.length) return [];
+  /**
+   * Nothing to count this run: keep the stored list instead of emptying
+   * it. A failed record read must not wipe the user's confirm list.
+   */
+  if (!candidates.length) return normalizeLexicon(params.previous ?? []);
 
   let answer = "";
   const messages: LLMMessage[] = [
@@ -167,7 +191,7 @@ export async function mineLexicon(params: MineLexiconParams): Promise<LexiconEnt
         userId: params.userId,
         providerName: params.providerName,
       });
-      if (!provider) return [];
+      if (!provider) return normalizeLexicon(params.previous ?? []);
       answer = await llmService.invokeWithProvider(provider, {
         usage: { userId: params.userId, personaId: params.personaId ?? null },
         messages,
@@ -176,7 +200,9 @@ export async function mineLexicon(params: MineLexiconParams): Promise<LexiconEnt
     }
   } catch (error) {
     console.warn("[Lexicon] The model could not be reached; no words were mined:", error);
-    return [];
+    // A re-mine that could not ask the model leaves the stored list alone:
+    // only a completed sieve run may drop a stale candidate.
+    return normalizeLexicon(params.previous ?? []);
   }
 
   const allowed = new Set(candidates.map((row) => row.term));
@@ -188,5 +214,12 @@ export async function mineLexicon(params: MineLexiconParams): Promise<LexiconEnt
     if (!candidate) continue;
     out.push(toEntry(candidate, item.gloss));
   }
-  return normalizeLexicon(out);
+  /**
+   * The editor's re-mine merges into the stored list (B3.7, third
+   * review): a stale unverified candidate the sieve no longer offers
+   * leaves the confirm list here, and the words the user confirmed stay.
+   */
+  return mergeLexicon(params.previous ?? [], out, params.rejectedKeys ?? [], {
+    currentTerms: candidates.map((row) => row.term),
+  });
 }
