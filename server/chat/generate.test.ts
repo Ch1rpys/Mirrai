@@ -757,6 +757,228 @@ describe("the shared generation path", () => {
     expect(plan.sampledAct).toBeNull();
     expect(plan.layersUsed).not.toContain("actClusters");
     expect(prompt).not.toContain(copy("zh", "prompt.actClustersHeading"));
+    expect(prompt).not.toContain(copy("zh", "prompt.actClustersGuide"));
+  });
+
+  /**
+   * B4.2: the block under the action is not a list to imitate word for
+   * word. The model was shown the original lines and nothing told it what
+   * to do with them, so "more of the same" was as likely as "this tone,
+   * different words". The usage line says which one.
+   */
+  it("puts one usage line under the original lines inside the cluster fence (B4.2)", async () => {
+    const plan = await planTurn({
+      persona: personaWithTeaseClusters(),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "clusters:guide",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    const heading = copy("zh", "prompt.actClustersHeading");
+    const guide = copy("zh", "prompt.actClustersGuide");
+    const teaseLines = teaseClusterLines();
+    expect(plan.sampledAct).toBe("tease");
+    expect(prompt).toContain(guide);
+    /**
+     * The usage line sits with the original lines, inside the fence: the
+     * block below the heading is the material, and the guide is what the
+     * model is told to do with that material. The heading stays outside.
+     */
+    const headingAt = prompt.indexOf(heading);
+    const guideAt = prompt.indexOf(guide);
+    const fenceOpen = prompt.lastIndexOf("<persona_data>", guideAt);
+    const fenceClose = prompt.indexOf("</persona_data>", guideAt);
+    expect(headingAt).toBeGreaterThanOrEqual(0);
+    expect(guideAt).toBeGreaterThan(headingAt);
+    expect(fenceOpen).toBeGreaterThan(headingAt);
+    expect(fenceClose).toBeGreaterThan(fenceOpen);
+    const body = prompt.slice(fenceOpen, fenceClose);
+    expect(body).toContain(guide);
+    /**
+     * 2–3 of the person's own lines under this action. Count the list
+     * bullets, not substring hits (「哈哈哈哈」 contains 「哈哈」).
+     */
+    const bullets = body
+      .split("\n")
+      .map((row) => row.trim())
+      .filter((row) => row.startsWith("- "))
+      .map((row) => row.slice(2));
+    expect(bullets.length).toBeGreaterThanOrEqual(2);
+    expect(bullets.length).toBeLessThanOrEqual(3);
+    for (const line of bullets) expect(teaseLines).toContain(line);
+    // The usage line is not one of the original lines.
+    expect(teaseLines).not.toContain(guide);
+    expect(prompt.slice(0, fenceOpen)).not.toContain(guide);
+  });
+
+  it("omits the usage line with --without actClusters (B4.2)", async () => {
+    const plan = await planTurn({
+      persona: personaWithTeaseClusters(),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "clusters:off",
+      exclude: { texts: [HELD_OUT] },
+      layerOverrides: layerOverridesForEval({ without: ["actClusters"] }),
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).not.toContain(copy("zh", "prompt.actClustersGuide"));
+  });
+
+  /**
+   * B4.1: the second evidence gate.
+   *
+   * An action drawn from an adjacency bucket is a response to what the
+   * other person did. The bucket is keyed by a widened read of their line,
+   * so the read can be wrong; when the line carries no evidence for it,
+   * the action is not imposed. The turn is then generated like any turn
+   * with no adjacency draw: no act instruction, no cluster block.
+   */
+  it("refuses an adjacency act the user's line has no evidence for (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { tease: 80 },
+        buckets: [],
+        byUserAct: { tease: { tease: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      // The widened read calls a bare laugh a tease — but laughter alone is
+      // not evidence that they were teasing, so the action is not imposed.
+      userMessage: "哈哈哈哈哈",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:none",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.userAct).toBe("tease");
+    expect(plan.actVia).toBe("userAct");
+    expect(plan.sampledAct).toBeNull();
+    expect(plan.actGate).toEqual({
+      userAct: "tease",
+      drew: "tease",
+      via: "userAct",
+      evidence: false,
+      imposed: false,
+      reason: "no-evidence",
+    });
+    expect(prompt).not.toContain(copy("zh", "prompt.actHeading"));
+    // The configured layer is still on — it just has no instruction.
+    expect(plan.layersUsed).toContain("act");
+  });
+
+  it("generates the same prompt as a no-adjacency turn when the gate refuses (B4.1)", async () => {
+    const shared = {
+      userId: 1,
+      userMessage: "哈哈哈哈哈",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "gate:fallback",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const adjacency = persona();
+    adjacency.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { tease: 80 },
+        buckets: [],
+        byUserAct: { tease: { tease: 80 } },
+      },
+    };
+    const plain = persona();
+    plain.personaData = {
+      personality: "温柔",
+      actProfile: { samples: 80, unconditional: { tease: 80 }, buckets: [] },
+    };
+    const refused = await planTurn({ ...shared, persona: adjacency });
+    const ordinary = await planTurn({ ...shared, persona: plain });
+    expect(refused.sampledAct).toBeNull();
+    expect(ordinary.sampledAct).toBeNull();
+    expect(ordinary.actGate?.reason).toBe("no-adjacency");
+    // Nothing is attached: byte for byte an ordinary turn of this persona.
+    expect(String(refused.messages[0]?.content ?? "")).toBe(
+      String(ordinary.messages[0]?.content ?? ""),
+    );
+  });
+
+  it("imposes an adjacency act when the user's line carries its evidence (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { share: 80 },
+        buckets: [],
+        byUserAct: { complain: { comfort: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      userMessage: "刚吃食堂，今天的菜居然又涨价了，张姐还让我们把下午的账一起做完，我好烦哦",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:evidence",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.userAct).toBe("complain");
+    expect(plan.actVia).toBe("userAct");
+    expect(plan.sampledAct).toBe("comfort");
+    expect(plan.actGate).toEqual({
+      userAct: "complain",
+      drew: "comfort",
+      via: "userAct",
+      evidence: true,
+      imposed: true,
+      reason: "imposed",
+    });
+    expect(prompt).toContain(copy("zh", "prompt.actHeading"));
+  });
+
+  it("keeps a caller-forced act even when the evidence gate would refuse the draw (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { tease: 80 },
+        buckets: [],
+        byUserAct: { tease: { tease: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      userMessage: "哈哈哈哈哈",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:forced",
+      exclude: { texts: [HELD_OUT] },
+      forcedAct: "answer",
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.sampledAct).toBe("answer");
+    expect(plan.actGate?.reason).toBe("forced-act");
+    expect(plan.actGate?.imposed).toBe(true);
+    expect(prompt).toContain(copy("zh", "prompt.actHeading"));
   });
 
   it("does not put the user's sample lines into the prompt", async () => {

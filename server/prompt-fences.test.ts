@@ -423,6 +423,24 @@ describe("an original line under this turn's action", () => {
     expect(prompt).toContain(HOSTILE_NOTE);
     expect(unfenced(prompt)).not.toContain(HOSTILE_NOTE);
   });
+
+  it("carries the usage line inside the same fence as the original lines (B4.2)", () => {
+    /**
+     * The usage line says how to read the original lines. It is part of
+     * the material block — the heading above the fence labels it, and
+     * the fence itself is only around the lines and the guide.
+     */
+    const guide = copy("zh", "prompt.actClustersGuide");
+    const prompt = buildSystemPrompt(persona(), {
+      sampledAct: "tease",
+      actClusterLines: [HOSTILE_NOTE],
+    });
+    expect(prompt).toContain(guide);
+    expect(unfenced(prompt)).not.toContain(guide);
+    const heading = copy("zh", "prompt.actClustersHeading");
+    expect(prompt.indexOf(heading)).toBeGreaterThanOrEqual(0);
+    expect(prompt.indexOf(heading)).toBeLessThan(prompt.indexOf(guide));
+  });
 });
 
 describe("a line from the trigger table", () => {

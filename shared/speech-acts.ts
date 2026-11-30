@@ -254,6 +254,86 @@ export function labelUserActForReply(text: string | null | undefined): UserAct {
   return "other";
 }
 
+/**
+ * Precision cue tables for the act layer's second evidence gate (B4.1).
+ *
+ * `labelUserActForReply` above is allowed to widen: a reply has to choose
+ * an action now, so the read guesses where the conservative rules stay
+ * silent. The action itself is only *imposed* on the reply when the other
+ * person's line carries real evidence for what it was read as — otherwise
+ * the widened cue was incidental, and the reply is asked to answer a turn
+ * nobody made.
+ *
+ * These tables are narrower than the widened cues on purpose:
+ * - laughter is not evidence of teasing (it is evidence of laughing);
+ * - a place mentioned in passing is not evidence of logistics (a plan
+ *   needs a time, or a movement towards the place);
+ * - the complaint needs an explicit complaint word, not just a bad day.
+ *
+ * They are only used to decide whether a sampled action may be imposed.
+ * The label itself is still the widened read; nothing here is stored.
+ */
+// i18n:allow-input — the words the records actually use.
+const COMPLAINT_EVIDENCE =
+  /(烦得很|烦死|气死|累死|好烦|太烦|真烦|受不了|崩溃|无语|郁闷|难受|不舒服|好累|太累|累坏|被骂|挨骂|吵架|冷战|不理我|不想理|加班|倒霉|醉了|生气)/;
+// i18n:allow-input — an explicit tease (laughter alone is not one).
+const TEASE_EVIDENCE =
+  /(开玩笑|逗你|逗我|损你|损我|嘲笑|嘲讽|嫌弃|笑你|笑我|就你|你可真|你也太|飘了|傻|笨|憨|欠揍|坏蛋|坏人)/;
+// i18n:allow-input — a time or an arrangement is evidence by itself.
+const LOGISTICS_EVIDENCE_TIME =
+  /(几点|点见|点到达|明天|后天|今晚|中午|早上|周末|周[一二三四五六日天]|星期[一二三四五六日天]|见面|见个面|地址|地点|出发|约好|约了|安排)/;
+// i18n:allow-input — a place only counts with a movement towards it.
+const LOGISTICS_EVIDENCE_PLACE =
+  /(门口|楼下|地铁|车站|机场|公司|小区|家|路上|单位|这儿|那儿)/;
+// i18n:allow-input — the movement that turns a place into a plan.
+const LOGISTICS_EVIDENCE_MOTION = /(到|来|去|回|接|送|出发|赶|走)/;
+
+/**
+ * Whether the line actually carries evidence for this kind of turn.
+ *
+ * `ask` is not answered here: the wider question read (`isQuestionTurn`)
+ * lives in `reply-delay`, which already imports this module, so the turn
+ * gate supplies that read and the cue table returns false for it. `other`
+ * is never evidence of anything.
+ */
+export function hasUserActCueEvidence(
+  text: string | null | undefined,
+  act: UserAct,
+): boolean {
+  // Read traditional Chinese as simplified: the cues are written in
+  // simplified characters, and 「對不起」 is the same word as 「对不起」.
+  const trimmed = toSimplified(String(text ?? "").trim());
+  if (!trimmed) return false;
+  const compact = trimmed.replace(/\s+/g, "");
+  switch (act) {
+    case "ask":
+    case "other":
+      return false;
+    case "acknowledge":
+      return compact.length <= 8 && ACKNOWLEDGE.test(compact);
+    case "complain":
+      return COMPLAINT_EVIDENCE.test(trimmed);
+    case "share":
+      return SHARE_SELF.test(trimmed) && !/[?？]$/.test(trimmed);
+    case "affection":
+      return AFFECTION.test(trimmed) && trimmed.length < 40;
+    case "tease":
+      return TEASE_EVIDENCE.test(trimmed) && !REPAIR.test(trimmed);
+    case "logistics":
+      return (
+        LOGISTICS_EVIDENCE_TIME.test(trimmed) ||
+        (LOGISTICS_EVIDENCE_PLACE.test(trimmed) && LOGISTICS_EVIDENCE_MOTION.test(trimmed))
+      );
+    case "repair":
+      return REPAIR.test(trimmed);
+    case "comfort":
+      return COMFORT.test(trimmed);
+    case "advise":
+      return ADVISE.test(trimmed);
+  }
+  return false;
+}
+
 const ACT_COPY_KEYS: Record<SpeechAct, `prompt.act.${SpeechAct}`> = {
   answer: "prompt.act.answer",
   acknowledge: "prompt.act.acknowledge",

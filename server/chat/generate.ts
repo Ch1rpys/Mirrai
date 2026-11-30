@@ -24,6 +24,7 @@ import { buildPersonaTools, type ToolPhoto } from "./persona-tools";
 import { copy } from "@shared/copy";
 import { dayPartFromHour, normalizeActProfile, sampleAct, type ActDayPart, type ActVia } from "@shared/act-profile";
 import {
+  hasUserActCueEvidence,
   isUserAsking,
   labelUserActForReply,
   USER_ACT_COPY_KEYS,
@@ -232,6 +233,37 @@ export interface TurnInput {
   lateNight?: boolean;
 }
 
+/**
+ * Why the act layer did or did not attach an action this turn (B4.1).
+ *
+ * Measurement reads this instead of guessing from the prompt: an action
+ * can be absent because the sampler drew from no adjacency bucket, because
+ * the other person's line read as `other`, because the second evidence gate
+ * refused it, or because the turn was a silence. Those are different
+ * failures, and only the ones where an adjacency draw was refused are the
+ * evidence gate's doing.
+ */
+export interface ActGate {
+  /** What the widened read said the other person was doing. */
+  userAct: UserAct;
+  /** The action the sampler drew, before the gate; null when it drew none. */
+  drew: SpeechAct | null;
+  /** How the sampler chose its bucket; null when no act was sampled. */
+  via: ActVia | null;
+  /** The line carried evidence for `userAct` (the second gate's own read). */
+  evidence: boolean;
+  /** Whether the action reached the prompt as this turn's instruction. */
+  imposed: boolean;
+  reason:
+    | "forced-act"
+    | "conflict-repair"
+    | "imposed"
+    | "no-evidence"
+    | "user-act-other"
+    | "no-adjacency"
+    | "silence";
+}
+
 export interface TurnPlan {
   kind: "silence" | "ritual" | "model";
   sampledAct: SpeechAct | null;
@@ -239,6 +271,11 @@ export interface TurnPlan {
   actVia?: ActVia;
   /** What the other person just did, from the words alone. */
   userAct?: UserAct;
+  /**
+   * The act layer's decision for this turn (B4.1), including the second
+   * evidence gate's refusal. Missing only on plans built before it existed.
+   */
+  actGate?: ActGate;
   ritual?: { trigger: string; reply: string; recordId?: number };
   messages: LLMMessage[];
   maxTokens?: number;
@@ -462,14 +499,31 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
    * layer answer a different question than the one asked (B4.1 blind
    * judge: act-on lost 10:1). Such a draw is still recorded in the
    * turn metadata (`actVia`), but it is not imposed on the reply.
+   *
+   * The second evidence gate (B4.1) is the other half of that promise:
+   * the adjacency bucket is keyed by a widened read of their line
+   * (`labelUserActForReply`), and a widened read can be incidental — a
+   * place mentioned in passing is not a plan, laughter is not teasing.
+   * The round-6 probe found the injections harmless but neutral; the
+   * backlog's next step is to attach the action only when the line
+   * actually carries evidence for what it was read as. `ask` is read
+   * with the wider question rule; the other acts use the precision cue
+   * tables that sit next to the label logic.
+   *
+   * A refusal is not an error and not a fallback to another act: the
+   * turn is generated like any turn with no adjacency draw — no act
+   * instruction, no cluster block, the same prompt as `--without act`
+   * would build. `actGate` records the decision for measurement.
    */
+  const actEvidence = userAct !== "other" && userActEvidenceForTurn(input.userMessage, userAct);
   const adjacencyAct = Boolean(
     sampled
       && (sampled.via === "userAct" || sampled.via === "userAct+emotion")
       && userAct !== "other"
       && sampled.act !== "silence",
   );
-  let sampledAct = input.forcedAct ?? (adjacencyAct && sampled ? sampled.act : null);
+  let sampledAct =
+    input.forcedAct ?? (adjacencyAct && actEvidence && sampled ? sampled.act : null);
   /**
    * A caller-forced act is the final decision (C3.2).
    *
@@ -486,12 +540,75 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     ? { ...detectedConflictTurn, forceRepair: false, repairLines: [] }
     : detectedConflictTurn;
   if (conflictTurn.forceRepair) sampledAct = "repair";
+  /**
+   * The act layer's decision, kept on the plan (B4.1).
+   *
+   * Measurement needs to tell "there was no adjacency bucket to draw
+   * from" apart from "the evidence gate refused the draw": both leave the
+   * prompt without an act instruction, but only the second is the new
+   * layer's doing. The plan carries the reason so a 0-model-call
+   * diagnostic can read it without parsing the prompt.
+   */
+  const actGate: ActGate = (() => {
+    const drew = sampled?.act ?? null;
+    const via = sampled?.via ?? null;
+    if (input.forcedAct) {
+      return {
+        userAct,
+        drew: input.forcedAct,
+        via: null,
+        evidence: actEvidence,
+        imposed: true,
+        reason: "forced-act",
+      };
+    }
+    if (conflictTurn.forceRepair) {
+      return {
+        userAct,
+        drew: "repair",
+        via,
+        evidence: actEvidence,
+        imposed: true,
+        reason: "conflict-repair",
+      };
+    }
+    if (drew === "silence") {
+      return { userAct, drew, via, evidence: actEvidence, imposed: false, reason: "silence" };
+    }
+    if (sampled === null) {
+      return {
+        userAct,
+        drew: null,
+        via: null,
+        evidence: actEvidence,
+        imposed: false,
+        reason: "no-adjacency",
+      };
+    }
+    if (userAct === "other") {
+      return { userAct, drew, via, evidence: false, imposed: false, reason: "user-act-other" };
+    }
+    if (!adjacencyAct) {
+      return {
+        userAct,
+        drew,
+        via,
+        evidence: actEvidence,
+        imposed: false,
+        reason: "no-adjacency",
+      };
+    }
+    return actEvidence
+      ? { userAct, drew, via, evidence: true, imposed: true, reason: "imposed" }
+      : { userAct, drew, via, evidence: false, imposed: false, reason: "no-evidence" };
+  })();
   const closingTurn = await closingForTurn(input, layers.closing);
   const inSessionShare = inSessionShareForTurn(input, layers.act, clockZone);
   const routineId = routineForTurn(input, clockZone);
   const actMeta = {
     userAct,
     ...(sampled?.via ? { actVia: sampled.via } : {}),
+    actGate,
   };
   const length = lengthCapForTurn(layers.lengthCap, input);
   const projectionOn = Boolean(layers.projection && fingerprintCoreForTurn(input));
@@ -877,6 +994,21 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         : {}),
     ...(routineId ? { routine: routineId } : {}),
   };
+}
+
+/**
+ * Whether the other person's line carries evidence for the act its
+ * adjacency bucket is keyed on (B4.1, the second gate).
+ *
+ * `ask` is read with the wider question rule: a Chinese question mostly
+ * does not start with a question word, and `isQuestionTurn` was written for
+ * exactly this read (it lives in `reply-delay`, next to the delay buckets).
+ * The other acts use the precision cue tables that sit with the label
+ * logic in `speech-acts`.
+ */
+function userActEvidenceForTurn(text: string, act: UserAct): boolean {
+  if (act === "ask") return isQuestionTurn(text);
+  return hasUserActCueEvidence(text, act);
 }
 
 async function seedPlanForTurn(

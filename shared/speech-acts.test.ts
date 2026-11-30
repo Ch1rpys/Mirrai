@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasUserActCueEvidence,
   isFeedbackReason,
   isSpeechAct,
   isUserAct,
@@ -120,6 +121,58 @@ describe("whether the other person asked", () => {
   it("reads a question mark", () => {
     expect(isUserAsking("在吗？")).toBe(true);
     expect(isUserAsking("在的")).toBe(false);
+  });
+});
+
+/**
+ * The second evidence gate (B4.1).
+ *
+ * The widened read above is allowed to guess, because a reply has to choose
+ * an action now. The action is only *imposed* on the reply when the other
+ * person's line carries real evidence for what it was read as; a line the
+ * widened cues happened to catch is not evidence enough by itself. These
+ * tables are precision, not recall: their job is to refuse an over-read, so
+ * they are narrower than the widened cues where those are incidental.
+ */
+describe("the evidence gate under an imposed action", () => {
+  it("does not read a bare laugh as teasing evidence", () => {
+    // The widened read still calls this a tease, so the bucket can be
+    // chosen — but laughter alone is not evidence that they were teasing.
+    expect(labelUserActForReply("哈哈哈哈哈")).toBe("tease");
+    expect(hasUserActCueEvidence("哈哈哈哈哈", "tease")).toBe(false);
+    expect(hasUserActCueEvidence("习惯了哈哈", "tease")).toBe(false);
+    expect(hasUserActCueEvidence("哈哈哈哈你太笨了", "tease")).toBe(true);
+  });
+
+  it("wants a time or a movement, not a place mentioned in passing", () => {
+    // The widened read calls this logistics because of 门口; the line is a
+    // story about the cat, not a plan.
+    const passing = "它一直盯着门口看，我都怀疑它在等外卖了";
+    expect(labelUserActForReply(passing)).toBe("logistics");
+    expect(hasUserActCueEvidence(passing, "logistics")).toBe(false);
+    expect(hasUserActCueEvidence("宝宝我刚到家，吨吨今天一直趴在门口等我", "logistics")).toBe(true);
+    expect(hasUserActCueEvidence("没咋呀，你几点下班，今天回来得比平时晚好多", "logistics")).toBe(true);
+    expect(hasUserActCueEvidence("听到了，你妈又问见面的事啦", "logistics")).toBe(true);
+  });
+
+  it("keeps the cue that produced each label for the other acts", () => {
+    expect(hasUserActCueEvidence("刚吃食堂，今天的菜居然又涨价了，我好烦哦", "complain")).toBe(true);
+    expect(hasUserActCueEvidence("嗯", "acknowledge")).toBe(true);
+    expect(hasUserActCueEvidence("想你", "affection")).toBe(true);
+    expect(hasUserActCueEvidence("我买了串串回来，还有份冰粉", "share")).toBe(true);
+    expect(hasUserActCueEvidence("对不起，是我不好", "repair")).toBe(true);
+    expect(hasUserActCueEvidence("你可以早点睡", "advise")).toBe(true);
+    expect(hasUserActCueEvidence("别难过，会好的", "comfort")).toBe(true);
+  });
+
+  it("refuses a line that carries no evidence at all", () => {
+    expect(hasUserActCueEvidence("今天天气不错", "share")).toBe(false);
+    expect(hasUserActCueEvidence("今天天气不错", "complain")).toBe(false);
+    expect(hasUserActCueEvidence("", "acknowledge")).toBe(false);
+    expect(hasUserActCueEvidence("今天天气不错", "other")).toBe(false);
+    // `ask` is read by the turn gate with the wider question rule; the cue
+    // table does not answer for it.
+    expect(hasUserActCueEvidence("在吗", "ask")).toBe(false);
   });
 });
 

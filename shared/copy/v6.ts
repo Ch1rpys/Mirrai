@@ -757,6 +757,10 @@ export const V6 = {
     zh: "【你做这件事时的口吻（只是语气参考，不是这轮要说的事）】",
     en: "【How you sounded when doing this (tone reference only — not this turn's content)】",
   },
+  "prompt.actClustersGuide": {
+    zh: "挑其中一条的口气和句长来写这一轮，不要照抄原话，也不要把这里的字面内容当成这轮发生的事。",
+    en: "Take the tone and length of one of these lines for this turn; do not copy them word for word, and do not treat their literal content as what happened in this turn.",
+  },
   "prompt.coldLinesHeading": {
     zh: "【你冷下来的时候说过的话】",
     en: "【Lines from when you went cold】",

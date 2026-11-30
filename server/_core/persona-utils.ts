@@ -780,7 +780,21 @@ export function buildSystemPromptParts(
         options.sampledAct && options.actClusterLines && options.actClusterLines.length > 0
           ? asMaterial(
               copy(locale, "prompt.actClustersHeading"),
-              options.actClusterLines.join("\n"),
+              [
+                ...options.actClusterLines.map((line) => `- ${line}`),
+                "",
+                /**
+                 * What to do with the original lines (B4.2).
+                 *
+                 * The block used to be the lines alone, and the model had
+                 * no way to know whether it was meant to reuse their
+                 * wording or their shape — "more of the same" was as
+                 * likely as "this tone, different words". The usage line
+                 * is inside the fence with the lines: it is part of the
+                 * material block, and the heading outside labels it.
+                 */
+                copy(locale, "prompt.actClustersGuide"),
+              ].join("\n"),
             )
           : "",
     },
