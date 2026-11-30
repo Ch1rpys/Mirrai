@@ -195,6 +195,12 @@ export interface PromptContext {
   sampledAct?: SpeechAct | null;
   actClusterLines?: string[] | null;
   coldLines?: string[] | null;
+  /**
+   * How long the current negative mood has lasted (B4.3). Material:
+   * fenced by the prompt builder; omitted in planner mode like the other
+   * measured material.
+   */
+  inertiaLine?: string | null;
   repairLines?: string[] | null;
   triggerLines?: string[] | null;
   closing?: boolean;
@@ -412,6 +418,7 @@ export async function buildPromptBundleForPersona(
     sampledAct: context.sampledAct ?? null,
     actClusterLines: context.promptMode === "planner" ? null : context.actClusterLines ?? null,
     coldLines: context.promptMode === "planner" ? null : context.coldLines ?? null,
+    inertiaLine: context.promptMode === "planner" ? null : context.inertiaLine ?? null,
     repairLines: context.promptMode === "planner" ? null : context.repairLines ?? null,
     triggerLines: context.promptMode === "planner" ? null : context.triggerLines ?? null,
     closing: Boolean(context.closing),

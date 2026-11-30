@@ -311,6 +311,12 @@ export interface SystemPromptOptions {
    */
   coldLines?: string[] | null;
   /**
+   * How long the current negative mood has lasted, and how long it
+   * usually lasts (B4.3). Material: fenced, volatile, only while the
+   * measured state is a negative one and the since stamp exists.
+   */
+  inertiaLine?: string | null;
+  /**
    * How they used to make up. Material: it is fenced, and it only
    * appears when this turn is forced to a repair.
    */
@@ -911,6 +917,10 @@ export function buildSystemPromptParts(
         options.coldLines && options.coldLines.length > 0
           ? asMaterial(copy(locale, "prompt.coldLinesHeading"), options.coldLines.join("\n"))
           : "",
+    },
+    {
+      kind: "volatile",
+      text: options.inertiaLine ? asMaterial(options.inertiaLine) : "",
     },
     {
       kind: "volatile",

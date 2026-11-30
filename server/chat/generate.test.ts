@@ -4491,3 +4491,71 @@ describe("the landmine turn itself (B4.5)", () => {
     expect(plan.kind).toBe("model");
   });
 });
+
+describe("the explicit inertia line (B4.3)", () => {
+  /**
+   * i18n:allow-input — fixture text matched against prompt material.
+   */
+  function personaWithInertia(state = "distant", sinceMin = 40) {
+    const row = persona();
+    row.emotionalState = state;
+    row.emotionalStateSince = new Date(NOW.getTime() - sinceMin * 60_000);
+    row.personaData = { personality: "温柔" };
+    row.styleProfile = {
+      version: 1,
+      measuredAt: NOW.toISOString(),
+      recordsVersion: "80:80",
+      emotionDynamics: {
+        transitions: { warm: { distant: 3 } },
+        dwell: { distant: { medianMin: 25, p75Min: 60, episodes: 6 } },
+        adjacentDwell: { distant: { medianMin: 25, p25Min: 10, p75Min: 60, episodes: 6 } },
+        modal: "warm",
+        samples: 100,
+      },
+    };
+    return row;
+  }
+
+  function inputFor(overrides: Record<string, unknown> = {}) {
+    return {
+      persona: personaWithInertia(),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "inertia:line",
+      exclude: { texts: [HELD_OUT] },
+      ...overrides,
+    };
+  }
+
+  it("says how long the negative state has lasted, as fenced material", async () => {
+    const plan = await planTurn(inputFor());
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).toContain("上一轮你的状态是 distant");
+    expect(prompt).toContain("40");
+    const unfenced = prompt.replace(/<persona_data>[\s\S]*?<\/persona_data>/g, "");
+    expect(unfenced).not.toContain("上一轮你的状态是 distant");
+    expect(plan.layersUsed).toContain("emotionInertia");
+  });
+
+  it("omits the line when the state is not a negative one", async () => {
+    const plan = await planTurn(
+      inputFor({ persona: personaWithInertia("warm", 40), seed: "inertia:warm" }),
+    );
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).not.toContain("上一轮你的状态是");
+  });
+
+  it("omits the line with --without emotionInertia", async () => {
+    const plan = await planTurn(
+      inputFor({
+        seed: "inertia:off",
+        layerOverrides: layerOverridesForEval({ without: ["emotionInertia"] }),
+      }),
+    );
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).not.toContain("上一轮你的状态是");
+  });
+});

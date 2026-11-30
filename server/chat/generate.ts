@@ -76,7 +76,7 @@ import {
   normalizeTriggers,
   shouldForceRepair,
 } from "@shared/conflicts";
-import { normalizeEmotionDynamics } from "@shared/emotion-dynamics";
+import { inertiaLineForTurn, normalizeEmotionDynamics } from "@shared/emotion-dynamics";
 import {
   COLD_HISTORY_LIMIT,
   COLD_MAX_TURNS,
@@ -540,6 +540,27 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     : detectedConflictTurn;
   if (conflictTurn.forceRepair) sampledAct = "repair";
   /**
+   * The explicit inertia line (B4.3).
+   *
+   * The prompt used to say the mood but not how long it had lasted, so a
+   * long cold stretch and a two-minute sulk read the same. The measured
+   * adjacent dwell says how long this state usually stays readable, and
+   * the since stamp says how long it has actually lasted; the line ties
+   * the two together as fenced material. No since stamp, no line.
+   */
+  const inertiaLine = (() => {
+    if (!layers.emotionInertia) return null;
+    const since = sinceStamp(input.persona);
+    if (!since) return null;
+    const state = String(input.actCondition?.emotion ?? input.persona.emotionalState ?? "");
+    return inertiaLineForTurn({
+      state,
+      sinceMin: (input.now.getTime() - since.at) / 60_000,
+      dynamics: normalizeEmotionDynamics(effectiveStyleProfile(input.persona).emotionDynamics),
+      locale: input.locale,
+    });
+  })();
+  /**
    * The act layer's decision, kept on the plan (B4.1).
    *
    * Measurement needs to tell "there was no adjacency bucket to draw
@@ -811,7 +832,8 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       (normalizeEmotionDynamics(effectiveStyleProfile(input.persona).emotionDynamics) ||
         conflictTurn.coldLines.length > 0 ||
         conflictTurn.triggerLines.length > 0 ||
-        conflictTurn.forceRepair),
+        conflictTurn.forceRepair ||
+        Boolean(inertiaLine)),
   );
 
   if (input.exclude || input.providedHistoryOnly) {
@@ -844,6 +866,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       coldLines: conflictTurn.coldLines,
       repairLines: conflictTurn.repairLines,
       triggerLines: conflictTurn.triggerLines,
+      inertiaLine,
       closing: closingTurn.closing,
       closerLines: closingTurn.closerLines,
       inSessionShare,

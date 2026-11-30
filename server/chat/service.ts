@@ -731,6 +731,8 @@ export async function composeMessages(params: {
   sampledAct?: import("@shared/speech-acts").SpeechAct | null;
   actClusterLines?: string[] | null;
   coldLines?: string[] | null;
+  /** How long the current negative mood has lasted (B4.3). Fenced material. */
+  inertiaLine?: string | null;
   repairLines?: string[] | null;
   triggerLines?: string[] | null;
   closing?: boolean;
@@ -950,6 +952,7 @@ export async function composeMessages(params: {
     sampledAct: params.sampledAct ?? null,
     actClusterLines: params.actClusterLines ?? null,
     coldLines: params.coldLines ?? null,
+    inertiaLine: params.inertiaLine ?? null,
     repairLines: params.repairLines ?? null,
     triggerLines: params.triggerLines ?? null,
     closing: Boolean(params.closing),
