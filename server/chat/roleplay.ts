@@ -32,6 +32,16 @@
  * the user's past lines are voice only — not the current scene — and the
  * repair is phrased as two positions rather than as a scene, while the
  * no-invention rule names activities, not only times and numbers.
+ *
+ * A third review found the same rule still read too narrowly. Round 1 of
+ * the retest said only 「在宿舍 刚躺下」 and the reply asked 「吃午饭了吗」 —
+ * a meal time neither the material nor this conversation held, which the
+ * rule's "times" had not covered. Round 4 answered 「六点左右」 to
+ * 「宝宝 你明天几点下班」 even with the vagueness rule in place, because "do
+ * not land on a concrete number" left the clock phrasing itself unnamed. So
+ * a current-line section now says a meal or a clock the conversation did not
+ * mention is not brought in, and that a reply to a bare present state (only
+ * the state and mood, one short line) is enough.
  */
 import { copy, interpolate } from "@shared/copy";
 import { asMaterial } from "@shared/material";
@@ -68,10 +78,13 @@ const PERSON_RULES = {
     "- 下面我这一侧的原话和单独标出的示例，都是过去记录里的真实句子，只用来对语气、句长和用词；不是现在正在发生的事，也不是{{name}}刚说的话。",
     "- 不要照抄或改写这些句子，也不要接着里面的事往下说；回答里出现的事，只能是这次练习的对话里真的说过的。",
     "- 回答只从这次练习的对话出发：{{name}}这一轮说的话，加上你之前已经说过的。",
+    "【接住当下这一句】",
+    "- 对方这一轮没说吃饭、饭点或时间，就不要自己带进来：不问「吃了吗」「午饭吃了没」，也不替对方猜现在该吃哪一顿。",
+    "- 对方只说了现在的状态（累了、躺着、在宿舍），就只接这个状态和心情，比如「累不累」「先歇着」；一句短话就够，不必另开话题，也不必补一件具体的事。",
     "【不许编】",
     "- 只根据这次练习的对话和下面的材料回答。",
     "- 不要编造材料里没有的时间、地点、行程、承诺、数字，也不要编造这次对话里没有说过的活动；不要替{{name}}安排。",
-    "- 对方问到具体信息（几点下班、什么时候有空、在哪里）而我拿不准时，说得含糊（「还不一定」「看情况」「再说吧」），不要落一个具体的数。",
+    "- 对方问到具体信息（几点下班、什么时候有空、在哪里）而我拿不准时，说得含糊（「还不一定」「看情况」「再说吧」），不要落一个具体的数，也不要写钟点（「几点」「半点」「点左右」都算钟点）。",
     "- 想往下接、但需要编一件具体的事（我正在做什么、要去哪里、什么时候回来），就不要写那件事，或者只回应情绪和关系。",
   ],
   en: [
@@ -85,10 +98,13 @@ const PERSON_RULES = {
     "- The examples marked below, and my own lines above them, are real sentences my side said in the past: they are a voice reference only — tone, line length, word choice — not what is happening now, and not what {{name}} just said.",
     "- Do not copy or rephrase those sentences, and do not continue the events in them; anything a reply mentions must really have been said in this practice conversation.",
     "- Answer only from this practice conversation: what {{name}} said this turn, plus what you have already said.",
+    "【Answer the current line】",
+    "- If the other side did not mention eating, a meal or a time this turn, do not bring them in: do not ask “have you eaten?” or “what did you have for lunch?”, and do not guess which meal it is.",
+    "- If the other side only gave a present state (tired, lying down, in the dorm), answer only that state and mood, e.g. “are you tired?” or “rest for a bit”; one short line is enough — no new topic and no made-up concrete event.",
     "【Do not invent】",
     "- Answer only from this practice conversation and the material below.",
     "- Do not invent times, places, plans, promises or numbers the material does not hold. Do not invent activities this conversation has not mentioned, and do not arrange anything for {{name}}.",
-    "- When the other side asks for a concrete detail (what time I finish work, when I am free, where I am) and I am not sure, stay vague (“not sure yet”, “depends”, “we'll see”) rather than naming a number.",
+    "- When the other side asks for a concrete detail (what time I finish work, when I am free, where I am) and I am not sure, stay vague (“not sure yet”, “depends”, “we'll see”) rather than naming a number, and do not write any clock time (“o'clock”, “half past”, “around” all count as a clock time).",
     "- If you want to answer but would need to make up a concrete detail (what I am doing, where I am going, when I will be back), leave it out, or answer only the feeling and the relationship.",
   ],
   styleHeading: {

@@ -220,6 +220,47 @@ describe("buildSelfPrompt", () => {
     expect(instructions).toContain("几点下班");
   });
 
+  it("forbids inferring a meal time of day the conversation did not mention (C4.4)", () => {
+    // Round 1 of the second-review retest: the user said only 「在宿舍 刚躺下」,
+    // and the reply asked 「宝宝，吃午饭了吗」 — a meal time the material and
+    // the conversation did not hold. The no-invention rule named times, but a
+    // question about lunch slipped past it. The prompt has to say that when
+    // the other side did not mention eating, a meal is not brought up.
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "阿哲", locale: "zh", examples: [] }),
+    );
+    expect(instructions).toContain("午饭");
+    expect(instructions).toContain("吃了吗");
+    expect(instructions).toContain("没说吃饭");
+  });
+
+  it("forbids a clock number when a schedule question has no time in the material (C4.4)", () => {
+    // Round 4 of the retest answered 「六点左右」 to 「宝宝 你明天几点下班」:
+    // a clock the material did not hold. The old rule only said "do not land
+    // on a concrete number", so the retest still got a clock through; the rule
+    // now names clock expressions as such.
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "阿哲", locale: "zh", examples: [] }),
+    );
+    expect(instructions).toContain("钟点");
+    expect(instructions).toContain("半点");
+    expect(instructions).toContain("几点下班");
+    // The rule must not put a concrete clock in front of the model as an example.
+    expect(instructions).not.toMatch(/[0-9零一二三四五六七八九十两]+点/);
+  });
+
+  it("allows a reply that only answers the current state (C4.4)", () => {
+    // Acceptable opening for 「在宿舍 刚躺下」 is a line that only picks up the
+    // state, e.g. 「累不累啊宝宝」. The prompt should allow — not force — a
+    // short reply: neither a new topic nor an invented event is required.
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "阿哲", locale: "zh", examples: [] }),
+    );
+    expect(instructions).toContain("现在的状态");
+    expect(instructions).toContain("累不累");
+    expect(instructions).toContain("先歇着");
+  });
+
   it("keeps the pronoun repair abstract, without a content example (C4.4)", () => {
     // The prompt used to repair 「你来找你」 with a concrete scene: 「我明天
     // 来接你」 → 「好呀，那我等你来接我」. Round 5's user line 「那我明天
@@ -298,6 +339,16 @@ describe("buildSelfPrompt", () => {
     // The content example that duplicated the user's line is gone.
     expect(instructions).not.toContain("I'll come pick you up tomorrow");
     expect(instructions).not.toContain("okay, I'll wait for you to come");
+  });
+
+  it("says the current-state rules in English too (C4.4)", () => {
+    const instructions = unfenced(
+      buildSelfPrompt({ personaName: "Azhe", locale: "en", examples: [] }),
+    );
+    // No meal inference, no clock, and a status-only reply is enough.
+    expect(instructions).toContain("have you eaten");
+    expect(instructions).toContain("clock time");
+    expect(instructions).toContain("are you tired");
   });
 });
 
