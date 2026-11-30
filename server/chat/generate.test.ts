@@ -872,6 +872,7 @@ describe("the shared generation path", () => {
       drew: "tease",
       via: "userAct",
       evidence: false,
+      actPrecondition: true,
       imposed: false,
       reason: "no-evidence",
     });
@@ -946,6 +947,7 @@ describe("the shared generation path", () => {
       drew: "comfort",
       via: "userAct",
       evidence: true,
+      actPrecondition: true,
       imposed: true,
       reason: "imposed",
     });
@@ -979,6 +981,172 @@ describe("the shared generation path", () => {
     expect(plan.actGate?.reason).toBe("forced-act");
     expect(plan.actGate?.imposed).toBe(true);
     expect(prompt).toContain(copy("zh", "prompt.actHeading"));
+  });
+
+  /**
+   * B4.1 follow-up: the bucket key is not the only premise of an action.
+   *
+   * The independent round-6 review found three kept injections whose user
+   * line never triggered the attached action: two `advise` attachments on a
+   * joking anecdote and on a warm arrival update, and one `answer` on an
+   * assertion. The evidence gate now also checks the sampled action's own
+   * premise: `advise` needs a stated problem/request (or a question), and
+   * `answer` needs an actual question.
+   */
+  it("refuses an advice action when the user's line asks for no advice (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { share: 80 },
+        buckets: [],
+        byUserAct: { share: { advise: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      // i18n:allow-input — the reviewer's own example line.
+      userMessage: "我跟你讲，吨吨最近把我的化妆刷都踩了一遍，我怀疑它是在提醒我该换工作了",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:advice:none",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.userAct).toBe("share");
+    expect(plan.sampledAct).toBeNull();
+    expect(plan.actGate).toEqual({
+      userAct: "share",
+      drew: "advise",
+      via: "userAct",
+      evidence: true,
+      actPrecondition: false,
+      imposed: false,
+      reason: "no-act-precondition",
+    });
+    expect(prompt).not.toContain(copy("zh", "prompt.actHeading"));
+  });
+
+  it("refuses an advice action on a warm arrival update (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { share: 80 },
+        buckets: [],
+        byUserAct: { logistics: { advise: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      // i18n:allow-input — the reviewer's own example line.
+      userMessage: "今天下班好早，我刚到地铁站，还给你带了杯奶茶",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:advice:warm",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.userAct).toBe("logistics");
+    expect(plan.sampledAct).toBeNull();
+    expect(plan.actGate?.reason).toBe("no-act-precondition");
+    expect(plan.actGate?.actPrecondition).toBe(false);
+  });
+
+  it("attaches an advice action when the line states the problem (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { share: 80 },
+        buckets: [],
+        byUserAct: { share: { advise: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      userMessage: "我明天面试，好纠结要不要去",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:advice:yes",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.userAct).toBe("share");
+    expect(plan.sampledAct).toBe("advise");
+    expect(plan.actGate?.reason).toBe("imposed");
+    expect(plan.actGate?.actPrecondition).toBe(true);
+  });
+
+  it("refuses an answer action on an assertion, not a question (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { share: 80 },
+        buckets: [],
+        byUserAct: { share: { answer: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      // i18n:allow-input — the reviewer's own example line.
+      userMessage: "我知道你是好心，但我需要这个。",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:answer:none",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.userAct).toBe("share");
+    expect(plan.sampledAct).toBeNull();
+    expect(plan.actGate).toEqual({
+      userAct: "share",
+      drew: "answer",
+      via: "userAct",
+      evidence: true,
+      actPrecondition: false,
+      imposed: false,
+      reason: "no-act-precondition",
+    });
+    expect(prompt).not.toContain(copy("zh", "prompt.actHeading"));
+  });
+
+  it("attaches an answer action when the user's line asks (B4.1)", async () => {
+    const withActs = persona();
+    withActs.personaData = {
+      personality: "温柔",
+      actProfile: {
+        samples: 80,
+        unconditional: { share: 80 },
+        buckets: [],
+        byUserAct: { ask: { answer: 80 } },
+      },
+    };
+    const plan = await planTurn({
+      persona: withActs,
+      userId: 1,
+      userMessage: "你排的能让我安心吗？",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "gate:answer:yes",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.userAct).toBe("ask");
+    expect(plan.sampledAct).toBe("answer");
+    expect(plan.actGate?.reason).toBe("imposed");
+    expect(plan.actGate?.actPrecondition).toBe(true);
   });
 
   it("does not put the user's sample lines into the prompt", async () => {

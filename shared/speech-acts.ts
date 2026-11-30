@@ -289,6 +289,29 @@ const LOGISTICS_EVIDENCE_PLACE =
 const LOGISTICS_EVIDENCE_MOTION = /(到|来|去|回|接|送|出发|赶|走)/;
 
 /**
+ * What has to be true in the line before an `advise` action may be attached
+ * (B4.1 follow-up, from the independent round-6 review).
+ *
+ * The review found two advice attachments with no trigger: a joking cat
+ * anecdote with a mock "I should change jobs" remark, and a warm arrival
+ * update carrying a milk tea. Neither asks for a method. The bucket said
+ * "after turns like this, they gave a way" — but the other premise of the
+ * bucket is that the turn really is a problem or a request. A stated
+ * problem, a request, or a question is evidence; an incidental "should"
+ * is not.
+ */
+// i18n:allow-input — the words the records actually use.
+const ADVICE_REQUEST_EVIDENCE =
+  /(怎么办|咋办|怎么弄|怎么处理|怎么选|选哪个|该不该|要不要|有什么办法|有办法|建议|求助|帮我|拿不准|拿不定|纠结|发愁|犯愁|愁|好难|太难|难办|不知道怎么办|怎么办才好|咋整|出主意)/;
+/** Whether the line states a problem or asks for a way (see above). */
+export function hasAdviceRequestEvidence(text: string | null | undefined): boolean {
+  // A traditional-Chinese problem is the same problem.
+  const trimmed = toSimplified(String(text ?? "").trim());
+  if (!trimmed) return false;
+  return ADVICE_REQUEST_EVIDENCE.test(trimmed);
+}
+
+/**
  * Whether the line actually carries evidence for this kind of turn.
  *
  * `ask` is not answered here: the wider question read (`isQuestionTurn`)

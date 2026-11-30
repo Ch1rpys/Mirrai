@@ -24,6 +24,7 @@ import { buildPersonaTools, type ToolPhoto } from "./persona-tools";
 import { copy } from "@shared/copy";
 import { dayPartFromHour, normalizeActProfile, sampleAct, type ActDayPart, type ActVia } from "@shared/act-profile";
 import {
+  hasAdviceRequestEvidence,
   hasUserActCueEvidence,
   isUserAsking,
   labelUserActForReply,
@@ -251,6 +252,12 @@ export interface ActGate {
   via: ActVia | null;
   /** The line carried evidence for `userAct` (the second gate's own read). */
   evidence: boolean;
+  /**
+   * The line carries the sampled action's own premise: a question before
+   * `answer`, a stated problem or request before `advise`. True for every
+   * other action, and for caller-forced acts.
+   */
+  actPrecondition: boolean;
   /** Whether the action reached the prompt as this turn's instruction. */
   imposed: boolean;
   reason:
@@ -258,6 +265,7 @@ export interface ActGate {
     | "conflict-repair"
     | "imposed"
     | "no-evidence"
+    | "no-act-precondition"
     | "user-act-other"
     | "no-adjacency"
     | "silence";
@@ -515,6 +523,17 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
    * would build. `actGate` records the decision for measurement.
    */
   const actEvidence = userAct !== "other" && userActEvidenceForTurn(input.userMessage, userAct);
+  /**
+   * The sampled action's own premise, separate from the bucket's key (B4.1
+   * follow-up). The independent round-6 review found kept injections whose
+   * user line never triggered the attached action: two `advise` attachments
+   * with no problem to advise on, and one `answer` on an assertion. The
+   * adjacency bucket says "after turns like this, they did X"; the action
+   * still has to answer *this* turn.
+   */
+  const actPrecondition = sampled
+    ? actPreconditionEvidenceForTurn(sampled.act, input.userMessage)
+    : true;
   const adjacencyAct = Boolean(
     sampled
       && (sampled.via === "userAct" || sampled.via === "userAct+emotion")
@@ -522,7 +541,8 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       && sampled.act !== "silence",
   );
   let sampledAct =
-    input.forcedAct ?? (adjacencyAct && actEvidence && sampled ? sampled.act : null);
+    input.forcedAct ??
+    (adjacencyAct && actEvidence && actPrecondition && sampled ? sampled.act : null);
   /**
    * A caller-forced act is the final decision (C3.2).
    *
@@ -578,6 +598,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         drew: input.forcedAct,
         via: null,
         evidence: actEvidence,
+        actPrecondition: true,
         imposed: true,
         reason: "forced-act",
       };
@@ -588,12 +609,21 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         drew: "repair",
         via,
         evidence: actEvidence,
+        actPrecondition: true,
         imposed: true,
         reason: "conflict-repair",
       };
     }
     if (drew === "silence") {
-      return { userAct, drew, via, evidence: actEvidence, imposed: false, reason: "silence" };
+      return {
+        userAct,
+        drew,
+        via,
+        evidence: actEvidence,
+        actPrecondition,
+        imposed: false,
+        reason: "silence",
+      };
     }
     if (sampled === null) {
       return {
@@ -601,12 +631,21 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         drew: null,
         via: null,
         evidence: actEvidence,
+        actPrecondition,
         imposed: false,
         reason: "no-adjacency",
       };
     }
     if (userAct === "other") {
-      return { userAct, drew, via, evidence: false, imposed: false, reason: "user-act-other" };
+      return {
+        userAct,
+        drew,
+        via,
+        evidence: false,
+        actPrecondition,
+        imposed: false,
+        reason: "user-act-other",
+      };
     }
     if (!adjacencyAct) {
       return {
@@ -614,13 +653,42 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         drew,
         via,
         evidence: actEvidence,
+        actPrecondition,
         imposed: false,
         reason: "no-adjacency",
       };
     }
-    return actEvidence
-      ? { userAct, drew, via, evidence: true, imposed: true, reason: "imposed" }
-      : { userAct, drew, via, evidence: false, imposed: false, reason: "no-evidence" };
+    if (!actEvidence) {
+      return {
+        userAct,
+        drew,
+        via,
+        evidence: false,
+        actPrecondition,
+        imposed: false,
+        reason: "no-evidence",
+      };
+    }
+    if (!actPrecondition) {
+      return {
+        userAct,
+        drew,
+        via,
+        evidence: true,
+        actPrecondition: false,
+        imposed: false,
+        reason: "no-act-precondition",
+      };
+    }
+    return {
+      userAct,
+      drew,
+      via,
+      evidence: true,
+      actPrecondition: true,
+      imposed: true,
+      reason: "imposed",
+    };
   })();
   const closingTurn = await closingForTurn(input, layers.closing);
   const inSessionShare = inSessionShareForTurn(input, layers.act, clockZone);
@@ -1031,6 +1099,23 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
 function userActEvidenceForTurn(text: string, act: UserAct): boolean {
   if (act === "ask") return isQuestionTurn(text);
   return hasUserActCueEvidence(text, act);
+}
+
+/**
+ * Whether the user's line carries the premise of the sampled action itself
+ * (B4.1 follow-up).
+ *
+ * The adjacency bucket is measured "after a turn like this, they did X";
+ * attaching X to a turn that has no premise for it answers a question the
+ * other person did not ask. Only the two actions the independent round-6
+ * review found mis-attached are gated here: `advise` needs a stated problem
+ * or request (or a question), and `answer` needs an actual question. Every
+ * other action keeps its round-7 behaviour.
+ */
+function actPreconditionEvidenceForTurn(act: SpeechAct, text: string): boolean {
+  if (act === "answer") return isQuestionTurn(text);
+  if (act === "advise") return isQuestionTurn(text) || hasAdviceRequestEvidence(text);
+  return true;
 }
 
 async function seedPlanForTurn(

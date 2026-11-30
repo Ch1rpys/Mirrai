@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  hasAdviceRequestEvidence,
   hasUserActCueEvidence,
   isFeedbackReason,
   isSpeechAct,
@@ -163,6 +164,25 @@ describe("the evidence gate under an imposed action", () => {
     expect(hasUserActCueEvidence("对不起，是我不好", "repair")).toBe(true);
     expect(hasUserActCueEvidence("你可以早点睡", "advise")).toBe(true);
     expect(hasUserActCueEvidence("别难过，会好的", "comfort")).toBe(true);
+  });
+
+  it("asks for a problem before an advice action may be attached", () => {
+    // Two rows of the independent round-6 review: the bucket said "advise",
+    // but nothing in the line asked for advice. A joking shoulder line or a
+    // warm arrival update is not a request for a method.
+    expect(
+      hasAdviceRequestEvidence(
+        "我跟你讲，吨吨最近把我的化妆刷都踩了一遍，我怀疑它是在提醒我该换工作了",
+      ),
+    ).toBe(false);
+    expect(
+      hasAdviceRequestEvidence("今天下班好早，我刚到地铁站，还给你带了杯奶茶"),
+    ).toBe(false);
+    // A stated problem or a request does count.
+    expect(hasAdviceRequestEvidence("明天面试我该怎么办")).toBe(true);
+    expect(hasAdviceRequestEvidence("这件事该不该跟他说")).toBe(true);
+    expect(hasAdviceRequestEvidence("我明天面试，好纠结要不要去")).toBe(true);
+    expect(hasAdviceRequestEvidence("装修的事拿不准，好烦")).toBe(true);
   });
 
   it("refuses a line that carries no evidence at all", () => {
