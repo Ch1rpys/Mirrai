@@ -87,6 +87,28 @@ describe("persona settings", () => {
     expect(setPersonaSettings).toHaveBeenCalled();
   });
 
+  it("accepts the stances switch, which is off when never written (D3)", async () => {
+    const stored = normalizePersonaSettings(null);
+    getPersonaSettings.mockResolvedValue(stored);
+    setPersonaSettings.mockImplementation(async (_id, _userId, next) => {
+      getPersonaSettings.mockResolvedValue(next);
+      return true;
+    });
+
+    const caller = appRouter.createCaller(ctxFor(1));
+    const defaults = await caller.persona.getSettings({ id: 5 });
+    expect(defaults.layers.stances).toBe(false);
+
+    await caller.persona.updateSettings({
+      id: 5,
+      patch: { layers: { stances: true } },
+    });
+    const settings = await caller.persona.getSettings({ id: 5 });
+    expect(settings.layers.stances).toBe(true);
+    // The people table has no switch and is not affected by this one.
+    expect(settings.layers.seededTurns).toBe(true);
+  });
+
   it("writes under the persona's lock", () => {
     const updateAt = SOURCE.indexOf("updateSettings: protectedProcedure");
     const lockAt = SOURCE.indexOf("withPersonaDataLock(input.id, async () => {", updateAt);

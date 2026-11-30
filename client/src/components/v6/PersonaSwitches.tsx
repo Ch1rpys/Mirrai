@@ -30,6 +30,8 @@ export default function PersonaSwitches(props: { personaId: number; name: string
   const actClusters = settings.data?.layers?.actClusters !== false;
   const emotionInertia = settings.data?.layers?.emotionInertia !== false;
   const closing = settings.data?.layers?.closing !== false;
+  // The mined stances are opt-in (D3): missing means off.
+  const stances = Boolean(settings.data?.layers?.stances);
   const adapterVoice = Boolean(settings.data?.adapterVoice);
   const stickers = settings.data?.layers?.stickers !== false;
   const photos = Boolean(settings.data?.layers?.photos);
@@ -230,6 +232,26 @@ export default function PersonaSwitches(props: { personaId: number; name: string
           <span className="block">{t("personaEdit.closing", { name: props.name })}</span>
           <span className="block text-xs text-muted-foreground leading-relaxed">
             {t("personaEdit.closingNote", { name: props.name })}
+          </span>
+        </span>
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={stances}
+          disabled={busy}
+          onChange={(event) =>
+            update.mutate({
+              id: props.personaId,
+              patch: { layers: { stances: event.target.checked } },
+            })
+          }
+          className="mt-0.5"
+        />
+        <span>
+          <span className="block">{t("personaEdit.stances", { name: props.name })}</span>
+          <span className="block text-xs text-muted-foreground leading-relaxed">
+            {t("personaEdit.stancesNote", { name: props.name })}
           </span>
         </span>
       </label>

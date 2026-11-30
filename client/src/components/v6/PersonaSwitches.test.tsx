@@ -96,6 +96,7 @@ describe("the persona switches section", () => {
     expect(screen.getByText("偶尔让我二选一")).toBeInTheDocument();
     expect(screen.getByText("先想好说什么，再用 小满 的话说")).toBeInTheDocument();
     expect(screen.getByText("提到了记录里没有的往事，就让它重说")).toBeInTheDocument();
+    expect(screen.getByText("聊到某件事时，照 小满 喜欢或讨厌的样子说")).toBeInTheDocument();
     expect(screen.getByText("小满 可以晚点回")).toBeInTheDocument();
     expect(screen.getByText("最多等多久")).toBeInTheDocument();
     expect(screen.getByText("小满 偶尔会打错字再补一句、撤回、拍一拍")).toBeInTheDocument();
@@ -284,6 +285,27 @@ describe("the persona switches section", () => {
       id: 5,
       patch: { timing: { followUp: true } },
     });
+    settingsState.data = { layers: { abPairs: false } };
+  });
+
+  it("leaves the mined stances off by default and stores an explicit on (D3)", async () => {
+    const user = userEvent.setup();
+    settingsState.data = { layers: { abPairs: false } };
+    const { unmount } = render(<PersonaSwitches personaId={5} name="小满" />);
+    const box = screen.getByRole("checkbox", { name: /聊到某件事时，照 小满 喜欢或讨厌的样子说/ });
+    // Missing in the stored settings means off: the switch has to show the
+    // product default honestly, not pretend it is on.
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(mutate).toHaveBeenCalledWith({
+      id: 5,
+      patch: { layers: { stances: true } },
+    });
+    unmount();
+
+    settingsState.data = { layers: { stances: true } };
+    render(<PersonaSwitches personaId={5} name="小满" />);
+    expect(screen.getByRole("checkbox", { name: /聊到某件事时，照 小满 喜欢或讨厌的样子说/ })).toBeChecked();
     settingsState.data = { layers: { abPairs: false } };
   });
 

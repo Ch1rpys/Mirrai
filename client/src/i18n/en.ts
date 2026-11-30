@@ -1738,6 +1738,8 @@ export const en = {
     emotionInertiaNote: "In the record, {{name}} usually stayed angry for a while. On, a joke will not end that stretch at once.",
     closing: "{{name}} will say “I'm turning in” themselves",
     closingNote: "When you've talked longer than {{name}} used to, or it's the hour {{name}} used to go to sleep, the persona closes in {{name}}'s way. You can keep talking after that.",
+    stances: "When a topic comes up, go by what {{name}} likes or dislikes",
+    stancesNote: "The likes and dislikes mined from the record are off by default, and only enter the prompt on a turn that names the topic. The people table is not affected by this switch.",
     photos: "{{name}} can send that photo when something comes up",
     callMode: "You can call {{name}}",
     callModeNote: "What you say is transcribed and the answer is read aloud. It costs more and is slower. The voice is a neutral synthesised one, not {{name}}'s.",

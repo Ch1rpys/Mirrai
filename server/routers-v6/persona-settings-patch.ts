@@ -14,6 +14,8 @@ const layerPatch = z
     styleProjection: z.boolean().optional(),
     lengthCap: z.boolean().optional(),
     actClusters: z.boolean().optional(),
+    // The mined stances are opt-in and off by default (D3).
+    stances: z.boolean().optional(),
     inSession: z.boolean().optional(),
     emotionInertia: z.boolean().optional(),
     closing: z.boolean().optional(),
