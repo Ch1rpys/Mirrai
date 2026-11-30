@@ -14,6 +14,7 @@ const layerPatch = z
     styleProjection: z.boolean().optional(),
     lengthCap: z.boolean().optional(),
     actClusters: z.boolean().optional(),
+    inSession: z.boolean().optional(),
     emotionInertia: z.boolean().optional(),
     closing: z.boolean().optional(),
     stickers: z.boolean().optional(),

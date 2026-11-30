@@ -4,6 +4,13 @@
  * Evaluation can turn each of these off one at a time. The user's
  * switches live in `personas.settings.layers`; some layers have no
  * switch and are on whenever the data is there.
+ *
+ * `inSession` is the mid-chat share line (B4.8). It used to ride on the
+ * `act` layer, so an ON/OFF comparison could never tell the share line
+ * from the act instruction; it is its own layer now, on by default and
+ * disabled only when asked for. The prompt code still treats an off
+ * `act` layer as off for the share too, so the default switch state is
+ * byte-identical to the old behaviour.
  */
 import {
   normalizePersonaSettings,
@@ -15,6 +22,7 @@ export const LAYERS = [
   "imperfection",
   "suppressions",
   "act",
+  "inSession",
   "exemplars",
   "seededTurns",
   "ritual",
@@ -57,6 +65,7 @@ const SETTINGS_TO_LAYER: Partial<Record<keyof PersonaSettings["layers"], LayerId
   styleProjection: "projection",
   lengthCap: "lengthCap",
   actClusters: "actClusters",
+  inSession: "inSession",
   emotionInertia: "emotionInertia",
   closing: "closing",
   twoStage: "twoStage",
@@ -105,6 +114,11 @@ export function enabledLayerIds(layers: Record<LayerId, boolean>): LayerId[] {
  * on a layer that can change the reply. Rerank follows the persona's
  * column: an evaluation override may turn the mechanism on for one run,
  * but that does not make it one of this persona's layers.
+ */
+/**
+ * `inSession` is deliberately not here: the share line fires on a draw, so
+ * it is recorded in `layersUsed` from the prompt code only on the turns where
+ * it actually rendered (like actClusters), instead of on every turn.
  */
 export const BUILT_LAYERS = [
   "rules",

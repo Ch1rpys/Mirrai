@@ -18,6 +18,14 @@ describe("persona settings", () => {
     expect(settings.layers.seededTurns).toBe(true);
   });
 
+  it("keeps the in-session share switch on by default and reads an explicit off", () => {
+    expect(normalizePersonaSettings({}).layers.inSession).toBe(true);
+    expect(normalizePersonaSettings(null).layers.inSession).toBe(true);
+    const off = normalizePersonaSettings({ layers: { inSession: false } });
+    expect(off.layers.inSession).toBe(false);
+    expect(normalizePersonaSettings({ layers: { inSession: "no" } }).layers.inSession).toBe(true);
+  });
+
   it("drops unknown keys", () => {
     const settings = normalizePersonaSettings({
       extra: true,

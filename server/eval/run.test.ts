@@ -45,7 +45,7 @@ vi.mock("../chat/prompt", () => ({
   },
 }));
 
-import { EVAL_DEFAULT_MAX_TOKENS, previewLayersUsed, runEval } from "./run";
+import { EVAL_DEFAULT_MAX_TOKENS, layerOverridesForEval, previewLayersUsed, runEval } from "./run";
 import { measureFingerprint } from "@shared/style-fingerprint";
 import { encodingForModel } from "js-tiktoken";
 import type { EvalCaseData } from "./dataset";
@@ -107,6 +107,17 @@ beforeEach(() => {
 });
 
 describe("previewing the layers", () => {
+  it("accepts --without inSession and keeps the act layer on", () => {
+    const overrides = layerOverridesForEval({ without: ["inSession"] });
+    expect(overrides.inSession).toBe(false);
+    expect(overrides.act).toBe(true);
+    expect(overrides.actClusters).toBeUndefined();
+    // The old ablation still works and owns the share line too.
+    const actOff = layerOverridesForEval({ without: ["act"] });
+    expect(actOff.act).toBe(false);
+    expect(actOff.inSession).toBeUndefined();
+  });
+
   it("plans the data layers an ablation would actually run", async () => {
     const fingerprint = measureFingerprint(
       Array.from({ length: 40 }, (_, i) => ({

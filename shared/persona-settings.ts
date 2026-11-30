@@ -16,6 +16,8 @@ export interface PersonaSettings {
     styleProjection: boolean;
     lengthCap: boolean;
     actClusters: boolean;
+    /** The in-session share line (B4.8). Separate from the act layer. */
+    inSession: boolean;
     emotionInertia: boolean;
     closing: boolean;
     stickers: boolean;
@@ -105,6 +107,7 @@ const LAYER_KEYS = [
   "styleProjection",
   "lengthCap",
   "actClusters",
+  "inSession",
   "emotionInertia",
   "closing",
   "stickers",
@@ -125,6 +128,7 @@ const LAYER_DEFAULTS: PersonaSettings["layers"] = {
   styleProjection: true,
   lengthCap: true,
   actClusters: true,
+  inSession: true,
   emotionInertia: true,
   closing: true,
   stickers: true,

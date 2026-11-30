@@ -691,7 +691,13 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     };
   })();
   const closingTurn = await closingForTurn(input, layers.closing);
-  const inSessionShare = inSessionShareForTurn(input, layers.act, clockZone);
+  /**
+   * The share line has its own layer as well as the act gate (B4.8,
+   * round 8). `act` off still means no share — that keeps the default
+   * path identical to the old behaviour — and `inSession` off turns off
+   * only this line while the act instruction and clusters stay on.
+   */
+  const inSessionShare = inSessionShareForTurn(input, layers.act && layers.inSession, clockZone);
   const routineId = routineForTurn(input, clockZone);
   const actMeta = {
     userAct,
@@ -983,6 +989,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
           closingTurn.closing,
           peopleLayerOn(layers.people, messages, input.locale),
           factRewriteOn,
+          Boolean(inSessionShare),
         ),
         logitBiasOn,
       ),
@@ -1068,6 +1075,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         closingTurn.closing,
         peopleLayerOn(layers.people, composed.messages, input.locale),
         factRewriteOn,
+        Boolean(inSessionShare),
       ),
       logitBiasOn,
     ),
@@ -1272,6 +1280,7 @@ function withMeasuredLayers(
   closingOn = false,
   peopleOn = false,
   factRewriteOn = false,
+  inSessionOn = false,
 ): LayerId[] {
   const extra: LayerId[] = [];
   if (length.maxChars != null) extra.push("lengthCap");
@@ -1287,6 +1296,7 @@ function withMeasuredLayers(
   if (closingOn) extra.push("closing");
   if (peopleOn) extra.push("people");
   if (factRewriteOn) extra.push("factRewrite");
+  if (inSessionOn) extra.push("inSession");
   if (extra.length === 0) return layersUsed;
   const used = new Set<LayerId>([...layersUsed, ...extra]);
   return LAYERS.filter((id) => used.has(id));

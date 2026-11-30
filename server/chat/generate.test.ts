@@ -3875,6 +3875,112 @@ describe("persona sampling on the reply", () => {
     const prompt = String(plan.messages[0]?.content ?? "");
     expect(prompt).not.toContain("下周要答辩");
   });
+
+  /**
+   * The share line has its own switch (round 8).
+   *
+   * It used to be gated by the whole `act` layer, so an ON/OFF comparison
+   * could not tell the share line from the act instruction. It is now a
+   * separate layer: on by default, disabled only when asked for, and
+   * disabling it leaves the rest of the act layer alone.
+   */
+  function personaWithInSessionAndAct(rate: number) {
+    const row = personaWithInSession(rate, [lifeEvent]);
+    row.personaData = {
+      ...(row.personaData as Record<string, unknown>),
+      actProfile: {
+        samples: 80,
+        unconditional: { tease: 80 },
+        buckets: [],
+        byUserAct: { ask: { tease: 80 } },
+      },
+    };
+    return row;
+  }
+
+  it("turns off only the in-session share with --without inSession", async () => {
+    const row = personaWithInSessionAndAct(1);
+    const input = {
+      persona: row,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "in-session:layer",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const on = await planTurn(input);
+    const off = await planTurn({
+      ...input,
+      layerOverrides: layerOverridesForEval({ without: ["inSession"] }),
+    });
+    const shareLine = copy("zh", "prompt.inSessionShare", { fact: "下周要答辩" });
+    const onPrompt = String(on.messages[0]?.content ?? "");
+    const offPrompt = String(off.messages[0]?.content ?? "");
+    expect(onPrompt).toContain(shareLine);
+    expect(offPrompt).not.toContain(shareLine);
+    expect(on.layersUsed).toContain("inSession");
+    expect(off.layersUsed).not.toContain("inSession");
+    // The eval CLI resolves the switch without touching the act layer.
+    expect(layerOverridesForEval({ without: ["inSession"] })).toMatchObject({
+      inSession: false,
+      act: true,
+    });
+    expect(off.layersUsed).toContain("act");
+    expect(off.sampledAct).toBe(on.sampledAct);
+    expect(offPrompt).toContain(copy("zh", "prompt.actHeading"));
+  });
+
+  it("keeps the default share path identical to explicitly enabling the layer", async () => {
+    const row = personaWithInSessionAndAct(1);
+    const input = {
+      persona: row,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "in-session:layer-default",
+      exclude: { texts: [HELD_OUT] },
+    };
+    const byDefault = await planTurn(input);
+    const explicitOn = await planTurn({ ...input, layerOverrides: { inSession: true } });
+    expect(String(explicitOn.messages[0]?.content ?? "")).toBe(
+      String(byDefault.messages[0]?.content ?? ""),
+    );
+    expect(explicitOn.layersUsed).toEqual(byDefault.layersUsed);
+    // The old act gate still owns it: with act off, the share is off whether
+    // or not the new switch is explicitly on.
+    const actOff = await planTurn({
+      ...input,
+      layerOverrides: layerOverridesForEval({ without: ["act"] }),
+    });
+    const actOffExplicit = await planTurn({
+      ...input,
+      layerOverrides: { ...layerOverridesForEval({ without: ["act"] }), inSession: true },
+    });
+    expect(String(actOffExplicit.messages[0]?.content ?? "")).toBe(
+      String(actOff.messages[0]?.content ?? ""),
+    );
+    expect(actOff.layersUsed).not.toContain("inSession");
+  });
+
+  it("does not record the in-session layer when the draw misses", async () => {
+    const plan = await planTurn({
+      persona: personaWithInSessionAndAct(0),
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "in-session:layer-miss",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).not.toContain(copy("zh", "prompt.inSessionShare", { fact: "下周要答辩" }));
+    expect(plan.layersUsed).not.toContain("inSession");
+  });
 });
 
 describe("the daily rhythm", () => {

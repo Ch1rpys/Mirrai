@@ -50,6 +50,24 @@ describe("layersFromSettings", () => {
     expect(isLayerId("stickers")).toBe(false);
   });
 
+  it("gives the in-session share its own layer, on by default", () => {
+    expect(LAYERS).toContain("inSession");
+    expect(isLayerId("inSession")).toBe(true);
+    const on = layersFromSettings({ settings: DEFAULT_PERSONA_SETTINGS, rerankEnabled: false });
+    expect(on.inSession).toBe(true);
+    expect(on.act).toBe(true);
+    const off = layersFromSettings({
+      settings: { layers: { inSession: false } },
+      rerankEnabled: false,
+    });
+    expect(off.inSession).toBe(false);
+    expect(off.act).toBe(true);
+    const overridden = applyLayerOverrides(on, { inSession: false });
+    expect(overridden.inSession).toBe(false);
+    expect(overridden.act).toBe(true);
+    expect(enabledLayerIds(overridden)).not.toContain("inSession");
+  });
+
   it("counts only the layers the generator runs, for a persona without rerank", () => {
     const layers = layersFromSettings({ settings: null, rerankEnabled: false });
     expect(layersInEffect(layers, { rerankEnabled: false })).toEqual([
