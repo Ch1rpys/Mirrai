@@ -350,6 +350,18 @@ describe("outbound.suggestWording", () => {
     expect(result.suggestions.map((entry: any) => entry.kind)).toEqual(["soft"]);
   });
 
+  it("drops a suggestion that only changed the punctuation of the sentence", async () => {
+    // R9: a suggestion the person could have written themselves is not
+    // a suggestion. The route runs the answer through the same floor the
+    // wording tests use.
+    invoke.mockResolvedValue(JSON.stringify({
+      direct: "我想了很久 那天我不该那样说你。",
+      soft: "那天我话说重了，对不起。",
+    }));
+    const result = await appRouter.createCaller(ctxFor(1)).outbound.suggestWording({ id: 7 });
+    expect(result.suggestions.map((entry: any) => entry.kind)).toEqual(["soft"]);
+  });
+
   it("does not call the model when the words are a crisis", async () => {
     getOutboundLetterById.mockResolvedValue({ ...letter, text: "我不想活了" });
     const result = await appRouter.createCaller(ctxFor(1)).outbound.suggestWording({ id: 7 });

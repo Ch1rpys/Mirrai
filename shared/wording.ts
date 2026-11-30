@@ -116,14 +116,113 @@ function numbersIn(text: string): string[] {
 }
 
 /**
+ * What is left of a sentence once its spacing and punctuation are set
+ * aside.
+ *
+ * Punctuation is not wording. A suggestion that only moved a comma is
+ * the same sentence, and the comparison has to see that — so marks,
+ * spaces and symbols are dropped before the two texts are compared.
+ */
+function comparableText(text: string): string {
+  return text.replace(/[\s\p{P}\p{S}]/gu, "");
+}
+
+/**
+ * The number of single-character insertions, deletions or replacements
+ * that turn one comparable sentence into the other.
+ */
+function editDistance(from: string, to: string): number {
+  if (from === to) return 0;
+  if (!from.length) return to.length;
+  if (!to.length) return from.length;
+  let previous = Array.from({ length: to.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= from.length; i++) {
+    const current: number[] = [i];
+    for (let j = 1; j <= to.length; j++) {
+      const substitution = previous[j - 1]! + (from[i - 1] === to[j - 1] ? 0 : 1);
+      current[j] = Math.min(previous[j]! + 1, current[j - 1]! + 1, substitution);
+    }
+    previous = current;
+  }
+  return previous[to.length]!;
+}
+
+/** Whether the first comparable text is a subsequence of the second. */
+function isSubsequence(part: string, whole: string): boolean {
+  let at = 0;
+  for (const char of whole) {
+    if (char === part[at]) at++;
+    if (at === part.length) return true;
+  }
+  return at === part.length;
+}
+
+/**
+ * Whether a suggestion is only the original sentence in a new coat.
+ *
+ * The prompt is the real fix for R9 — the first review saw five
+ * suggestions that were the same sentence with different words, and
+ * some were harder to say than the original. This is the floor under
+ * that request, because a prompt is a request and not a guarantee.
+ *
+ * A suggestion is dropped when:
+ *
+ *   - it is the original once spacing and punctuation are set aside;
+ *   - it differs from the original by no more than two characters, so
+ *     it is one synonym, one particle or one mark;
+ *   - it keeps 93–120% of the original's length while changing less
+ *     than 42% of it — the shape of the round-one "我有时候想让你多聊
+ *     两句，不要总那么闷". Very short sentences are exempt: their 1.3×
+ *     length limit already forces anything close, so the floor would
+ *     leave nothing at all;
+ *   - it is a "short" that is only the original with its opening cut
+ *     off. Cutting 「我有时候希望你能」 off reads as an order, which is
+ *     what R9 said about the round-one short; a shorter way to say the
+ *     sentence has to be written, not amputated.
+ *
+ * The last rule does not apply to the other two kinds: dropping the
+ * hedging from the front is a legitimate way to be more direct, and
+ * the existing suggestions do it.
+ */
+export function isTooCloseToOriginal(
+  original: string,
+  suggestion: string,
+  kind: WordingKind,
+): boolean {
+  const from = comparableText(original);
+  const to = comparableText(suggestion);
+  if (!from || !to) return false;
+  if (from === to) return true;
+
+  const distance = editDistance(from, to);
+  if (distance <= 2) return true;
+
+  if (from.length >= 10) {
+    const ratio = to.length / from.length;
+    if (ratio >= 0.93 && ratio <= 1.2 && distance / Math.max(from.length, to.length) < 0.42) {
+      return true;
+    }
+  }
+
+  if (kind === "short" && to.length < from.length && isSubsequence(to, from)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Keeps the suggestions that obey the rules.
  *
  * A suggestion that is empty, is the original, adds a number the user
- * never wrote, or is too long for what it claims to be is dropped —
- * separately, so one bad suggestion does not lose the other two. The
- * numbers are the hard one: a date or an amount that appears only in
- * the suggestion was invented, and invented facts are the thing this
- * feature must not add.
+ * never wrote, is too long for what it claims to be, or is the same
+ * sentence in other words is dropped — separately, so one bad
+ * suggestion does not lose the other two. The numbers are the hard
+ * one: a date or an amount that appears only in the suggestion was
+ * invented, and invented facts are the thing this feature must not
+ * add. The "same sentence in other words" check is the floor under the
+ * R9 prompt: it catches the shape of a synonym swap, and the human
+ * still decides whether a *new* suggestion is easier to say.
  */
 export function selectWordingSuggestions(
   original: string,
@@ -150,6 +249,8 @@ export function selectWordingSuggestions(
 
     const invented = numbersIn(text).some((number) => !originalNumbers.has(number));
     if (invented) continue;
+
+    if (isTooCloseToOriginal(source, text, kind)) continue;
 
     out.push({ kind, text });
   }

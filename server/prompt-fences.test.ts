@@ -87,6 +87,19 @@ describe("the sentence given to the wording assistant", () => {
     );
     expect(unfencedUser).not.toContain(HOSTILE_NOTE);
   });
+
+  it("carries the rewrite strategies in the instruction, not in the material", () => {
+    // R9 asked the assistant to make a hard sentence easier to say. The
+    // strategies that do that are instructions, so they live in the
+    // system message; the sentence is the only thing in the user
+    // message's fence.
+    const messages = buildWordingMessages(HOSTILE_NOTE, "en");
+    const system = String(messages.find((message) => message.role === "system")!.content);
+    expect(system).toContain("easier to say out loud");
+    expect(system).toContain("More direct");
+    const user = String(messages.find((message) => message.role === "user")!.content);
+    expect(user).not.toContain("easier to say out loud");
+  });
 });
 
 describe("the persona's name", () => {
