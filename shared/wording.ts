@@ -315,9 +315,11 @@ function containsHedge(text: string): boolean {
  * thing, keeps the person it was about, says one's own part, and still
  * apologizes. The third-round retest returned no suggestion for the
  * apology at all: the direct and the short were the sentence again, and
- * a soft line that kept the person ran over the complaint limit. So the
- * soft limit is longer when the original is an apology; the other
- * floors (keep the named person, add no content) do not move.
+ * the line that kept the person ran over the complaint limit. The
+ * fourth retest showed the same thing with the acknowledgment shape in
+ * the direct slot, so both the direct and the soft version of an
+ * apology get the longer limit; the other floors (keep the named person,
+ * add no content) do not move.
  */
 // i18n:allow-input — apology words read in the person's sentence, not copy.
 const ZH_APOLOGY = ["对不起", "抱歉", "不好意思"];
@@ -909,11 +911,14 @@ function keptHedge(original: string, suggestion: string): string | null {
  * kinds; `kept` is what already survived, so the second copy is not
  * shown twice.
  *
- * An apology is the one kind that needs more room for its soft version:
- * the third-round retest had no apology suggestion at all because the
- * soft line that kept the person was over the complaint limit, so the
- * soft limit is 1.5× when the original is an apology while the
+ * An apology is the one kind that needs more room for its direct and
+ * soft versions: the third-round retest had no apology suggestion at all
+ * because the line that kept the person was over the complaint limit, so
+ * those two limits are 1.5× when the original is an apology while the
  * person-preservation and no-invention floors stay exactly as they are.
+ * The direct version is where the model puts the acknowledgment shape
+ * (「那天我说话太重了，不该那样说你妈，对不起。」), so it needs the
+ * room too.
  */
 export function wordingDropReason(
   original: string,
@@ -932,11 +937,11 @@ export function wordingDropReason(
     return "duplicate-of-another-kind";
   }
 
-  const limit = kind === "short"
-    ? Math.floor(lengthOf(source) * 0.8)
-    : kind === "soft" && isApology(source)
-      ? Math.floor(lengthOf(source) * 1.5)
-      : Math.floor(lengthOf(source) * 1.3);
+  // An apology has to acknowledge the thing and still name the person
+  // and apologize; a complaint does not. The short version is exempt:
+  // it stays short.
+  const ratio = kind === "short" ? 0.8 : isApology(source) ? 1.5 : 1.3;
+  const limit = Math.floor(lengthOf(source) * ratio);
   if (lengthOf(suggestion) > limit) return "longer-than-limit";
 
   const originalNumbers = new Set(numbersIn(source));

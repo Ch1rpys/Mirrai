@@ -164,7 +164,7 @@ describe("the wording messages", () => {
    * The prompt asks for that order in so many words, and the floor keeps
    * the shape: the third-round retest's apology returned no suggestion,
    * and the shape the prompt now asks for is 21 characters — over the
-   * complaint soft limit of 18 — so an apology gets a little more room.
+   * complaint limit of 18 — so an apology gets a little more room.
    */
   it("gives an apology a template that keeps the person and an apology longer", () => {
     const zh = buildWordingMessages("随便", "zh")[0].content;
@@ -429,6 +429,17 @@ describe("the hard part a suggestion may not delete", () => {
     for (const entry of kept) {
       expect(wordingDropReason(apology, entry.kind, entry.text)).toBeNull();
     }
+  });
+
+  it("gives the apology's direct version the same longer allowance", () => {
+    // The fourth retest's pass C: the model wrote the acknowledgment shape
+    // as the direct version, 21 characters, and the 18-character direct
+    // limit dropped it — the same zero-suggestion hole the retest is
+    // about. The direct and the soft apology both get the longer limit.
+    const text = "那天我说话太重了，不该那样说你妈，对不起。";
+    expect(selectWordingSuggestions(apology, { direct: text })).toEqual([
+      { kind: "direct", text },
+    ]);
   });
 
   it("does not let the longer apology allowance admit invented content", () => {
