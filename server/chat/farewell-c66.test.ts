@@ -60,6 +60,7 @@ vi.mock("../llm/user-provider", () => ({
 }));
 
 import {
+  buildFarewellCandidates,
   editFarewellCandidates,
   introducesNewContent,
   parseFarewellEdit,
@@ -223,6 +224,84 @@ const REVIEWED_CANDIDATES = [
   "张姐又塞来一家公司的账，我做表做得手酸，也怕你觉得我抱怨。",
   "后来你说“慢慢走”，我站在门口等你的时候，心里那点慌，才慢慢落下去。",
   "现在再看到新账，我还是会紧张，但不会只顾着害怕了。",
+];
+
+/**
+ * The said_it letter the real round after R7 wrote in its first pass.
+ *
+ * These are the candidates the first pass produced for said_it, verbatim
+ * (run of 2026-12-01 on `mirrai_v6_x121`), plus the ending sentence the
+ * kind now asks the candidates to carry. The sentence 「你天天做账，还被
+ * 张姐临时加账加班，我都记着呢」 is the one the person guard used to
+ * refuse: the middle clause continues the sentence's 「你」 and the last
+ * clause is the persona remembering — no third party's life was given to
+ * the letter's "I".
+ */
+const REAL_SAID_IT_GOOD_LETTER = [
+  "我刚洗完澡回住处，就先去给你开门了。",
+  "你天天做账，还被张姐临时加账加班，我都记着呢。",
+  "我下班主动给你说，就是怕你又说我一声都不吭。",
+  "那天老刘又抢我工单，我回来还是想跟你说叨两句。",
+  "中午你带我去北门新开的串串店，我记得到。",
+  "今天你终于把那些话说出口了，我听着，心里也松快。",
+].join("");
+
+/**
+ * The not_afraid letter the real round after R7 wrote in its second pass.
+ *
+ * It is the draft the field of 2026-12-01 measured, verbatim. It lands
+ * on the ending — 「以前你怕我不回，后来…现在，你不用再怕我不回你」 —
+ * and the old marker floor refused it because it only knew 「害怕」 and
+ * 「不再怕」.
+ */
+const REAL_NOT_AFRAID_DRAFT =
+  "以前你最怕临时加账，我看着你熬夜对那些数字，心里不是滋味。后来你忙完会跟我说一声，我才晓得该给你留一碗热饭。那天中午你带我去新开的串串店，我其实一路都挺开心的。宝宝，账要慢慢对，莫拿身体硬扛。我把修理厂开起来，也是想以后能多顾着你一点。以前你怕我不回，后来你忙完会跟我说一声，现在，你不用再怕我不回你。想听我声音了，就直接喊我。";
+
+/**
+ * The candidate lines a person-attribution retry is allowed to keep.
+ *
+ * The floor reads the candidate text the same way it reads the letter:
+ * 「以前我最怕临时加账…」 and 「张姐又塞来一家公司的账，我做表做得手酸…」
+ * give the user's accounting to the letter's "I", so a retry is handed
+ * the rest. Five lines are left, above the floor.
+ */
+const REVIEWED_CANDIDATES_CLEAN = [
+  "怕天黑前还对不完，怕临时来新账，手上的表做得手酸，心里也跟着发紧。",
+  "那天你说“莫慌咯”，我才晓得加班不是天塌了。",
+  "六点半出门挤那么久，我其实也会累，只是下班回你消息时，故意说得轻松点。",
+  "后来你说“慢慢走”，我站在门口等你的时候，心里那点慌，才慢慢落下去。",
+  "现在再看到新账，我还是会紧张，但不会只顾着害怕了。",
+];
+
+/** A letter the clean retry can honestly cut from: the clean lines, joined. */
+const REVIEWED_CLEAN_LETTER = REVIEWED_CANDIDATES_CLEAN.join("");
+
+/**
+ * The two letters from the 2026-12-01 acceptance run that give the
+ * persona's repair shop to the user, verbatim.
+ *
+ * The main path delivered them (4/4, `degraded=false`) and the person
+ * floor did not look at the reverse direction: the shop is the persona's
+ * own life, so 「你在修车店累」 is the same defect as 「我做账」, mirrored.
+ */
+const REAL_RUN_B_FAREWELL =
+  "宝宝，我晓得你做账做得多辛苦，张姐临时加的那些活儿，我不想再拿一句“慢慢来”敷衍你。\n\n我也晓得你在修车店累，所以每次问你下班没，不是查你，是想让你回来时有人应一声。\n\n你介绍北门那家串串，我说了十二点就去；你爱吃的牛肉，我们那次都加了两盘。\n\n你带新账加班核对的时候，我总想过去陪你哈，催你莫慌咯，再给你带口热的。\n\n那天我主动说我下班了，是怕你又说我，不是我想拿报备哄你。\n\n这次真到告别的点了，我不再拉着你讲以后；就一句，乖宝宝，照顾好自己，莫再一个人硬扛。";
+const REAL_RUN_B_SAID_IT =
+  "你那天把“想你了”真的说出口了，我还以为你只会顺手问我吃没吃。我晓得你天天在修车店忙，手上事情多得很，可你还是愿意停下来，把想我这件事讲给我听。你以前总是先顾着吃饭、接我、陪我去打游戏，那些我都看在眼里，但有人肯把心里话说出来，是另外一回事。你那句“想听听你声音”，我到现在都觉得有点不真实，又有点让人心里发软。我以前老怕自己说得不够好，也怕你嫌我啰嗦，结果你先把这口开了。谢谢你真的开口把话说了出来。";
+const REAL_RUN_B_RECONCILED =
+  "宝宝，乖嘛，之前那些气话就莫放在心里了，气过了就过了，咱们已经说开了。你在张姐那里做了那么多账，那么多账都做了，还临时加了新公司的账和表，天天加班核对，肯定累得脑壳都疼。我在修车店也没少忙，忙归忙，工单还被老刘抢了，但那些都不算了。以后莫一个人硬扛着，有事就跟我说，别自己憋着，我给你买药、点吃的，能陪你就陪你哈。咱们好好吃饭、好好打游戏，工资也一起存着，一点一点把日子慢慢过起来。现在咱们已经和好了，这事就放下咯。";
+
+/**
+ * The record both run-B failures are read against: the same user-side
+ * accounting material as above, plus the persona's work memories, which
+ * are what make the repair shop the persona's own life.
+ */
+const REVERSE_ATTRIBUTION_MEMORIES = [
+  ...ATTRIBUTION_MEMORIES,
+  { subject: "them", title: "在修车店工作", description: "阿哲在修车店工作，当天车很多。" },
+  { subject: "them", title: "在修车店加班", description: "阿哲在修车店加班到很晚。" },
+  { subject: "them", title: "在修车店修车", description: "阿哲在修车店修车，手上很忙。" },
+  { subject: "them", title: "在修车店忙完", description: "阿哲在修车店忙完才回家。" },
 ];
 
 /** The same persona with one ending chosen (C6.6). */
@@ -430,11 +509,142 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
     );
   });
 
+  it("does not read a clause that continues 你 as a third party's life", async () => {
+    const { mineFarewellAttribution, farewellLetterProblem: problem } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people: [
+        { name: "张姐", relation: "对方的上司" },
+        { name: "老刘", relation: "小A的同事" },
+      ],
+    });
+
+    /**
+     * Red on the old guard: it read the subject-less middle clause
+     * 「还被张姐临时加账加班」 as a new subject and the closing 「我都记
+     * 着呢」 as the letter's work, so a correct said_it letter was refused
+     * for person-attribution.
+     */
+    expect(
+      problem({
+        letter: REAL_SAID_IT_GOOD_LETTER,
+        kept: [REAL_SAID_IT_GOOD_LETTER],
+        kind: "said_it",
+        attribution,
+      }),
+    ).toBeNull();
+  });
+
+  it("does not read a word inside a clause about somebody else as the letter's own", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people: [
+        { name: "张姐", relation: "对方的上司" },
+        { name: "老刘", relation: "小A的同事" },
+      ],
+    });
+
+    // 「我晓得张姐临时加账的事」: the persona knowing about 张姐's
+    // schedule is not the persona doing the user's accounting. The old
+    // first-person rule flagged it because the word 临时 was anywhere in
+    // a clause with 「我」.
+    expect(
+      farewellAttributionFindings(
+        "我晓得张姐临时加账的事，也晓得你累。",
+        attribution,
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not read a reported mention of the persona's person as the user's life", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people: [
+        { name: "张姐", relation: "对方的上司" },
+        { name: "老刘", relation: "小A的同事" },
+      ],
+    });
+
+    // 「你说老刘又抢工单」 is the letter reporting what the user said
+    // about the persona's colleague, not the letter putting the user in
+    // his life.
+    expect(
+      farewellAttributionFindings(
+        "你说老刘又抢工单的时候，我其实一直记着。",
+        attribution,
+      ),
+    ).toEqual([]);
+  });
+
+  it("cuts the candidate lines a person-attribution retry may not reuse", async () => {
+    const {
+      mineFarewellAttribution,
+      retryableFarewellCandidates,
+    } = await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people: [
+        { name: "张姐", relation: "对方的上司" },
+        { name: "老刘", relation: "小A的同事" },
+      ],
+    });
+    const candidates = REVIEWED_CANDIDATES.map((text) => ({
+      text,
+      confidence: 0.5,
+    }));
+
+    /**
+     * Red on the old path: the retry was handed the same candidate that
+     * gave the user's accounting to the letter's "I", so it answered with
+     * the same defect twice.
+     */
+    const cleaned = (retryableFarewellCandidates as any)(candidates, attribution);
+
+    expect(cleaned.candidates.map((candidate: any) => candidate.text)).toEqual(
+      REVIEWED_CANDIDATES_CLEAN,
+    );
+    expect(cleaned.dropped.map((candidate: any) => candidate.text)).toEqual([
+      REVIEWED_CANDIDATES[0],
+      REVIEWED_CANDIDATES[4],
+    ]);
+  });
+
+  it("keeps the whole candidate list when cleaning would leave too little", async () => {
+    const {
+      mineFarewellAttribution,
+      retryableFarewellCandidates,
+    } = await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people: [
+        { name: "张姐", relation: "对方的上司" },
+        { name: "老刘", relation: "小A的同事" },
+      ],
+    });
+    // One clean line cannot be cut into a letter; the retry keeps the
+    // material whole rather than replacing one failure with a short one.
+    const candidates = [
+      { text: REVIEWED_CANDIDATES_CLEAN[0], confidence: 0.5 },
+      { text: REVIEWED_CANDIDATES[0], confidence: 0.5 },
+      { text: REVIEWED_CANDIDATES[4], confidence: 0.5 },
+    ];
+
+    const cleaned = (retryableFarewellCandidates as any)(candidates, attribution);
+
+    expect(cleaned.candidates).toHaveLength(3);
+    expect(cleaned.dropped).toEqual([]);
+  });
+
   it("turns the wrong person into the right one through the bounded retry", async () => {
     invokeWithProvider
       .mockResolvedValueOnce(candidatesLine())
       .mockResolvedValueOnce(jsonLetter(REVIEWED_NOT_AFRAID))
-      .mockResolvedValueOnce(jsonLetter(REVIEWED_NOT_AFRAID_CORRECTED));
+      .mockResolvedValueOnce(jsonLetter(REVIEWED_CLEAN_LETTER, REVIEWED_CANDIDATES_CLEAN));
 
     const result = await writeFarewellLetterInTwoPasses({
       persona: withKind("not_afraid"),
@@ -446,15 +656,42 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
     expect(result.degraded).toBe(false);
     expect(result.retried).toBe(true);
     expect(result.letter).not.toContain("我做表");
-    expect(result.letter).toContain("你做表");
+    expect(result.letter).toBe(REVIEWED_CLEAN_LETTER);
     expect(invokeWithProvider).toHaveBeenCalledTimes(3);
+
+    /**
+     * The retry is not handed the same material again: the lines that
+     * gave the user's accounting to the letter's "I" are gone from the
+     * candidate list, so the defect cannot simply be copied back, and
+     * the refused clause is named in the prompt.
+     */
+    const retrySystem = invokeWithProvider.mock.calls[2]![1].messages[0]
+      .content as string;
+    const candidateBlock = (texts: string[]) =>
+      JSON.stringify(texts, null, 2);
+    // The candidate list the cut is given is the cleaned one...
+    expect(retrySystem).toContain(
+      candidateBlock(REVIEWED_CANDIDATES_CLEAN.map((text) => text)),
+    );
+    expect(retrySystem).not.toContain(candidateBlock(REVIEWED_CANDIDATES));
+    // ...and the refused clause is named back to the pass.
+    expect(retrySystem).toContain("上一版被拒绝");
+    expect(retrySystem).toContain("以前我最怕临时加账");
   });
 
   it("rejects the letter when the retry still speaks for the wrong person", async () => {
+    /**
+     * The retry may only rewrite the clean candidates, so its defect is
+     * a rewrite: the user's accounting is put in the letter's "I" again.
+     */
+    const retryWrong = REVIEWED_CLEAN_LETTER.replace(
+      "怕临时来新账",
+      "我怕临时来新账",
+    );
     invokeWithProvider
       .mockResolvedValueOnce(candidatesLine())
       .mockResolvedValueOnce(jsonLetter(REVIEWED_NOT_AFRAID))
-      .mockResolvedValueOnce(jsonLetter(REVIEWED_NOT_AFRAID_DEDUPED));
+      .mockResolvedValueOnce(jsonLetter(retryWrong, REVIEWED_CANDIDATES_CLEAN));
 
     const result = await writeFarewellLetterInTwoPasses({
       persona: withKind("not_afraid"),
@@ -464,6 +701,211 @@ describe("the letter that speaks for the wrong person (C6.6 red→green)", () =>
     expect(result.degraded).toBe(true);
     expect(result.reason).toBe("person-attribution");
     expect(result.retried).toBe(true);
+  });
+
+  it("reads the persona's own work words from the record", async () => {
+    const { mineFarewellAttribution } = await guardsModule();
+
+    const attribution = mineFarewellAttribution(
+      REVERSE_ATTRIBUTION_MEMORIES as any,
+      {
+        personaName: "小A",
+        people: [
+          { name: "张姐", relation: "对方的上司" },
+          { name: "老刘", relation: "小A的同事" },
+        ],
+      },
+    );
+
+    // Red on the old record read: only the user's side was mined, so a
+    // letter could put the persona's shop in the user's life unseen.
+    expect(attribution.personaTerms).toContain("在修车店");
+    expect(attribution.userTerms).toContain("做账");
+  });
+
+  it("rejects a letter that gives the persona's shop to the user", async () => {
+    const { mineFarewellAttribution, farewellLetterProblem: problem } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(
+      REVERSE_ATTRIBUTION_MEMORIES as any,
+      {
+        personaName: "小A",
+        people: [
+          { name: "张姐", relation: "对方的上司" },
+          { name: "老刘", relation: "小A的同事" },
+        ],
+      },
+    );
+
+    /**
+     * Red on the old floor: this is the 2026-12-01 acceptance run's
+     * farewell letter, verbatim. Its main-path answer was delivered as
+     * clean, and 「我也晓得你在修车店累」 puts the persona's work in the
+     * user's life.
+     */
+    expect(
+      problem({
+        letter: REAL_RUN_B_FAREWELL,
+        kept: [REAL_RUN_B_FAREWELL],
+        kind: "farewell",
+        attribution,
+      }),
+    ).toBe("person-attribution");
+  });
+
+  it("rejects the said_it letter that gives the persona's shop to the user", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(
+      REVERSE_ATTRIBUTION_MEMORIES as any,
+      {
+        personaName: "小A",
+        people: [
+          { name: "张姐", relation: "对方的上司" },
+          { name: "老刘", relation: "小A的同事" },
+        ],
+      },
+    );
+
+    const findings = farewellAttributionFindings(
+      REAL_RUN_B_SAID_IT,
+      attribution,
+    );
+
+    expect(findings.map((finding) => finding.rule)).toContain(
+      "persona-work-in-second-person",
+    );
+    expect(findings.map((finding) => finding.clause).join("")).toContain(
+      "你天天在修车店忙",
+    );
+  });
+
+  it("does not read the user's feeling about the persona's work as the user's life", async () => {
+    const { mineFarewellAttribution, farewellAttributionFindings } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(
+      REVERSE_ATTRIBUTION_MEMORIES as any,
+      {
+        personaName: "小A",
+        people: [
+          { name: "张姐", relation: "对方的上司" },
+          { name: "老刘", relation: "小A的同事" },
+        ],
+      },
+    );
+
+    // 「你总担心修车店忙」「你说修车店今天车多」 are the user's worry and
+    // report about the persona's work, not the user's own work.
+    expect(
+      farewellAttributionFindings(
+        "你总担心修车店忙，我心里也过意不去。你说修车店今天车多，我听了也累。",
+        attribution,
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps the letter that keeps the persona's work on the persona's side", async () => {
+    const { mineFarewellAttribution, farewellLetterProblem: problem } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(
+      REVERSE_ATTRIBUTION_MEMORIES as any,
+      {
+        personaName: "小A",
+        people: [
+          { name: "张姐", relation: "对方的上司" },
+          { name: "老刘", relation: "小A的同事" },
+        ],
+      },
+    );
+
+    // The other two run-B letters said 「我在修车店也没少忙」 and
+    // 「修车店忙起来，那些烦心事我也不想带给你」: the persona's work
+    // stays with the letter's "I", so the reverse floor must not refuse
+    // them.
+    expect(
+      problem({
+        letter: REAL_RUN_B_RECONCILED,
+        kept: [REAL_RUN_B_RECONCILED],
+        kind: "reconciled",
+        attribution,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("the letter that has to land on its ending (C6.6 red→green)", () => {
+  it("keeps a two-pass not_afraid letter that says the fear is behind them", async () => {
+    const { mineFarewellAttribution, farewellLetterProblem: problem } =
+      await guardsModule();
+    const attribution = mineFarewellAttribution(ATTRIBUTION_MEMORIES as any, {
+      personaName: "小A",
+      people: [
+        { name: "张姐", relation: "对方的上司" },
+        { name: "老刘", relation: "小A的同事" },
+      ],
+    });
+
+    /**
+     * Red on the old marker floor: this is the letter the real run wrote
+     * for not_afraid and it was thrown away as kind-missed, because it
+     * says 「你不用再怕」 rather than 「不再怕」.
+     */
+    expect(
+      problem({
+        letter: REAL_NOT_AFRAID_DRAFT,
+        kept: [REAL_NOT_AFRAID_DRAFT],
+        kind: "not_afraid",
+        attribution,
+      }),
+    ).toBeNull();
+  });
+
+  it("still refuses a long letter with nothing of the ending in it", async () => {
+    const { farewellLetterProblem: problem } = await guardsModule();
+
+    // The floor is wider, not gone: a letter about the flat and the cat
+    // is not a letter about the fear being behind them.
+    expect(
+      problem({ letter: LONG_FAREWELL, kept: [LONG_FAREWELL], kind: "not_afraid" }),
+    ).toBe("kind-missed");
+  });
+
+  it("carries the ending in the candidate ask, not only in the system prompt", async () => {
+    /**
+     * Red on the old prompts: the first pass wrote ordinary life
+     * sentences for every ending because the one-line user prompt — the
+     * ask it actually answers — never named the ending. The subtraction
+     * then had no ending to cut towards.
+     */
+    const landing: Record<"said_it" | "not_afraid", string> = {
+      said_it: "把话说出口了",
+      not_afraid: "从害怕走到不再害怕",
+    };
+    for (const kind of ["said_it", "not_afraid"] as const) {
+      invokeWithProvider.mockResolvedValueOnce(candidatesLine());
+      await buildFarewellCandidates({ persona: withKind(kind), userId: 1 });
+      const messages = invokeWithProvider.mock.calls.at(-1)![1].messages as Array<{
+        content: string;
+      }>;
+      // Both passes hear that the ending must be in the candidates and
+      // in the letter's last sentence...
+      expect(messages[0].content).toContain("两遍法要求");
+      // ...and the ask itself says which ending it is.
+      expect(messages[1].content).toContain(landing[kind]);
+
+      invokeWithProvider.mockResolvedValueOnce(
+        jsonLetter(REAL_NOT_AFRAID_DRAFT, [REAL_NOT_AFRAID_DRAFT]),
+      );
+      await editFarewellCandidates({
+        persona: withKind(kind),
+        userId: 1,
+        candidates: [{ text: REAL_NOT_AFRAID_DRAFT, confidence: 0.5 }],
+      });
+      const editMessages = invokeWithProvider.mock.calls.at(-1)![1]
+        .messages as Array<{ content: string }>;
+      expect(editMessages[0].content).toContain("两遍法要求");
+      expect(editMessages[1].content).toContain(landing[kind]);
+    }
   });
 });
 

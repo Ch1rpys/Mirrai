@@ -562,6 +562,36 @@ describe("the letter and whether it is the full one", () => {
     expect(result.letter).toBe("单遍写的信");
   });
 
+  it("returns the rejected draft and the retry flag when the two passes degrade", async () => {
+    /**
+     * The reviewed round's artifact had `draft: null` and no `retried`
+     * for the two letters that degraded, so the package could not show
+     * what the main path actually wrote. A degraded answer now carries
+     * the draft the guard refused and whether the second pass was asked
+     * twice.
+     */
+    const rejected = REVIEWED_NOT_AFRAID_DEDUPED;
+    twoPass.mockResolvedValue({
+      letter: rejected,
+      draft: { kept: [rejected], removed: ["我做表做得手酸"] , letter: rejected },
+      degraded: true,
+      reason: "person-attribution",
+      retried: true,
+    });
+    providerInvoke.mockResolvedValue("单遍写的信");
+
+    const result = await writeFarewellLetterWithStatus({ persona, userId: 1 });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("person-attribution");
+    expect(result.retried).toBe(true);
+    expect(result.draft?.letter).toBe(rejected);
+    expect(result.draft?.kept).toEqual([rejected]);
+    // The rejected text is diagnostic only; the user still reads the
+    // single-pass letter.
+    expect(result.letter).toBe("单遍写的信");
+  });
+
   it("does not present a two-pass letter that repeats itself (C6.6)", async () => {
     /**
      * The reviewed two-pass letter opened with a duplicated stretch and
@@ -585,6 +615,32 @@ describe("the letter and whether it is the full one", () => {
     expect(result.degraded).toBe(true);
     expect(result.reason).toBe("duplicate-sentences");
     expect(result.letter).toBe("单遍写的信");
+  });
+
+  it("keeps the draft the seam refused, not only the reason", async () => {
+    /**
+     * The same gap on the seam's own rejection: the page and the review
+     * package need the letter the guard refused, and `retried` has to be
+     * reported whether or not the letter was delivered.
+     */
+    const repeated = LONG_FAREWELL.replace(
+      "再见了，宝宝。",
+      "再见了，宝宝。再见了，宝宝。",
+    );
+    twoPass.mockResolvedValue({
+      letter: repeated,
+      draft: { kept: [LONG_FAREWELL], removed: [], letter: repeated },
+      degraded: false,
+      retried: true,
+    });
+    providerInvoke.mockResolvedValue("单遍写的信");
+
+    const result = await writeFarewellLetterWithStatus({ persona, userId: 1 });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("duplicate-sentences");
+    expect(result.retried).toBe(true);
+    expect(result.draft?.letter).toBe(repeated);
   });
 
   it("does not present a two-pass letter that gives the user's work to 我 (C6.6)", async () => {

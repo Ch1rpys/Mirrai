@@ -252,6 +252,8 @@ export const FIDELITY = {
       "- 写对方做过的事、对方的工作、对方的累，用「你」。",
       "- 标了「关于用户」的记忆是对方的事，一律写成「你」；不要把它写成「我」。",
       "- 也不要把你自己的事写成「你」的事。",
+      "- 最容易写错的地方：复述对话时不要写「你问我下班没，我说还在做账」「我加班核对账目」——做账、账目、核对是对方的事，只能用「你」；你自己的事才用「我」。",
+      "- 反过来也一样：你自己的经历、你的工作、你的店写成「你」也是错的（比如把「我在店里忙」写成「你在店里忙」）。",
     ].join("\n"),
     en: [
       "Person (must be followed): you are writing this letter, and you are this person yourself.",
@@ -259,6 +261,8 @@ export const FIDELITY = {
       "- What the other person did, their work, their tiredness — write it with \"you\".",
       "- A memory marked \"(about the user)\" is the other person's life; always write it as \"you\", never as \"I\".",
       "- Do not write your own life as theirs either.",
+      "- Where it goes wrong: when you report a conversation, do not write \"you asked if I was off work, I said I was still doing the accounts\" or \"I worked late checking the accounts\" — the accounts are the other person's work, so they are always \"you\". \"I\" is only for your own life.",
+      "- It goes wrong the other way too: never write your own life, work or shop as \"you\" (do not turn \"I am busy at the shop\" into \"you are busy at the shop\").",
     ].join("\n"),
   },
   /**
@@ -305,6 +309,28 @@ export const FIDELITY = {
       "",
       "The candidates:",
       "{{candidates}}",
+    ].join("\n"),
+  },
+  /**
+   * The retry that was refused for writing the user's life as the
+   * letter's "I" (C6.6).
+   *
+   * The reviewed said_it draft was refused twice for the same first-pass
+   * line: 「你问我下班没，我说还在做账」 gives the user's accounting to
+   * the letter's "I". A retry that repeats the general rule has no
+   * reason to answer differently, so this one names the refused clauses
+   * and says which person they belong to.
+   */
+  "prompts.farewellEditPersonFix": {
+    zh: [
+      "上一版被拒绝：它把这些属于对方的事写成了你自己的事：",
+      "{{details}}",
+      "对方的工作、对方的累只能用「你」；你自己的事（你的工作、你的累）才用「我」。复述对话也一样：对方做的说成「你」，不要写「我说还在做账」。这一次再出现这种写法，这封信仍然不会被采用。",
+    ].join("\n"),
+    en: [
+      "The previous answer was refused: it wrote the other person's life as your own.",
+      "{{details}}",
+      "The other person's work and tiredness are always \"you\"; only your own work and tiredness are \"I\". The same goes when you report a conversation: what they did is \"you\", never \"I said I was still doing the accounts\". If this answer writes it that way again, it will be refused again.",
     ].join("\n"),
   },
   "prompts.outboundCandidates": {

@@ -197,18 +197,50 @@ export async function writeFarewellLetterWithStatus(params: {
   letter: string;
   degraded: boolean;
   reason?: string;
-  /** Which lines survived the second pass, and which it cut. */
+  /**
+   * Which lines survived the second pass, and which it cut.
+   *
+   * When the letter was rejected this is the rejected draft, including
+   * the letter itself, so the answer to "what did the main path actually
+   * write" is in the returned structure and not only in the fallback
+   * reason (the reviewed round's `draft: null` hid it).
+   */
   draft?: {
     kept: string[];
     removed: string[];
     /** The repeated stretches the repair cut out (C6.6). */
     deduped?: string[];
+    /** The rejected letter, when the draft was not delivered. */
+    letter?: string;
   };
   /** Whether the two-pass second pass had to be asked twice. */
   retried?: boolean;
 }> {
   const { persona, userId } = params;
   const locale = params.locale ?? "zh";
+
+  /**
+   * The rejected draft, in the shape the caller and the page read.
+   *
+   * The delivered letter keeps its own shape: `kept` / `removed` /
+   * `deduped` only. A rejected draft also carries the letter the guards
+   * refused, because that text is what a reviewer needs to see.
+   */
+  const rejectedDraft = (
+    rejected: Awaited<ReturnType<typeof writeFarewellLetterInTwoPasses>>["draft"],
+  ) =>
+    rejected
+      ? {
+          kept: rejected.kept,
+          removed: rejected.removed,
+          ...(rejected.deduped?.length
+            ? { deduped: rejected.deduped }
+            : {}),
+          ...(rejected.letter?.trim()
+            ? { letter: rejected.letter.trim() }
+            : {}),
+        }
+      : undefined;
 
   // The two-pass letter.
   try {
@@ -261,7 +293,13 @@ export async function writeFarewellLetterWithStatus(params: {
       }
       logFarewellFallback(problem, persona.id);
       const single = await writeSinglePassLetter({ persona, userId, locale });
-      return { letter: single, degraded: true, reason: problem };
+      return {
+        letter: single,
+        degraded: true,
+        reason: problem,
+        draft: rejectedDraft(two.draft),
+        retried: two.retried,
+      };
     }
     logFarewellFallback(two.reason ?? "two-pass-unavailable", persona.id);
     const single = await writeSinglePassLetter({ persona, userId, locale });
@@ -269,6 +307,8 @@ export async function writeFarewellLetterWithStatus(params: {
       letter: single,
       degraded: true,
       reason: two.reason ?? "two-pass-unavailable",
+      draft: rejectedDraft(two.draft),
+      retried: two.retried,
     };
   } catch (e) {
     logFarewellFallback("two-pass-unavailable", persona.id);

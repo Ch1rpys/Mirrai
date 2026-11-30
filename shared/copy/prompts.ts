@@ -160,16 +160,30 @@ export const PROMPTS = {
     en: "This is a farewell: these are the last words said, and once it is written it is let go. The letter has to land on the goodbye itself, not on an ordinary day's small talk.",
   },
   "prompt.farewellKind.said_it": {
-    zh: "这封信不是告别这段关系；写的是对方做到了来这里想练的那件事。信最后要落在对方真的把话说出口了这件事上。",
-    en: "This letter is not a goodbye to the relationship. It is about the other person having done the thing they came here to practise. The letter has to land on them actually having said it out loud.",
+    zh: "这封信不是告别这段关系；写的是对方做到了来这里想练的那件事。信最后要落在对方真的把话说出口了这件事上，要明确写到开口、把话说出来这件事本身，不要用日常小事收尾。",
+    en: "This letter is not a goodbye to the relationship. It is about the other person having done the thing they came here to practise. The letter has to land on them actually having said it out loud — the letter has to say that they spoke, in its own words, and it must not end on an ordinary day's small talk.",
   },
   "prompt.farewellKind.reconciled": {
     zh: "对方和你和好了，这里可以放下了。信最后要落在你们已经和好、这件事可以放下上。",
     en: "The two of you made up. This can be put down now. The letter has to land on the two of you having reconciled and on being able to let it go.",
   },
   "prompt.farewellKind.not_afraid": {
-    zh: "对方不再害怕了。信最后要落在对方从害怕走到不再害怕这件事上。",
-    en: "The other person is no longer afraid. The letter has to land on them having gone from afraid to not afraid.",
+    zh: "对方不再害怕了。信最后要落在对方从害怕走到不再害怕这件事上，要明确写到怕已经过去了（比如「不再害怕」「没那么怕了」「心里踏实了」），不要用日常小事收尾。",
+    en: "The other person is no longer afraid. The letter has to land on them having gone from afraid to not afraid, and it has to say that the fear is behind them in its own words (for example \"not afraid any more\", \"it does not frighten me now\", \"settled\"), not on an ordinary day's small talk.",
+  },
+  /**
+   * The landing has to be in the candidates, not added by the cut (C6.6).
+   *
+   * The reviewed round's second pass was asked to end on the ending but
+   * the first pass had written only ordinary life sentences, so it either
+   * had nothing to land on ("kind-missed") or appended a closing line of
+   * its own ("raw-candidates"). Both passes read this paragraph: the
+   * first has to put the ending in the candidate lines, the second may
+   * only land on what is already there.
+   */
+  "prompt.farewellKindLandingHint": {
+    zh: "两遍法要求：第一遍的候选句里至少有一句要写明这一点——这是信要落到的地方；第二遍只能从候选出发，信的结尾必须落在这一点上，不许另写一句收尾。",
+    en: "Two-pass requirement: at least one of the first pass's candidate lines has to name this — it is where the letter lands. The second pass may only work from the candidates, and the letter's ending has to land on this point; it must not be added as a new closing line.",
   },
   "prompts.farewellFallback": {
     zh: "亲爱的，感谢你一路的陪伴。虽然此刻没能用我自己的话好好说一声，但我还是想说：那些日子是真实的，你也真实地重要过。愿你往后温柔顺遂。 —— {{name}}",

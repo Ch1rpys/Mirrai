@@ -229,6 +229,14 @@ export function farewellBoundary(locale: Locale = "zh"): string {
  * Both passes get it. The first pass writes candidates for this ending;
  * the second cuts them for this ending. Without it both passes produced
  * the same kind of farewell letter for all four endings.
+ *
+ * The landing hint was added after the reviewed run: the second pass kept
+ * failing the ending check because the candidates it was given never
+ * contained the ending — the first pass had written ordinary life
+ * sentences — so the subtraction either had nothing to land on or wrote
+ * a closing line of its own (and was then refused as new material). The
+ * hint says the candidates themselves have to carry the ending, and that
+ * the retry's job is to land on it, not to append it.
  */
 export function farewellKindSection(
   persona: Persona,
@@ -237,6 +245,7 @@ export function farewellKindSection(
   const kind = resolveFarewellKind(persona);
   return [
     copyKey(locale, `prompt.farewellKind.${kind}`),
+    copy(locale, "prompt.farewellKindLandingHint"),
     farewellBoundary(locale),
   ]
     .filter(Boolean)
@@ -273,9 +282,18 @@ export type FarewellLetterProblem =
 const KIND_LANDING: Record<FarewellKind, RegExp> = {
   farewell:
     /再见|告别|道别|保重|一路|回头|以后|愿你|祝你|好好的|照顾好自己|舍不得|放下|往前走/,
-  said_it: /说出口|说出来|开口|说出了|做到了|做到|试过|那句话|说给|终于说/,
-  reconciled: /和好|和解|翻篇|释怀|原谅|放下|往前/,
-  not_afraid: /不害怕|不再怕|不怕|害怕|勇敢|坦然|安心|安定/,
+  said_it:
+    /说出口|说出来了|说了出来|说出来|讲出来|说给|说出了|开口|终于说|把话说|做到了|做到|试过|那句话|说开了/,
+  reconciled: /和好|和解|翻篇|释怀|原谅|放下|往前|过去了|重新开始/,
+  /**
+   * The reviewed not_afraid letter landed on the ending — 「以前你怕我
+   * 不回，后来…现在，你不用再怕我不回你」 — and was rejected because
+   * the floor only knew 「害怕」 and 「不再怕」. The ending is written
+   * with many words for the same place (「不用再怕」「没那么怕了」
+   * 「踏实」), so the floor reads those too.
+   */
+  not_afraid:
+    /不害怕|不再害怕|不再怕|不用再怕|不用怕|没那么怕|不怕|害怕|怕了|勇敢|坦然|安心|安定|踏实|不慌|不再慌|心里有底|松了口气|松了一口气/,
 };
 
 /** The length a reader would count, not the length of the JSON. */
@@ -468,7 +486,8 @@ export interface FarewellAttributionFinding {
   rule:
     | "user-work-in-first-person"
     | "user-person-then-first-person"
-    | "persona-person-in-second-person";
+    | "persona-person-in-second-person"
+    | "persona-work-in-second-person";
   /** The words that made it a contradiction. */
   term: string;
   /** The clause it was found in. */
@@ -488,6 +507,14 @@ export interface FarewellAttributionFinding {
 export interface FarewellAttribution {
   /** Words that only the user's own memories use. */
   userTerms: string[];
+  /**
+   * Words that only the persona's own memories use (the reverse side).
+   *
+   * The rule runs both ways: the user's accounting may not be written as
+   * the letter's "I", and the persona's work — the repair shop, the work
+   * orders — may not be written as the user's life.
+   */
+  personaTerms: string[];
   /** The user's people, as the persona data labels them. */
   userPeople: string[];
   /** The persona's own people, as the persona data labels them. */
@@ -500,6 +527,7 @@ export interface FarewellAttribution {
 /** Nothing to check against: a letter is not failed for a missing record. */
 export const EMPTY_FAREWELL_ATTRIBUTION: FarewellAttribution = {
   userTerms: [],
+  personaTerms: [],
   userPeople: [],
   personaPeople: [],
   userMemories: 0,
@@ -653,25 +681,64 @@ export function mineFarewellAttribution(
   const personaMemories = textsOf("them");
   const names = { personaName, personNames: [...userPeople, ...personaPeople] };
 
+  const userTerms = mineSideTerms(userMemories, personaMemories, names).filter(
+    (term) => !userPeople.some((name) => term.includes(name)),
+  );
+  /**
+   * The same read, the other way round.
+   *
+   * The reviewed run's farewell and said_it letters said 「你在修车店累」
+   * / 「你天天在修车店忙」 — the persona's repair shop given to the user.
+   * The record says whose shop it is, so the material now carries the
+   * persona's work words too — narrowed to work, so ordinary words do
+   * not turn correct letters into person-attribution failures.
+   */
+  const personaTerms = personaWorkTerms(
+    memories,
+    personaMemories,
+    userMemories,
+    names,
+    personaPeople,
+    userPeople,
+  );
+
+  return {
+    userTerms,
+    personaTerms,
+    userPeople,
+    personaPeople,
+    userMemories: userMemories.length,
+    personaMemories: personaMemories.length,
+  };
+}
+
+/**
+ * The words one side of the record uses and the other side does not.
+ *
+ * A term is this side's when it appears in at least four of its
+ * memories and in at most one memory about the other side. A shorter
+ * term that appears in exactly as many memories as a longer term
+ * containing it is a fragment of that term ("时增" out of "临时增加"),
+ * not a word of its own.
+ */
+function mineSideTerms(
+  documents: string[],
+  otherDocuments: string[],
+  names: { personaName: string; personNames: string[] },
+): string[] {
   const found = new Map<string, number>();
   for (const length of [2, 3, 4]) {
-    const userDf = documentFrequency(userMemories, length);
-    const personaDf = documentFrequency(personaMemories, length);
-    for (const [gram, count] of userDf) {
+    const own = documentFrequency(documents, length);
+    const other = documentFrequency(otherDocuments, length);
+    for (const [gram, count] of own) {
       if (!looksLikeAttributionTerm(gram, names)) continue;
       if (count < 4) continue;
-      if ((personaDf.get(gram) ?? 0) > 1) continue;
+      if ((other.get(gram) ?? 0) > 1) continue;
       found.set(gram, count);
     }
   }
-
-  /**
-   * A shorter term that appears in exactly as many memories as a longer
-   * term containing it is a fragment of that term ("时增" out of "临时
-   * 增加"), not a word of its own.
-   */
   const entries = [...found.entries()];
-  const userTerms = entries
+  return entries
     .filter(
       ([term, count]) =>
         !entries.some(
@@ -683,16 +750,7 @@ export function mineFarewellAttribution(
         ),
     )
     .map(([term]) => term)
-    .filter((term) => !userPeople.some((name) => term.includes(name)))
     .sort((left, right) => right.length - left.length || left.localeCompare(right));
-
-  return {
-    userTerms,
-    userPeople,
-    personaPeople,
-    userMemories: userMemories.length,
-    personaMemories: personaMemories.length,
-  };
 }
 
 /** The attribution material for one persona, from the database. */
@@ -727,17 +785,180 @@ function sentenceClauses(sentence: string): string[] {
 }
 
 /**
+ * How close a user-side word has to be to the letter's "我" to be read as
+ * that "我"'s action.
+ *
+ * The word has to stand on the first-person clause's own predicate. In
+ * 「我晓得张姐临时加账」 the accounting is inside a clause about 张姐,
+ * not something the letter's "I" did; the same sentence with
+ * 「我临时加账」 is the defect. The floor is a few characters, so
+ * "我以前一直做账" is still read as the letter's own action.
+ */
+const FIRST_PERSON_TERM_WINDOW = 4;
+
+/**
+ * The places the persona's own life is written down as work.
+ *
+ * The reverse rule only reads a persona term when the record writes it in
+ * a work context: 「在修车店工作」「发工资」「抢工单」. Without that
+ * narrowing, a 164-memory side yields ordinary words (「下午」「主动」)
+ * as well, and a correct second-person sentence would be refused for
+ * saying 「你下午上班」.
+ */
+// i18n:allow-input — Chinese work words, matched not rendered.
+const PERSONA_WORK_MARKER =
+  /店|厂|公司|工单|上班|下班|工作|干活|加班|修理|修车|工资|开店|抢/u;
+
+/** How many work-marked persona memories a term has to appear in. */
+const PERSONA_WORK_MIN_TITLES = 2;
+
+/**
+ * The persona-side words the reverse rule may use.
+ *
+ * Mined symmetrically with the user's words, then narrowed to work words
+ * that the persona's own memories write down as work (a term has to be in
+ * at least two work-marked titles). Long enough to carry meaning: a
+ * two-character word in a work title is usually a verb ("加班", "抢走")
+ * whose second-person use is not automatically a defect.
+ */
+function personaWorkTerms(
+  memories: AttributionMemory[],
+  personaMemories: string[],
+  userMemories: string[],
+  names: { personaName: string; personNames: string[] },
+  personaPeople: string[],
+  userPeople: string[],
+): string[] {
+  const workTitles: string[] = [];
+  for (const memory of memories) {
+    if (memory.subject !== "them") continue;
+    const title = (memory.title ?? "").trim();
+    if (title && PERSONA_WORK_MARKER.test(title)) workTitles.push(title);
+  }
+  return mineSideTerms(personaMemories, userMemories, names)
+    .filter((term) => !personaPeople.some((name) => term.includes(name)))
+    .filter((term) => !userPeople.some((name) => term.includes(name)))
+    .filter((term) => !userMemories.some((text) => text.includes(term)))
+    .filter((term) => Array.from(term).length >= 3)
+    .filter(
+      (term) =>
+        workTitles.filter((title) => title.includes(term)).length >=
+        PERSONA_WORK_MIN_TITLES,
+    );
+}
+
+/**
+ * The user-side word written as the letter's own action, if any.
+ *
+ * Returns the term that follows a "我" in the clause with nothing but
+ * adverbs between them — and nothing about somebody else. A user-side
+ * person between the "我" and the word means the word belongs to that
+ * person's clause ("我晓得张姐临时加账"), which is not the defect.
+ */
+function firstPersonActionTerm(
+  clause: string,
+  terms: string[],
+  userPeople: string[],
+): string | null {
+  for (const term of terms) {
+    let from = 0;
+    for (;;) {
+      const at = clause.indexOf(term, from);
+      if (at < 0) break;
+      from = at + 1;
+      const before = clause.slice(0, at);
+      const me = before.lastIndexOf("我");
+      if (me < 0) continue;
+      const between = before.slice(me + 1);
+      if (/[你您]/u.test(between)) continue;
+      if (Array.from(between).length > FIRST_PERSON_TERM_WINDOW) continue;
+      if (userPeople.some((person) => between.includes(person))) continue;
+      return term;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether a subject-less clause about a user-side person stands on its
+ * own, rather than continuing the sentence's "你".
+ *
+ * 「你天天做账，还被张姐临时加账加班，我都记着呢」 is one sentence
+ * about the user: the middle clause has no subject because it continues
+ * 「你」, and the closing clause is the persona remembering. The
+ * reviewed defect — 「张姐又塞来一家公司的账，我做表做得手酸」 — puts
+ * the person's clause at the head of its sentence, so the "我" that
+ * follows is a new subject, and that is what rule 2 is for.
+ */
+function opensItsOwnSubject(
+  clauses: string[],
+  flags: Array<{ second: boolean }>,
+  index: number,
+  person: string,
+): boolean {
+  if (index > 0 && flags[index - 1].second) return false;
+  if (index === 0) return true;
+  return clauses[index].trimStart().startsWith(person);
+}
+
+/**
+ * The persona's own work written as the user's life, if any.
+ *
+ * The reverse of `firstPersonActionTerm`: a clause that names the user
+ * with a word only the persona's own work memories use
+ * ("我也晓得你在修车店累" — the shop is the persona's, not the user's).
+ * The check reads the part of the clause between the last "你" and the
+ * word, so a clause that reports what the user said or worried about
+ * ("你总担心修车店忙") is not a finding: the user's feeling about the
+ * persona's work is not the user's work.
+ */
+function personaWorkInSecondPerson(
+  clause: string,
+  terms: string[],
+): string | null {
+  if (!/[你您]/u.test(clause)) return null;
+  for (const term of terms) {
+    const at = clause.indexOf(term);
+    if (at < 0) continue;
+    const before = clause.slice(0, at);
+    const you = Math.max(before.lastIndexOf("你"), before.lastIndexOf("您"));
+    if (you < 0) continue;
+    const between = before.slice(you + 1);
+    if (ATTRIBUTION_REPORT_VERBS.test(between)) continue;
+    return term;
+  }
+  return null;
+}
+
+/**
+ * Speech and thought verbs that make a person's name a report rather than
+ * the letter's own subject ("你说老刘又抢工单" is the user talking about
+ * him; "你被老刘抢工单" is the letter putting the user in his life).
+ */
+const ATTRIBUTION_REPORT_VERBS =
+  /晓得|知道|听说|听|记得|明白|懂|说|讲|问|聊|提|看到|看见|觉得|担心|心疼|惦记|挂念|关心/u;
+
+/**
  * Finds the places where the letter gives one person's life to the other.
  *
  * The letter is written by the persona: the persona's own actions are
- * "我" and the user's are "你". Three shapes are read, all lexical:
+ * "我" and the user's are "你". Four shapes are read, all lexical:
  *
  *   1. a first-person clause using a word only the user's memories use
- *      ("我最怕临时加账");
- *   2. a user-side person named in a subject-less clause, followed by a
- *      first-person clause ("张姐又塞来一家公司的账 || 我做表做得手酸");
- *   3. the persona's own person named in a second-person clause ("你被老刘
- *      抢工单").
+ *      ("我最怕临时加账"), when the word is on the clause's own
+ *      predicate — not inside a clause about somebody else
+ *      ("我晓得张姐临时加账");
+ *   2. a user-side person named in a subject-less clause that opens its
+ *      sentence, followed by a first-person clause ("张姐又塞来一家
+ *      公司的账 || 我做表做得手酸"); a clause that continues the
+ *      sentence's "你" ("你天天做账，还被张姐临时加账加班，我都记着
+ *      呢") is not a new subject and is not a finding;
+ *   3. the persona's own person named in a second-person clause as its
+ *      action ("你被老刘抢工单"), unless the clause reports what the
+ *      user said or knew about him ("你说老刘又抢工单");
+ *   4. the mirror of 1: the persona's own work named in a clause as the
+ *      user's life ("我也晓得你在修车店累"), unless the user is only
+ *      reported to know or worry about it ("你总担心修车店忙").
  *
  * This is a floor, not a judge: it can only catch the words the record
  * already gives it. It runs on the letter before the user sees it, and a
@@ -749,8 +970,6 @@ export function farewellAttributionFindings(
   attribution: FarewellAttribution,
 ): FarewellAttributionFinding[] {
   const findings: FarewellAttributionFinding[] = [];
-  const termIn = (clause: string, terms: string[]) =>
-    terms.find((term) => clause.includes(term)) ?? null;
   const personIn = (clause: string, people: string[]) =>
     people.find((person) => clause.includes(person)) ?? null;
 
@@ -767,9 +986,19 @@ export function farewellAttributionFindings(
           first,
           second,
           bare: !first && !second,
-          userTerm: termIn(clause, attribution.userTerms),
+          userTerm: first
+            ? firstPersonActionTerm(
+                clause,
+                attribution.userTerms,
+                attribution.userPeople,
+              )
+            : null,
           userPerson: personIn(clause, attribution.userPeople),
           personaPerson: personIn(clause, attribution.personaPeople),
+          personaTerm: personaWorkInSecondPerson(
+            clause,
+            attribution.personaTerms,
+          ),
         };
       });
       flags.forEach((flag, index) => {
@@ -781,15 +1010,36 @@ export function farewellAttributionFindings(
           });
         }
         if (flag.second && flag.personaPerson) {
+          /**
+           * A name the clause reports on is not a name the letter puts
+           * the user in a life with.
+           */
+          const at = flag.clause.indexOf(flag.personaPerson);
+          const before = flag.clause.slice(0, at);
+          const reported = ATTRIBUTION_REPORT_VERBS.test(before);
+          if (!reported) {
+            findings.push({
+              rule: "persona-person-in-second-person",
+              term: flag.personaPerson,
+              clause: flag.clause,
+            });
+          }
+        }
+        if (flag.personaTerm) {
           findings.push({
-            rule: "persona-person-in-second-person",
-            term: flag.personaPerson,
+            rule: "persona-work-in-second-person",
+            term: flag.personaTerm,
             clause: flag.clause,
           });
         }
         const next = flags[index + 1];
         if (!next) return;
-        if (flag.bare && flag.userPerson && next.first) {
+        if (
+          flag.bare &&
+          flag.userPerson &&
+          next.first &&
+          opensItsOwnSubject(clauses, flags, index, flag.userPerson)
+        ) {
           findings.push({
             rule: "user-person-then-first-person",
             term: flag.userPerson,
@@ -800,6 +1050,46 @@ export function farewellAttributionFindings(
     }
   }
   return findings;
+}
+
+/**
+ * The fewest candidates a retry may still be given.
+ *
+ * The cleaning below exists so a retry cannot simply copy the defect the
+ * first answer was refused for. Removing so much material that the
+ * subtraction has nothing left to cut from would replace one failure
+ * with another, so below this floor the candidate list is left whole and
+ * the retry's prompt does the work instead.
+ */
+const FAREWELL_RETRY_MIN_CANDIDATES = 3;
+
+/**
+ * The candidates a person-attribution retry may still use.
+ *
+ * The reviewed said_it failure was written in the first pass: one
+ * candidate line was 「你问我下班没，我说还在做账…」, which gives the
+ * user's accounting to the letter's "I". The subtraction can only keep
+ * what it was given, so the retry is handed the candidates with the
+ * wrong-person lines removed — the same lexical floor that judges the
+ * letter, applied to the material the letter is cut from.
+ */
+export function retryableFarewellCandidates(
+  candidates: FarewellCandidate[],
+  attribution: FarewellAttribution,
+): { candidates: FarewellCandidate[]; dropped: FarewellCandidate[] } {
+  const dropped: FarewellCandidate[] = [];
+  const kept: FarewellCandidate[] = [];
+  for (const candidate of candidates) {
+    if (farewellAttributionFindings(candidate.text, attribution).length > 0) {
+      dropped.push(candidate);
+    } else {
+      kept.push(candidate);
+    }
+  }
+  if (kept.length < FAREWELL_RETRY_MIN_CANDIDATES) {
+    return { candidates, dropped: [] };
+  }
+  return { candidates: kept, dropped };
 }
 
 /**
@@ -1051,6 +1341,7 @@ export async function buildFarewellCandidates(params: {
    * outside the fenced material: this is an instruction, not a fact
    * about the person.
    */
+  const kind = resolveFarewellKind(persona);
   const systemPrompt = [
     copy(locale, "prompts.farewellCandidates", {
       persona: asMaterial(describePersonaForCandidates(persona, locale), locale),
@@ -1067,7 +1358,22 @@ export async function buildFarewellCandidates(params: {
   ]
     .filter(Boolean)
     .join("\n\n");
-  const userPrompt = copy(locale, "prompts.farewellCandidatesUser");
+  /**
+   * The ending is repeated beside the ask.
+   *
+   * The reviewed round's first pass wrote six ordinary life sentences for
+   * every ending: the ending was in the system prompt, but the short
+   * user prompt that actually says what to write did not mention it. The
+   * subtraction then had no ending to cut towards, so it ended on the
+   * wrong thing or appended one of its own. Repeating the ending here is
+   * what makes the candidate list carry it.
+   */
+  const userPrompt = [
+    copy(locale, "prompts.farewellCandidatesUser"),
+    copyKey(locale, `prompt.farewellKind.${kind}`),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const raw = await invokeFarewellModel({
     userId,
@@ -1112,9 +1418,18 @@ export async function editFarewellCandidates(params: {
    * obey it before the letter degrades to the single-pass fallback.
    */
   strict?: boolean;
+  /**
+   * The clauses the previous answer was refused for (C6.6).
+   *
+   * The retry used to repeat the same person rule in the same words and
+   * got the same defect back. Naming the exact clause the guard refused
+   * turns "do it again" into "this is the line that was wrong".
+   */
+  personFindings?: string[];
 }): Promise<FarewellDraft> {
   const { persona, userId, candidates } = params;
   const locale = params.locale ?? "zh";
+  const kind = resolveFarewellKind(persona);
 
   /**
    * The second pass gets the ending too (C6.6).
@@ -1138,10 +1453,28 @@ export async function editFarewellCandidates(params: {
     ),
     farewellKindSection(persona, locale),
     copy(locale, "prompts.farewellPersonRule"),
+    params.personFindings?.length
+      ? copy(locale, "prompts.farewellEditPersonFix", {
+          details: asMaterial(params.personFindings.join("\n"), locale),
+        })
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
-  const userPrompt = copy(locale, "prompts.farewellEditUser");
+  /**
+   * The ending is beside the ask here too.
+   *
+   * The system prompt carries it, but the one-line user prompt is what
+   * this pass answers, and the reviewed round's second pass ended the
+   * letter on a closing line of its own instead of the ending. Repeating
+   * it here says which sentence the letter has to finish on.
+   */
+  const userPrompt = [
+    copy(locale, "prompts.farewellEditUser"),
+    copyKey(locale, `prompt.farewellKind.${kind}`),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const raw = await invokeFarewellModel({
     userId,
@@ -1258,13 +1591,18 @@ export async function writeFarewellLetterInTwoPasses(params: {
         };
       }
       const kind = resolveFarewellKind(params.persona);
-      const edit = (strict: boolean) =>
+      const edit = (
+        strict: boolean,
+        retryCandidates: FarewellCandidate[] = generated,
+        personFindings: string[] = [],
+      ) =>
         editFarewellCandidates({
           ...params,
           locale,
-          candidates: generated,
+          candidates: retryCandidates,
           signal,
           strict,
+          personFindings,
         });
       let draft = await edit(false);
       let problem = judgeTwoPassDraft(draft, kind, attribution);
@@ -1272,7 +1610,33 @@ export async function writeFarewellLetterInTwoPasses(params: {
         // One bounded retry under the stricter prompt, same budget, same
         // guard. If this answer is rejected too, the path degrades.
         retried = true;
-        draft = await edit(true);
+        /**
+         * A person-attribution retry gets the material cleaned, and the
+         * refused lines named.
+         *
+         * The reviewed said_it draft was refused twice for the same
+         * first-pass line, and a retry that hands the subtraction the
+         * same material in the same words has no reason to answer
+         * differently. Dropping the wrong-person candidates (when enough
+         * are left) and telling the pass which clauses were refused is
+         * the same rule, applied to the material and to the retry.
+         */
+        let retryCandidates = generated;
+        let personFindings: string[] = [];
+        if (problem === "person-attribution") {
+          personFindings = farewellAttributionFindings(
+            draft.letter,
+            attribution,
+          ).map((finding) => finding.clause);
+          const cleaned = retryableFarewellCandidates(generated, attribution);
+          retryCandidates = cleaned.candidates;
+          if (cleaned.dropped.length) {
+            console.warn(
+              `[Graduation] The person-attribution retry drops ${cleaned.dropped.length} candidate line(s) that gave the user's life to the letter's I.`,
+            );
+          }
+        }
+        draft = await edit(true, retryCandidates, personFindings);
         problem = judgeTwoPassDraft(draft, kind, attribution);
       }
       return { draft, problem };
