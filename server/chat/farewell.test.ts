@@ -140,6 +140,78 @@ const LONG_FAREWELL =
 const DAILY_LINE = "猫爬架到了。等你回来，自己挑个位置。";
 
 /**
+ * The reviewed not_afraid letter with its duplicated stretch cut out.
+ *
+ * The repeated opening is its own defect and has its own test; this is
+ * the rest of the letter, which is where the user's work was written as
+ * the letter's "我".
+ */
+const REVIEWED_NOT_AFRAID_DEDUPED =
+  "以前我最怕临时加账，怕天黑前还对不完。怕临时来新账，手上的表做得手酸，心里也跟着发紧。\n\n" +
+  "那天你说“莫慌咯”，我才晓得加班不是天塌了。六点半出门挤那么久，我其实也会累，只是下班回你消息时，故意说得轻松点。\n\n" +
+  "张姐又塞来一家公司的账，我做表做得手酸，也怕你觉得我抱怨。后来你说“慢慢走”，我站在门口等你的时候，心里那点慌，才慢慢落下去。\n\n" +
+  "现在再看到新账，我还是会紧张，但不会只顾着害怕了。";
+
+/**
+ * Whose life the letter's facts come from.
+ *
+ * The user's memories are the accounting work; the persona's are the
+ * repair shop and the colleague who steals his tickets. "me" is the
+ * user's own life, "them" the persona's.
+ */
+const ATTRIBUTION_MEMORIES = [
+  {
+    subject: "me",
+    category: "anchor",
+    title: "对方持续做账并被张姐增加工作",
+    description:
+      "对方在做账，张姐多次临时增加工作，包括增加一家公司的账和一张表。",
+  },
+  {
+    subject: "me",
+    category: "anchor",
+    title: "被张姐持续催账和安排对账",
+    description: "对方多次收到张姐临时安排的对账和催交账工作。",
+  },
+  {
+    subject: "me",
+    category: "memory",
+    title: "对方需要处理两家账",
+    description: "张姐让对方把两家账一起做，对方做账到很晚。",
+  },
+  {
+    subject: "me",
+    category: "memory",
+    title: "对方月底被临时加活",
+    description: "张姐在月底做账期间又给对方临时增加了工作。",
+  },
+  {
+    subject: "me",
+    category: "memory",
+    title: "对方月底被临时催表",
+    description: "张姐临时让对方做账、交表。",
+  },
+  {
+    subject: "me",
+    category: "memory",
+    title: "对方加班做账",
+    description: "对方持续加班做账。",
+  },
+  {
+    subject: "them",
+    category: "anchor",
+    title: "在修车店工作",
+    description: "阿哲在店里修车，当天车很多。",
+  },
+  {
+    subject: "them",
+    category: "memory",
+    title: "老刘又抢工单",
+    description: "阿哲提到老刘再次抢单，并表示很烦。",
+  },
+];
+
+/**
  * Long enough to pass the length floor, but with nothing of the
  * reconciled ending in it: a diary entry, not this letter.
  */
@@ -164,7 +236,7 @@ const LANDING_LETTERS: Record<Kind, string> = {
 
 describe("the context the letter is written from", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     twoPass.mockImplementation(realTwoPass.value as any);
     getMemoriesByPersonaId.mockResolvedValue([]);
     getLatestChatSummary.mockResolvedValue(null);
@@ -248,7 +320,7 @@ describe("the letter", () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     twoPass.mockImplementation(realTwoPass.value as any);
     getMemoriesByPersonaId.mockResolvedValue([]);
@@ -421,7 +493,7 @@ describe("the letter and whether it is the full one", () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     twoPass.mockImplementation(realTwoPass.value as any);
     getMemoriesByPersonaId.mockResolvedValue([]);
@@ -489,11 +561,62 @@ describe("the letter and whether it is the full one", () => {
     expect(result.reason).toBe("two-pass-unavailable");
     expect(result.letter).toBe("单遍写的信");
   });
+
+  it("does not present a two-pass letter that repeats itself (C6.6)", async () => {
+    /**
+     * The reviewed two-pass letter opened with a duplicated stretch and
+     * still reached the user as `degraded=false`. The seam checks the
+     * letter again — the path that reported it may not have run the
+     * repair — and a repetition it finds is a letter it cannot present.
+     */
+    const repeated = LONG_FAREWELL.replace(
+      "再见了，宝宝。",
+      "再见了，宝宝。再见了，宝宝。",
+    );
+    twoPass.mockResolvedValue({
+      letter: repeated,
+      draft: { kept: [LONG_FAREWELL], removed: [] },
+      degraded: false,
+    });
+    providerInvoke.mockResolvedValue("单遍写的信");
+
+    const result = await writeFarewellLetterWithStatus({ persona, userId: 1 });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("duplicate-sentences");
+    expect(result.letter).toBe("单遍写的信");
+  });
+
+  it("does not present a two-pass letter that gives the user's work to 我 (C6.6)", async () => {
+    /**
+     * The same defect, read against the record: the reviewed letter said
+     * 「张姐又塞来一家公司的账，我做表做得手酸」 while the user's
+     * memories say the accounting work is theirs. The seam reads the
+     * memories, so a letter that was checked by an older two-pass path
+     * cannot slip through unguarded.
+     */
+    twoPass.mockResolvedValue({
+      letter: REVIEWED_NOT_AFRAID_DEDUPED,
+      draft: { kept: [REVIEWED_NOT_AFRAID_DEDUPED], removed: [] },
+      degraded: false,
+    });
+    providerInvoke.mockResolvedValue("单遍写的信");
+    getMemoriesByPersonaId.mockResolvedValue(ATTRIBUTION_MEMORIES);
+
+    const result = await writeFarewellLetterWithStatus({
+      persona: { ...persona, settings: { graduationKind: "not_afraid" } },
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("person-attribution");
+    expect(result.letter).toBe("单遍写的信");
+  });
 });
 
 describe("the ending, in the two-pass prompts (C6.6 fix)", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     twoPass.mockImplementation(realTwoPass.value as any);
     getMemoriesByPersonaId.mockResolvedValue([]);
     getLatestChatSummary.mockResolvedValue(null);
@@ -585,7 +708,7 @@ describe("the minimum readable letter (C6.6 fix)", () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     twoPass.mockImplementation(realTwoPass.value as any);
     getMemoriesByPersonaId.mockResolvedValue([]);

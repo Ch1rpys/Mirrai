@@ -30,7 +30,6 @@ import { normalizePersonaSettings, type PersonaSettings } from "@shared/persona-
 import {
   retrieveMemories,
   formatMemoriesForPrompt,
-  formatAnchorsForPrompt,
   splitMemorySections,
 } from "./retrieval";
 import { resolveProviderForUser } from "../llm/user-provider";
@@ -76,6 +75,14 @@ export interface FarewellDraft {
    * not a letter, and the run reported itself as a success.
    */
   rawFallback?: boolean;
+  /**
+   * The repeated stretches the repair cut out of the letter (C6.6).
+   *
+   * A duplicate is the subtraction failing to cut, so it is cut here.
+   * Reported because a repair nobody can see is a repair nobody can
+   * check.
+   */
+  deduped?: string[];
 }
 
 /** Why the letter was not written in two passes. */
@@ -104,7 +111,26 @@ export type FarewellFallbackReason =
   /** The subtraction left something shorter than a readable letter. */
   | "letter-too-short"
   /** The letter is long enough, but it is not about this ending. */
-  | "kind-missed";
+  | "kind-missed"
+  /**
+   * The letter repeats itself next to itself (C6.6).
+   *
+   * The reviewed two-pass letter opened with 「怕天黑前还对不完。怕天黑前
+   * 还对不完」 — a duplicated stretch the model wrote while connecting two
+   * candidate lines. A duplicated sentence is the subtraction failing to
+   * cut, so it is repaired by cutting (see `dedupeFarewellLetter`); this
+   * reason is for a duplicate that survived the repair.
+   */
+  | "duplicate-sentences"
+  /**
+   * The letter gives one person's life to the other (C6.6).
+   *
+   * The reviewed two-pass letter put the user's work in the letter's "I":
+   * 「张姐又塞来一家公司的账，我做表做得手酸」, while the same persona's
+   * other three letters said 「你做账」 and 「我修车」. The letter is
+   * written by the persona, so the user's actions must be 「你」.
+   */
+  | "person-attribution";
 
 /**
  * The budget for the whole two-pass path.
@@ -231,7 +257,9 @@ export const FAREWELL_MIN_LETTER_CHARS = 120;
 export type FarewellLetterProblem =
   | "empty-kept"
   | "letter-too-short"
-  | "kind-missed";
+  | "kind-missed"
+  | "duplicate-sentences"
+  | "person-attribution";
 
 /**
  * What each ending's words look like.
@@ -250,6 +278,564 @@ const KIND_LANDING: Record<FarewellKind, RegExp> = {
   not_afraid: /不害怕|不再怕|不怕|害怕|勇敢|坦然|安心|安定/,
 };
 
+/** The length a reader would count, not the length of the JSON. */
+function letterLength(text: string): number {
+  return Array.from(text.replace(/\s+/g, "")).length;
+}
+
+// ── The letter repeats itself, and the letter speaks for the wrong person ──
+//
+// The reviewed two-pass letter (R7) was the only one that reached the user
+// from the main path, and it had two defects the earlier guards did not
+// look at: it opened with a duplicated stretch (「怕天黑前还对不完。怕
+// 天黑前还对不完」), and it gave the user's work to the letter's "I"
+// (「张姐又塞来一家公司的账，我做表做得手酸」) while the same persona's
+// other letters said 「你做账」 and 「我修车」. Both are checked by the
+// subtraction's own logic — a duplicate is material the second pass failed
+// to cut, and a wrong person is a fact written against the record — so
+// neither check needs a model.
+
+/**
+ * How much of a sentence has to repeat before it is the same sentence.
+ *
+ * The reviewed duplicate was an eight-character clause ("怕天黑前还对不完")
+ * written at the end of one sentence and again at the start of the next.
+ * Short formulaic repetitions ("慢慢走" in two neighbouring sentences) are
+ * a voice, not a defect, so the floor is above them.
+ */
+const DUPLICATE_OVERLAP_MIN = 6;
+
+/** One sentence of the letter, with the punctuation that ends it. */
+interface LetterSentence {
+  body: string;
+  end: string;
+}
+
+function splitLetterSentences(paragraph: string): LetterSentence[] {
+  const matches =
+    paragraph.match(/[^。！？!?；;\n]+[。！？!?；;]*/g) ?? [];
+  return matches
+    .map((sentence) => ({
+      body: sentence.replace(/[。！？!?；;\s]+$/u, "").trim(),
+      end: (sentence.match(/[。！？!?；;]+$/u) ?? ["。"])[0],
+    }))
+    .filter((sentence) => sentence.body.length > 0);
+}
+
+/** The shape a sentence is compared in: no formatting, no spaces. */
+function comparableText(text: string): string {
+  return text.replace(/[\s"'“”‘’「」『』]/g, "");
+}
+
+/** The longest suffix of `previous` that is also the prefix of `body`. */
+function sharedSuffixPrefix(previous: string, body: string): number {
+  const limit = Math.min(previous.length, body.length);
+  for (let length = limit; length >= DUPLICATE_OVERLAP_MIN; length--) {
+    if (previous.slice(-length) === body.slice(0, length)) return length;
+  }
+  return 0;
+}
+
+/**
+ * Whether one sentence repeats the one before it.
+ *
+ * Three shapes count: the same sentence twice; a sentence that is wholly
+ * contained in the one before it; and a stretch at the end of one sentence
+ * written again at the start of the next.
+ */
+function repeatsPrevious(previous: string, body: string): {
+  kind: "same" | "contained" | "overlap";
+  overlap: number;
+} | null {
+  if (!previous || !body) return null;
+  const left = comparableText(previous);
+  const right = comparableText(body);
+  if (!left || !right) return null;
+  if (left === right) return { kind: "same", overlap: right.length };
+  const overlap = sharedSuffixPrefix(left, right);
+  if (overlap > 0) {
+    /**
+     * A suffix that is the whole short sentence is an echo of the line
+     * before it — the second, shorter sentence is the duplicate.
+     */
+    if (right.length >= DUPLICATE_OVERLAP_MIN && left.includes(right)) {
+      return { kind: "contained", overlap: right.length };
+    }
+    return { kind: "overlap", overlap };
+  }
+  if (right.length >= DUPLICATE_OVERLAP_MIN && left.includes(right)) {
+    return { kind: "contained", overlap: right.length };
+  }
+  return null;
+}
+
+/**
+ * Whether the letter repeats adjacent sentences or paragraphs.
+ *
+ * This is the check, and `dedupeFarewellLetter` is the repair: the letter
+ * that reached the user is never allowed to contain the repetition the
+ * review found.
+ */
+export function hasAdjacentRepeats(letter: string): boolean {
+  const blocks = (letter ?? "").split(/\n{2,}/);
+  let previousBody = "";
+  let previousBlock = "";
+  for (const block of blocks) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    const comparableBlock = comparableText(trimmed.replace(/\s+/g, ""));
+    if (previousBlock && comparableBlock === previousBlock) return true;
+    for (const sentence of splitLetterSentences(trimmed)) {
+      if (repeatsPrevious(previousBody, sentence.body)) return true;
+      previousBody = sentence.body;
+    }
+    previousBlock = comparableBlock;
+  }
+  return false;
+}
+
+/**
+ * Cuts the repeated stretch out of the letter, leaving the rest as it was.
+ *
+ * The subtraction may only remove, so the repair removes: the second copy
+ * goes, the first stays. `removed` is returned because a repair nobody can
+ * see is a repair nobody can check.
+ */
+export function dedupeFarewellLetter(letter: string): {
+  letter: string;
+  removed: string[];
+} {
+  const text = (letter ?? "").trim();
+  if (!text || !hasAdjacentRepeats(text)) return { letter: text, removed: [] };
+
+  const removed: string[] = [];
+  const blocks = text.split(/\n{2,}/);
+  const keptBlocks: string[] = [];
+  let previousBody = "";
+  let previousBlock = "";
+
+  for (const block of blocks) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    const comparableBlock = comparableText(trimmed.replace(/\s+/g, ""));
+    if (previousBlock && comparableBlock === previousBlock) {
+      // The whole paragraph is the one before it, written again.
+      removed.push(trimmed);
+      continue;
+    }
+    const sentences: string[] = [];
+    for (const sentence of splitLetterSentences(trimmed)) {
+      const repeat = repeatsPrevious(previousBody, sentence.body);
+      if (!repeat) {
+        sentences.push(sentence.body + sentence.end);
+        previousBody = sentence.body;
+        continue;
+      }
+      if (repeat.kind === "same" || repeat.kind === "contained") {
+        removed.push(sentence.body);
+        continue;
+      }
+      // The duplicated stretch is a prefix of this sentence: cut it and
+      // keep whatever the sentence goes on to say.
+      const normalizedLength = sentence.body.length;
+      let cut = sentence.body;
+      let cutChars = 0;
+      while (cutChars < repeat.overlap) {
+        cut = cut.slice(1);
+        cutChars += 1;
+      }
+      const rest = cut.replace(/^[，,、；;：:\s]+/u, "").trim();
+      removed.push(
+        sentence.body
+          .slice(0, normalizedLength - rest.length)
+          .replace(/[，,、；;：:\s]+$/u, ""),
+      );
+      if (!rest) continue;
+      sentences.push(rest + sentence.end);
+      previousBody = rest;
+    }
+    if (!sentences.length) continue;
+    keptBlocks.push(sentences.join(""));
+    previousBlock = comparableBlock;
+  }
+
+  return { letter: keptBlocks.join("\n\n"), removed };
+}
+
+/** One thing the letter says about the wrong person. */
+export interface FarewellAttributionFinding {
+  /** What kind of contradiction it is. */
+  rule:
+    | "user-work-in-first-person"
+    | "user-person-then-first-person"
+    | "persona-person-in-second-person";
+  /** The words that made it a contradiction. */
+  term: string;
+  /** The clause it was found in. */
+  clause: string;
+}
+
+/**
+ * Who the letter's facts belong to, read from the record.
+ *
+ * A memory's `subject` already says whose life it is: "them" is the
+ * persona's own life ("阿哲在修车店工作"), "me" is the user's ("对方持续做
+ * 账并被张姐增加工作"). The words that only the user's memories use are
+ * therefore words the letter may not claim as its own "I". The people
+ * table says the same thing in words: a person whose relation is 「对方的
+ * 上司」 belongs to the user's side, 「阿哲的同事」 to the persona's.
+ */
+export interface FarewellAttribution {
+  /** Words that only the user's own memories use. */
+  userTerms: string[];
+  /** The user's people, as the persona data labels them. */
+  userPeople: string[];
+  /** The persona's own people, as the persona data labels them. */
+  personaPeople: string[];
+  /** How many memories each side had, so "nothing to check" is visible. */
+  userMemories: number;
+  personaMemories: number;
+}
+
+/** Nothing to check against: a letter is not failed for a missing record. */
+export const EMPTY_FAREWELL_ATTRIBUTION: FarewellAttribution = {
+  userTerms: [],
+  userPeople: [],
+  personaPeople: [],
+  userMemories: 0,
+  personaMemories: 0,
+};
+
+type AttributionMemory = {
+  subject?: string | null;
+  title?: string | null;
+  description?: string | null;
+};
+
+// i18n:allow-input — words the memory extractor uses, not copy for the product.
+const ATTRIBUTION_META_WORDS = [
+  "对方",
+  "表示",
+  "宝宝",
+  "两人",
+  "双方",
+  "用户",
+  "我们",
+  "他们",
+  "你们",
+] as const;
+const ATTRIBUTION_PRONOMINAL = /[我你他她它]/u;
+
+function attributionText(memory: AttributionMemory): string {
+  return `${memory.title ?? ""} ${memory.description ?? ""}`
+    .replace(/^(阿哲|唐悦|对方|双方|两人|用户|TA)/u, "")
+    .replace(/表示/gu, "")
+    .trim();
+}
+
+function cjkNgrams(text: string, length: number): string[] {
+  const out: string[] = [];
+  for (let index = 0; index + length <= text.length; index++) {
+    const gram = text.slice(index, index + length);
+    if (/^[\u3400-\u4dbf\u4e00-\u9fff]+$/u.test(gram)) out.push(gram);
+  }
+  return out;
+}
+
+function documentFrequency(documents: string[], length: number): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const document of documents) {
+    for (const gram of new Set(cjkNgrams(document, length))) {
+      map.set(gram, (map.get(gram) ?? 0) + 1);
+    }
+  }
+  return map;
+}
+
+/** Terms that end a phrase rather than carry one; a fragment ending in one is not a word. */
+// i18n:allow-input — Chinese function words, matched not rendered.
+const ATTRIBUTION_GLUE_TAIL = /[了的·是在和与被给把从向又还也都就才很太更最不没有会能要想来去到上下里后前个]$/u;
+
+/**
+ * Words that say how a sentence flows, not whose life it is.
+ *
+ * These come out of the frequency mining like any other word, but a
+ * first-person sentence can use them without saying anything about the
+ * user: 「我会继续好好生活」 is the persona's own future, not the user's
+ * work. A guard that flags it would degrade a correct letter, so the
+ * words that carry no subject are dropped from the attribution
+ * vocabulary.
+ */
+// i18n:allow-input — Chinese connectives and adverbs, matched not rendered.
+const ATTRIBUTION_SUBJECTLESS_TERMS = new Set([
+  "因此",
+  "继续",
+  "持续",
+  "增加",
+  "已经",
+  "还是",
+  "然后",
+  "因为",
+  "所以",
+  "但是",
+  "而且",
+  "如果",
+  "虽然",
+  "或者",
+  "另外",
+  "同时",
+  "开始",
+  "发现",
+  "觉得",
+  "需要",
+  "可能",
+  "应该",
+  "一直",
+  "打算",
+  "准备",
+]);
+
+function looksLikeAttributionTerm(
+  term: string,
+  names: { personaName: string; personNames: string[] },
+): boolean {
+  if (ATTRIBUTION_META_WORDS.some((word) => term.includes(word))) return false;
+  if (ATTRIBUTION_SUBJECTLESS_TERMS.has(term)) return false;
+  if (ATTRIBUTION_PRONOMINAL.test(term)) return false;
+  if (names.personaName && term.includes(names.personaName)) return false;
+  // The extractor writes 阿哲/对方 as the subject before the predicate;
+  // a two-character fragment that starts with one of those characters is
+  // not a word ("方在", "哲当").
+  if (/^[方哲]/u.test(term)) return false;
+  if (term.length === 2 && ATTRIBUTION_GLUE_TAIL.test(term)) return false;
+  // A term that is built on a person's name is a name, not a work word.
+  if (names.personNames.some((name) => [...name].some((char) => term.includes(char)))) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Reads the attribution material out of a persona's memories.
+ *
+ * The mining is lexical on purpose: it is the same kind of floor as the
+ * subtraction's new-content check, and it can be reproduced by a test. A
+ * term is the user's when it appears in at least four of the user's
+ * memories and in at most one memory about the persona.
+ */
+export function mineFarewellAttribution(
+  memories: AttributionMemory[],
+  options?: {
+    /** The persona's name, so fragments of it are not read as words. */
+    personaName?: string;
+    /** The people the persona data names, and which side they are on. */
+    people?: Array<{ name?: string | null; relation?: string | null }>;
+  },
+): FarewellAttribution {
+  const personaName = options?.personaName ?? "";
+  const people = options?.people ?? [];
+  const userPeople: string[] = [];
+  const personaPeople: string[] = [];
+  for (const person of people) {
+    const name = (person.name ?? "").trim();
+    const relation = (person.relation ?? "").trim();
+    if (!name) continue;
+    if (personaName && relation.includes(personaName)) personaPeople.push(name);
+    else if (/对方|用户|TA/u.test(relation)) userPeople.push(name);
+  }
+
+  const textsOf = (subject: "me" | "them") =>
+    memories
+      .filter((memory) => memory.subject === subject)
+      .map(attributionText)
+      .filter(Boolean);
+  const userMemories = textsOf("me");
+  const personaMemories = textsOf("them");
+  const names = { personaName, personNames: [...userPeople, ...personaPeople] };
+
+  const found = new Map<string, number>();
+  for (const length of [2, 3, 4]) {
+    const userDf = documentFrequency(userMemories, length);
+    const personaDf = documentFrequency(personaMemories, length);
+    for (const [gram, count] of userDf) {
+      if (!looksLikeAttributionTerm(gram, names)) continue;
+      if (count < 4) continue;
+      if ((personaDf.get(gram) ?? 0) > 1) continue;
+      found.set(gram, count);
+    }
+  }
+
+  /**
+   * A shorter term that appears in exactly as many memories as a longer
+   * term containing it is a fragment of that term ("时增" out of "临时
+   * 增加"), not a word of its own.
+   */
+  const entries = [...found.entries()];
+  const userTerms = entries
+    .filter(
+      ([term, count]) =>
+        !entries.some(
+          ([other, otherCount]) =>
+            other !== term &&
+            other.length > term.length &&
+            other.includes(term) &&
+            otherCount === count,
+        ),
+    )
+    .map(([term]) => term)
+    .filter((term) => !userPeople.some((name) => term.includes(name)))
+    .sort((left, right) => right.length - left.length || left.localeCompare(right));
+
+  return {
+    userTerms,
+    userPeople,
+    personaPeople,
+    userMemories: userMemories.length,
+    personaMemories: personaMemories.length,
+  };
+}
+
+/** The attribution material for one persona, from the database. */
+export async function loadFarewellAttribution(params: {
+  persona: Persona;
+  userId: number;
+}): Promise<FarewellAttribution> {
+  const { persona, userId } = params;
+  const memories = await db
+    .getMemoriesByPersonaId(persona.id, userId)
+    .catch(() => []);
+  const people = Array.isArray((persona.personaData as any)?.people)
+    ? ((persona.personaData as any).people as Array<{
+        name?: string | null;
+        relation?: string | null;
+      }>)
+    : [];
+  return mineFarewellAttribution(memories as AttributionMemory[], {
+    personaName: persona.name,
+    people,
+  });
+}
+
+/**
+ * The clauses of one sentence, split the way a reader takes them in.
+ */
+function sentenceClauses(sentence: string): string[] {
+  return sentence
+    .split(/[，,、：:]/u)
+    .map((clause) => clause.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Finds the places where the letter gives one person's life to the other.
+ *
+ * The letter is written by the persona: the persona's own actions are
+ * "我" and the user's are "你". Three shapes are read, all lexical:
+ *
+ *   1. a first-person clause using a word only the user's memories use
+ *      ("我最怕临时加账");
+ *   2. a user-side person named in a subject-less clause, followed by a
+ *      first-person clause ("张姐又塞来一家公司的账 || 我做表做得手酸");
+ *   3. the persona's own person named in a second-person clause ("你被老刘
+ *      抢工单").
+ *
+ * This is a floor, not a judge: it can only catch the words the record
+ * already gives it. It runs on the letter before the user sees it, and a
+ * letter that trips it degrades to the single-pass letter rather than being
+ * shown.
+ */
+export function farewellAttributionFindings(
+  letter: string,
+  attribution: FarewellAttribution,
+): FarewellAttributionFinding[] {
+  const findings: FarewellAttributionFinding[] = [];
+  const termIn = (clause: string, terms: string[]) =>
+    terms.find((term) => clause.includes(term)) ?? null;
+  const personIn = (clause: string, people: string[]) =>
+    people.find((person) => clause.includes(person)) ?? null;
+
+  for (const line of (letter ?? "").split(/\r?\n/u)) {
+    for (const rawSentence of line.split(/(?<=[。！？!?；;])/u)) {
+      const sentence = rawSentence.trim();
+      if (!sentence) continue;
+      const clauses = sentenceClauses(sentence);
+      const flags = clauses.map((clause) => {
+        const first = /我/u.test(clause) && !/[你您]/u.test(clause);
+        const second = /[你您]/u.test(clause) && !/我/u.test(clause);
+        return {
+          clause,
+          first,
+          second,
+          bare: !first && !second,
+          userTerm: termIn(clause, attribution.userTerms),
+          userPerson: personIn(clause, attribution.userPeople),
+          personaPerson: personIn(clause, attribution.personaPeople),
+        };
+      });
+      flags.forEach((flag, index) => {
+        if (flag.first && flag.userTerm) {
+          findings.push({
+            rule: "user-work-in-first-person",
+            term: flag.userTerm,
+            clause: flag.clause,
+          });
+        }
+        if (flag.second && flag.personaPerson) {
+          findings.push({
+            rule: "persona-person-in-second-person",
+            term: flag.personaPerson,
+            clause: flag.clause,
+          });
+        }
+        const next = flags[index + 1];
+        if (!next) return;
+        if (flag.bare && flag.userPerson && next.first) {
+          findings.push({
+            rule: "user-person-then-first-person",
+            term: flag.userPerson,
+            clause: `${flag.clause} || ${next.clause}`,
+          });
+        }
+      });
+    }
+  }
+  return findings;
+}
+
+/**
+ * The anchors, with the ones about the user marked.
+ *
+ * The two-pass prompt used to render every anchor the same way, so an
+ * anchor about the user's work ("对方持续做账并被张姐增加工作") looked
+ * like a fact about the persona — and the first pass wrote it as one
+ * ("张姐又塞来一家公司的账，我做表做得手酸"). The ordinary-memory renderer
+ * already marks the user's memories; this is the same marker for the
+ * anchor block, which is the block the reviewed candidates pulled from.
+ */
+function formatAnchorsForFarewell(
+  anchors: Array<AttributionMemory & { category?: string | null }>,
+  locale: Locale,
+): string {
+  const facts = anchors.filter((memory) => memory.subject !== "said");
+  if (!facts.length) return "";
+  const separator = locale === "en" ? ": " : "：";
+  const lines = facts.map((memory) => {
+    const description = memory.description
+      ? `${separator}${memory.description}`
+      : "";
+    const whose =
+      memory.subject === "me"
+        ? copy(locale, "prompt.memoryMarkerAboutUser")
+        : "";
+    return `- ${memory.title ?? ""}${description}${whose}`;
+  });
+  return [
+    copy(locale, "prompt.anchorSectionHeading"),
+    ...lines,
+    copy(locale, "prompt.anchorNoHallucinationRule"),
+  ].join("\n");
+}
+
 /**
  * What is wrong with this two-pass letter, if anything.
  *
@@ -261,18 +847,22 @@ export function farewellLetterProblem(params: {
   letter: string;
   kept?: string[];
   kind: FarewellKind;
+  /** Whose memories are whose; absent means there is nothing to compare. */
+  attribution?: FarewellAttribution;
 }): FarewellLetterProblem | null {
   const text = (params.letter ?? "").trim();
   if (!text) return "letter-too-short";
   if (params.kept && params.kept.length === 0) return "empty-kept";
   if (letterLength(text) < FAREWELL_MIN_LETTER_CHARS) return "letter-too-short";
   if (!KIND_LANDING[params.kind].test(text)) return "kind-missed";
+  if (hasAdjacentRepeats(text)) return "duplicate-sentences";
+  if (
+    params.attribution &&
+    farewellAttributionFindings(text, params.attribution).length > 0
+  ) {
+    return "person-attribution";
+  }
   return null;
-}
-
-/** The length a reader would count, not the length of the JSON. */
-function letterLength(text: string): number {
-  return Array.from(text.replace(/\s+/g, "")).length;
 }
 
 /**
@@ -326,7 +916,7 @@ export async function assembleFarewellContext(params: {
   const { anchors, ordinary } = splitMemorySections(memories);
 
   return {
-    anchorSection: formatAnchorsForPrompt(anchors, locale),
+    anchorSection: formatAnchorsForFarewell(anchors, locale),
     memorySection: formatMemoriesForPrompt(ordinary, locale),
     summarySection: summaryText
       ? `${copy(locale, "prompt.summarySectionHeading")}\n${summaryText}`
@@ -467,6 +1057,13 @@ export async function buildFarewellCandidates(params: {
       memories: asMaterial(memories, locale),
     }),
     farewellKindSection(persona, locale),
+    /**
+     * Whose life each sentence is. The reviewed candidates gave the
+     * user's work to the persona's "I"; the record says whose work it
+     * is, and this is the instruction that tells the first pass to keep
+     * that straight.
+     */
+    copy(locale, "prompts.farewellPersonRule"),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -505,6 +1102,16 @@ export async function editFarewellCandidates(params: {
   now?: Date;
   /** Cancels the request when the budget runs out. */
   signal?: AbortSignal;
+  /**
+   * The bounded retry (C6.6).
+   *
+   * The first answer is judged by the subtraction's guard. When it fails,
+   * the pass is asked once more under a prompt that says the same
+   * no-new-content rule in the sharpest words it has. The strict prompt
+   * does not relax the guard — it only gives the model a second chance to
+   * obey it before the letter degrades to the single-pass fallback.
+   */
+  strict?: boolean;
 }): Promise<FarewellDraft> {
   const { persona, userId, candidates } = params;
   const locale = params.locale ?? "zh";
@@ -518,14 +1125,19 @@ export async function editFarewellCandidates(params: {
    * towards.
    */
   const systemPrompt = [
-    copy(locale, "prompts.farewellEdit", {
-      candidates: JSON.stringify(
-        candidates.map((c) => c.text),
-        null,
-        2,
-      ),
-    }),
+    copy(
+      locale,
+      params.strict ? "prompts.farewellEditStrict" : "prompts.farewellEdit",
+      {
+        candidates: JSON.stringify(
+          candidates.map((c) => c.text),
+          null,
+          2,
+        ),
+      },
+    ),
     farewellKindSection(persona, locale),
+    copy(locale, "prompts.farewellPersonRule"),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -552,6 +1164,45 @@ export async function editFarewellCandidates(params: {
 }
 
 /**
+ * The problems a stricter second pass may actually fix.
+ *
+ * The retry is for the reviewed failure: the second pass added material
+ * of its own, or wrote the wrong person, or duplicated a stretch — all
+ * three are "the pass did not follow the subtraction rule" and can be
+ * answered with "do it again, literally". A letter that is too short or
+ * whose kept list is empty is not a disobedient pass; another call would
+ * spend the goodbye budget on the same answer.
+ */
+const RETRYABLE_FAREWELL_PROBLEMS: ReadonlySet<FarewellFallbackReason> = new Set([
+  "raw-candidates",
+  "person-attribution",
+  "duplicate-sentences",
+  "kind-missed",
+]);
+
+/**
+ * What is wrong with the answer the second pass just gave, if anything.
+ *
+ * The subtraction's own guards, read in one place so the first answer and
+ * the retried answer are judged by exactly the same rules — the retry is
+ * a second chance to obey them, not a lower bar.
+ */
+function judgeTwoPassDraft(
+  draft: FarewellDraft,
+  kind: FarewellKind,
+  attribution: FarewellAttribution,
+): FarewellFallbackReason | null {
+  if (!draft.letter.trim()) return "model-failed";
+  if (draft.rawFallback) return "raw-candidates";
+  return farewellLetterProblem({
+    letter: draft.letter,
+    kept: draft.kept,
+    kind,
+    attribution,
+  });
+}
+
+/**
  * The letter, written in two passes.
  *
  * `degraded` means the two passes did not produce a letter: the first
@@ -559,6 +1210,14 @@ export async function editFarewellCandidates(params: {
  * letter is then the best the two passes managed — the candidates joined
  * together — and the caller is free to fall back to the ordinary
  * single-pass letter, which is what the product did before.
+ *
+ * The second pass is asked once more under a stricter prompt when its
+ * first answer is rejected (C6.6). The reviewed run's second pass kept
+ * adding a closing paragraph of its own — three of the four letters were
+ * thrown away by the no-new-content guard — so the retry is what gives
+ * the main path a second chance at the same rule. It is bounded (one
+ * retry), it stays inside the same budget, and its answer goes through
+ * the same guard.
  */
 export async function writeFarewellLetterInTwoPasses(params: {
   persona: Persona;
@@ -571,22 +1230,52 @@ export async function writeFarewellLetterInTwoPasses(params: {
   degraded: boolean;
   /** Why it degraded, when it did. */
   reason?: FarewellFallbackReason;
+  /** Whether the second pass was asked a second time. */
+  retried?: boolean;
+  /**
+   * The attribution material the letter was checked against.
+   *
+   * Returned so the caller's own check at the seam (C6.6) reads the same
+   * record instead of loading it again.
+   */
+  attribution?: FarewellAttribution;
 }> {
   const locale = params.locale ?? "zh";
+  const attribution = await loadFarewellAttribution({
+    persona: params.persona,
+    userId: params.userId,
+  });
   let generated: FarewellCandidate[] = [];
+  let retried = false;
 
   try {
     const outcome = await withinBudget(async (signal) => {
       generated = await buildFarewellCandidates({ ...params, locale, signal });
-      if (!generated.length) return { draft: null as FarewellDraft | null };
-      return {
-        draft: await editFarewellCandidates({
+      if (!generated.length) {
+        return {
+          draft: null as FarewellDraft | null,
+          problem: null as FarewellFallbackReason | null,
+        };
+      }
+      const kind = resolveFarewellKind(params.persona);
+      const edit = (strict: boolean) =>
+        editFarewellCandidates({
           ...params,
           locale,
           candidates: generated,
           signal,
-        }),
-      };
+          strict,
+        });
+      let draft = await edit(false);
+      let problem = judgeTwoPassDraft(draft, kind, attribution);
+      if (problem && RETRYABLE_FAREWELL_PROBLEMS.has(problem)) {
+        // One bounded retry under the stricter prompt, same budget, same
+        // guard. If this answer is rejected too, the path degrades.
+        retried = true;
+        draft = await edit(true);
+        problem = judgeTwoPassDraft(draft, kind, attribution);
+      }
+      return { draft, problem };
     }, FAREWELL_TWO_PASS_TIMEOUT_MS);
 
     if (!generated.length) {
@@ -597,6 +1286,8 @@ export async function writeFarewellLetterInTwoPasses(params: {
         draft: null,
         degraded: true,
         reason: "empty-candidates",
+        retried,
+        attribution,
       };
     }
     if (!outcome.draft) {
@@ -607,59 +1298,35 @@ export async function writeFarewellLetterInTwoPasses(params: {
         draft: null,
         degraded: true,
         reason: "two-pass-unavailable",
+        retried,
+        attribution,
       };
     }
-    if (!outcome.draft.letter.trim()) {
-      // The model answered, and the answer was empty.
-      return {
-        letter: joinCandidates(generated),
-        draft: outcome.draft,
-        degraded: true,
-        reason: "model-failed",
-      };
-    }
-    if (outcome.draft.rawFallback) {
+    if (outcome.problem) {
       /**
-       * The letter is the raw candidates.
+       * The subtraction is checked before it is believed (C6.6).
        *
-       * Five separate sentences, joined by newlines. The run said it
-       * was a success — and the graduation page presented five disjoint
-       * sentences as the farewell letter.
+       * The reviewed two-pass letters were rejected for material the
+       * candidates never contained, for a duplicate stretch, and for
+       * giving the user's work to the letter's "I". Each is caught here,
+       * after the one retry, and the reason is reported so the fallback
+       * rate can be counted.
        */
       return {
         letter: outcome.draft.letter.trim(),
         draft: outcome.draft,
         degraded: true,
-        reason: "raw-candidates",
-      };
-    }
-    /**
-     * The subtraction is checked before it is believed (C6.6).
-     *
-     * A model asked to subtract will sometimes keep one daily sentence
-     * and print it as the letter — the reviewed reconciled sample was
-     * 「猫爬架到了。等你回来，自己挑个位置。」, with an empty kept list.
-     * That is a message, not the artefact graduation produces, so this
-     * path reports itself degraded and the caller writes the kind-aware
-     * single-pass letter instead.
-     */
-    const problem = farewellLetterProblem({
-      letter: outcome.draft.letter,
-      kept: outcome.draft.kept,
-      kind: resolveFarewellKind(params.persona),
-    });
-    if (problem) {
-      return {
-        letter: outcome.draft.letter.trim(),
-        draft: outcome.draft,
-        degraded: true,
-        reason: problem,
+        reason: outcome.problem,
+        retried,
+        attribution,
       };
     }
     return {
       letter: outcome.draft.letter.trim(),
       draft: outcome.draft,
       degraded: false,
+      retried,
+      attribution,
     };
   } catch (e) {
     const reason: FarewellFallbackReason =
@@ -673,6 +1340,8 @@ export async function writeFarewellLetterInTwoPasses(params: {
       draft: null,
       degraded: true,
       reason,
+      retried,
+      attribution,
     };
   }
 }
@@ -774,7 +1443,23 @@ export function parseFarewellEdit(
   // letter — the love letter this whole design exists to avoid. So the
   // answer is not trusted: the kept lines are used instead.
   if (letter && !introducesNewContent(letter, candidateTexts)) {
-    return { letter, kept, removed };
+    /**
+     * The subtraction still duplicated a stretch (C6.6).
+     *
+     * The reviewed letter opened with 「怕天黑前还对不完。怕天黑前还对
+     * 不完」: the model wrote the same clause at the end of one sentence
+     * and the start of the next while joining candidates. A duplicate is
+     * material the second pass failed to cut, so the repair cuts it —
+     * it can only ever remove words, so the no-new-content rule the
+     * letter just passed is not weakened by doing this.
+     */
+    const deduped = dedupeFarewellLetter(letter);
+    return {
+      letter: deduped.letter,
+      kept,
+      removed,
+      ...(deduped.removed.length ? { deduped: deduped.removed } : {}),
+    };
   }
 
   const fallback = kept.length ? kept : candidateTexts;

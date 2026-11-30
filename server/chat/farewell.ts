@@ -33,6 +33,7 @@ import {
   assembleFarewellContext,
   farewellBoundary,
   farewellLetterProblem,
+  loadFarewellAttribution,
   resolveFarewellKind,
   writeFarewellLetterInTwoPasses,
   type FarewellFallbackReason,
@@ -197,7 +198,14 @@ export async function writeFarewellLetterWithStatus(params: {
   degraded: boolean;
   reason?: string;
   /** Which lines survived the second pass, and which it cut. */
-  draft?: { kept: string[]; removed: string[] };
+  draft?: {
+    kept: string[];
+    removed: string[];
+    /** The repeated stretches the repair cut out (C6.6). */
+    deduped?: string[];
+  };
+  /** Whether the two-pass second pass had to be asked twice. */
+  retried?: boolean;
 }> {
   const { persona, userId } = params;
   const locale = params.locale ?? "zh";
@@ -219,11 +227,19 @@ export async function writeFarewellLetterWithStatus(params: {
        * two guards was skipped. When it fails, the caller degrades to
        * the kind-aware single-pass letter exactly as it does when the
        * two passes report themselves degraded.
+       *
+       * The guard reads the same record the two passes read: the
+       * attribution check needs to know whose work the letter's "我" is
+       * doing, and the two-pass result carries the material it used.
        */
+      const attribution =
+        two.attribution ??
+        (await loadFarewellAttribution({ persona, userId }));
       const problem = farewellLetterProblem({
         letter: two.letter,
         kept: two.draft?.kept,
         kind: resolveFarewellKind(persona),
+        attribution,
       });
       if (!problem) {
         return {
@@ -231,7 +247,16 @@ export async function writeFarewellLetterWithStatus(params: {
           degraded: false,
           // The subtraction is the interesting half of the writing, so it
           // is kept rather than dropped on the floor.
-          draft: two.draft ? { kept: two.draft.kept, removed: two.draft.removed } : undefined,
+          draft: two.draft
+            ? {
+                kept: two.draft.kept,
+                removed: two.draft.removed,
+                ...(two.draft.deduped?.length
+                  ? { deduped: two.draft.deduped }
+                  : {}),
+              }
+            : undefined,
+          retried: two.retried,
         };
       }
       logFarewellFallback(problem, persona.id);

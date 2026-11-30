@@ -102,7 +102,7 @@ const LONG_LETTER =
 
 describe("the first pass", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     getMemoriesByPersonaId.mockResolvedValue([]);
     getLatestChatSummary.mockResolvedValue(null);
     retrieveMemories.mockResolvedValue([]);
@@ -418,7 +418,7 @@ describe("the first pass", () => {
 
 describe("the material the letter is written from", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     getMemoriesByPersonaId.mockResolvedValue([]);
     getLatestChatSummary.mockResolvedValue(null);
     retrieveMemories.mockResolvedValue([]);
@@ -507,7 +507,7 @@ describe("the second pass", () => {
   const candidates = CANDIDATE_LINES.map((text) => ({ text, confidence: 0.5 }));
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     getMemoriesByPersonaId.mockResolvedValue([]);
     getLatestChatSummary.mockResolvedValue(null);
     retrieveMemories.mockResolvedValue([]);
@@ -789,7 +789,7 @@ describe("the block that is dug out of the answer", () => {
 
 describe("the two passes together", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     getMemoriesByPersonaId.mockResolvedValue([]);
     getLatestChatSummary.mockResolvedValue(null);
     retrieveMemories.mockResolvedValue([]);

@@ -234,6 +234,79 @@ export const FIDELITY = {
     zh: "写成最终的信。",
     en: "Write the final letter.",
   },
+  /**
+   * Whose life a sentence in the letter is about (C6.6).
+   *
+   * The reviewed two-pass letter gave the user's work to the letter's
+   * "I" — "张姐又塞来一家公司的账，我做表做得手酸" — while the other
+   * three letters of the same persona said "你做账" and "我修车". The
+   * memories say whose life each fact comes from, and the candidate
+   * prompt now says it too, but the pass needs the rule stated once for
+   * both directions: the letter is written by the persona, so what the
+   * persona does is "我", what the user does is "你".
+   */
+  "prompts.farewellPersonRule": {
+    zh: [
+      "人称（必须遵守）：这封信由你来写，你就是这个人本人。",
+      "- 写你自己做过的事、你的工作、你的累，用「我」。",
+      "- 写对方做过的事、对方的工作、对方的累，用「你」。",
+      "- 标了「关于用户」的记忆是对方的事，一律写成「你」；不要把它写成「我」。",
+      "- 也不要把你自己的事写成「你」的事。",
+    ].join("\n"),
+    en: [
+      "Person (must be followed): you are writing this letter, and you are this person yourself.",
+      "- What you did, your work, your tiredness — write it with \"I\".",
+      "- What the other person did, their work, their tiredness — write it with \"you\".",
+      "- A memory marked \"(about the user)\" is the other person's life; always write it as \"you\", never as \"I\".",
+      "- Do not write your own life as theirs either.",
+    ].join("\n"),
+  },
+  /**
+   * The second pass, retried under a stricter instruction (C6.6).
+   *
+   * The reviewed run's second pass kept adding a closing paragraph of its
+   * own, so three of the four letters were rejected by the subtraction
+   * guard and the user got the single-pass fallback. This retry says the
+   * same no-new-content rule in the sharpest words the prompt can carry,
+   * and it still goes through the same guard — the retry is bounded, the
+   * rule is not relaxed.
+   */
+  "prompts.farewellEditStrict": {
+    zh: [
+      "下面这些是候选的句子。现在你要做的是**减法**，而且这一次一个字的信息都不许新增。",
+      "",
+      "严格规则：",
+      "- 信里的每一句都必须来自下面的候选句子：只能删、只能改写、只能把候选里的话接起来。",
+      "- 不许新增句子，不许新增段落，不许为了收尾另写一句结尾。",
+      "- 候选里没有的东西——人物、事情、时间、地点、承诺——一个字都不要写。",
+      "- 信的结尾只能落在候选已经说到的内容上。",
+      "- 保留停顿、不完整、没说完的半句；不要写成情书，也不要写成日记。",
+      "- 信仍要读起来是一封完整的信，200-400 字；候选不够长时，在候选范围内重写、合并，不要新增信息。",
+      "- 人称：写你自己（分身）的事用「我」，写对方的事用「你」；标了「关于用户」的候选是对方的事，不要写成「我」。",
+      "",
+      "输出 JSON：{\"letter\":\"最终的信\",\"kept\":[\"保留的句子\"],\"removed\":[\"删掉的句子\"]}",
+      "",
+      "候选：",
+      "{{candidates}}",
+    ].join("\n"),
+    en: [
+      "Below are candidate lines. Your job now is **subtraction**, and this time not one piece of information may be added.",
+      "",
+      "Strict rules:",
+      "- Every sentence of the letter must come from the candidates below: you may only cut, rewrite, and join what is already there.",
+      "- Do not add a sentence. Do not add a paragraph. Do not write a closing line of your own.",
+      "- Anything the candidates do not contain — people, events, times, places, promises — is not to be written at all.",
+      "- The letter may only end on something the candidates already said.",
+      "- Keep the pauses, the incompleteness, the half-finished sentence; do not write a love letter and do not write a diary entry.",
+      "- The letter still has to read as a complete letter, between 200 and 400 characters. When the candidates are too short, rewrite and merge them within what they already contain; do not add new information.",
+      "- Person: your own life (the persona's) is \"I\"; the other person's life is \"you\". A candidate marked \"(about the user)\" belongs to them — do not write it as \"I\".",
+      "",
+      "Output JSON: {\"letter\":\"the final letter\",\"kept\":[\"the lines you kept\"],\"removed\":[\"the lines you cut\"]}",
+      "",
+      "The candidates:",
+      "{{candidates}}",
+    ].join("\n"),
+  },
   "prompts.outboundCandidates": {
     zh: [
       "你在读一段对话，找出**用户**说过、但没对对方说过的话。",
