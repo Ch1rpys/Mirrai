@@ -231,17 +231,7 @@ describe("answering the part that was addressed to them, measured rather than as
     expect(multiPointPreference(measured)).toBe("addressed");
     const mined = mineMultiPoint({ messages: rows, locale: "zh" });
     expect(mined).toHaveLength(1);
-    /*
-     * Round 9: the addressed rule now has to say BOTH halves of the record's
-     * terse single-answer habit — answer only that one, and leave the other
-     * things unanswered this turn. A "pick that one" pattern that does not
-     * say the rest stay unanswered was measured as diluting the reply.
-     */
-    expect(mined[0]?.pattern).toBe(
-      "这一轮只回应在问你、要你回应的那一件，其他几件先不接，也不要顺带补上",
-    );
-    expect(mined[0]?.pattern).toContain("只回应");
-    expect(mined[0]?.pattern).toContain("其他几件先不接");
+    expect(mined[0]?.pattern).toBe("先接在问你、要你回应的那一件");
     expect(mined[0]?.id).toBe("suppression-multi_point-addressed");
     expect(mined[0]?.evidence.length).toBe(3);
     expect(
@@ -249,7 +239,7 @@ describe("answering the part that was addressed to them, measured rather than as
     ).toBe(true);
     expect(mined[0]?.verified).toBe(false);
     expect(mineMultiPoint({ messages: rows, locale: "en" })[0]?.pattern).toBe(
-      "This turn answer only the part that asks you or calls on you; leave the other things unanswered, and do not add them on.",
+      "First answer the part that asks you or calls on you.",
     );
   });
 

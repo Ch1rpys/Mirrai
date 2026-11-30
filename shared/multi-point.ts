@@ -282,19 +282,10 @@ export function addressedSupported(address: MultiPointAddress): boolean {
  * is the *output of a measurement*, not a fixed caption: a persona whose
  * data does not clear the floor never renders it. The pair is still
  * bilingual by construction, so it stays out of the copy audit's way.
- *
- * It has to say both halves of the habit. The first version only said which
- * one to pick ("先接在问你、要你回应的那一件"); the round-7 blind stage
- * measured that the model read it as "answer that one and maybe the rest":
- * ON replies grew (16.0 vs 14.5 chars), covered more points, and the paired
- * addressed lift moved away from the corpus (+0.0445 OFF vs -0.055 ON against
- * +0.0259 corpus). The record's terse single answer needs the subtraction
- * stated too — the other things stay unanswered this turn, nothing is added
- * on top.
  */
 const ADDRESSED_PATTERN: { zh: string; en: string } = {
-  zh: "这一轮只回应在问你、要你回应的那一件，其他几件先不接，也不要顺带补上",
-  en: "This turn answer only the part that asks you or calls on you; leave the other things unanswered, and do not add them on.",
+  zh: "先接在问你、要你回应的那一件",
+  en: "First answer the part that asks you or calls on you.",
 };
 
 function quantile(sorted: number[], q: number): number {
