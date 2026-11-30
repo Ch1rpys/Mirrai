@@ -334,29 +334,46 @@ function stableTextHash(text: string): number {
  * shows (whole sentences ending in a period), which is why it can only
  * answer here in the rare case where the sentence itself is still short
  * enough; otherwise the caller answers with silence.
+ *
+ * A measured short line can be a repair line — the real profile kept
+ * 「我错了」 among the freeze words. That line ends a stretch instead of
+ * opening one: saying it on the landmine turn would make the state
+ * machine read the next turn as already repaired. Repair lines are
+ * therefore not candidate opening words.
  */
 export function coldOpeningLineFor(
   conflict:
-    | { coldShortLines?: string[] | null; coldLines?: string[] | null }
+    | {
+        coldShortLines?: string[] | null;
+        coldLines?: string[] | null;
+        repairLines?: string[] | null;
+      }
     | null
     | undefined,
   triggerText?: string | null,
 ): string | null {
   if (!conflict) return null;
+  const repairLines = conflict.repairLines ?? [];
   const shortWords = (conflict.coldShortLines ?? [])
     .map((raw) => normalized(raw))
     .filter(
       (line) =>
         line.length > 0 &&
         replyLength(line) <= COLD_REPLY_MAX_CHARS &&
-        !COLD_WORD_PUNCT.test(line),
+        !COLD_WORD_PUNCT.test(line) &&
+        !isRepairLine(line, repairLines),
     );
   const words =
     shortWords.length > 0
       ? shortWords
       : (conflict.coldLines ?? [])
           .map((raw) => normalized(raw))
-          .filter((line) => line.length > 0 && replyLength(line) <= COLD_REPLY_MAX_CHARS);
+          .filter(
+            (line) =>
+              line.length > 0 &&
+              replyLength(line) <= COLD_REPLY_MAX_CHARS &&
+              !isRepairLine(line, repairLines),
+          );
   if (words.length === 0) return null;
   const said = normalized(triggerText ?? "");
   const index = said ? stableTextHash(said) % words.length : 0;

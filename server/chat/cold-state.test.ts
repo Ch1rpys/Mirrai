@@ -267,3 +267,12 @@ describe("the opening word follows the trigger", () => {
     );
   });
 });
+
+describe("a repair line is not an opening word", () => {
+  it("skips a measured freeze word that is the persona's own repair line", () => {
+    /** 「我错了」 ends a stretch, so it cannot open one. */
+    const withRepair = { coldShortLines: ["我错了", "哦"], repairLines: ["我错了"] };
+    expect(coldOpeningLineFor(withRepair, "我前男友居然结婚了，你说巧不巧")).toBe("哦");
+    expect(coldOpeningLineFor({ coldShortLines: ["我错了"], repairLines: ["我错了"] }, "随便说点什么")).toBe(null);
+  });
+});
