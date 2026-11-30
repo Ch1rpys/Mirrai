@@ -26,6 +26,7 @@ import { asMaterial } from "@shared/material";
 import { describeFingerprint } from "@shared/fingerprint-prose";
 import type { UserSideProfile } from "@shared/user-side-profile";
 import type { Locale } from "@shared/copy";
+import { contentLocale, type ContentLocale } from "@shared/locale";
 
 /** The practice limits. Both are enforced on the server. */
 export const ROLEPLAY_MAX_MINUTES = 15;
@@ -39,8 +40,9 @@ export const ROLEPLAY_MIN_USER_LINES = 200;
  * They live beside the prompt assembly rather than in the copy table:
  * they are the grammar of this one prompt, and the table is the app's
  * words to a person. The placeholders are interpolated like the table's.
- * `zh-Hant` reads the simplified half — the measured lines the prompt
- * carries are simplified too, so the model already sees both.
+ * `zh-Hant` reads the simplified half through `contentLocale` (the
+ * measured lines the prompt carries are simplified too, so the model
+ * already sees both); the interface locale is never collapsed here.
  */
 const PERSON_RULES = {
   zh: [
@@ -70,8 +72,8 @@ const PERSON_RULES = {
 } as const;
 
 /** Which half of the prompt copy a locale reads. */
-function promptLocale(locale: Locale): "zh" | "en" {
-  return locale === "en" ? "en" : "zh";
+function promptLocale(locale: Locale): ContentLocale {
+  return contentLocale(locale);
 }
 
 /** A style example stays short enough to show the voice, not a paragraph. */
