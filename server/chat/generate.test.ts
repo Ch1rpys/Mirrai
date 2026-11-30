@@ -605,6 +605,14 @@ describe("the shared generation path", () => {
     expect(plan.sampledAct).toBe("answer");
     expect(plan.actVia).toBe("userAct");
     expect(prompt).toContain(copy("zh", "prompt.actHeading"));
+    /**
+     * B4.1: the attached-action instruction names the scope in words —
+     * only this one action, answering the user's line, in one short line.
+     */
+    // i18n:allow-input — the instruction copy under test.
+    expect(prompt).toContain("只做这一个动作");
+    expect(prompt).toContain("只写一句短话");
+    expect(prompt).toContain("不要写成一段");
   });
 
   it("samples against userAct ask when the message is 在吗", async () => {
@@ -783,6 +791,14 @@ describe("the shared generation path", () => {
     const teaseLines = teaseClusterLines();
     expect(plan.sampledAct).toBe("tease");
     expect(prompt).toContain(guide);
+    /**
+     * B4.2: the usage line is directive, not descriptive — one line's shape
+     * and tone, no copying, no stitching several lines into one paragraph.
+     */
+    // i18n:allow-input — the instruction copy under test.
+    expect(guide).toContain("只挑其中一条");
+    expect(guide).toContain("不要照抄");
+    expect(guide).toContain("拼成一段");
     /**
      * The usage line sits with the original lines, inside the fence: the
      * block below the heading is the material, and the guide is what the

@@ -758,8 +758,8 @@ export const V6 = {
     en: "【How you sounded when doing this (tone reference only — not this turn's content)】",
   },
   "prompt.actClustersGuide": {
-    zh: "挑其中一条的口气和句长来写这一轮，不要照抄原话，也不要把这里的字面内容当成这轮发生的事。",
-    en: "Take the tone and length of one of these lines for this turn; do not copy them word for word, and do not treat their literal content as what happened in this turn.",
+    zh: "只挑其中一条的句式和口气；不要照抄它的字面内容，也不要把几条拼成一段，也不要把这里的内容当成这轮发生的事。",
+    en: "Use the sentence shape and tone of only one of these lines; do not copy its literal content, do not stitch several into one paragraph, and do not treat anything here as what happened this turn.",
   },
   "prompt.coldLinesHeading": {
     zh: "【你冷下来的时候说过的话】",
