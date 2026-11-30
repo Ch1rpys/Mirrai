@@ -1117,7 +1117,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 **计数**：**✅142→149 · 🟡33→26 · ⛔1**（164 条建议 **137 ✅ / 26 🟡 / 1 ⛔**）；B4/B5 组只剩 **B5.8**。
 
-**收尾验证**：revert 后 `corepack pnpm gate`（无 `--fast`、无 `DATABASE_URL`）exit 0、**all seven steps passed**，**788** 文件（`761 passed | 27 skipped`）/ **7256** 用例（`7110 passed | 146 skipped`）、doc-links 118/42；带库测试 **31 文件 / 158 用例 / 0 跳过**；迁移无新增（journal 86，最新 `0088_native_push_devices`，63 表/174 索引/661 列）；临时库 `mirrai_v6_testdb` 用后 drop，`mirrai_live` 未触碰；push 与 CI 见本轮收尾记录。
+**收尾验证**：revert 后 `corepack pnpm gate`（无 `--fast`、无 `DATABASE_URL`）exit 0、**all seven steps passed**，**788** 文件（`761 passed | 27 skipped`）/ **7256** 用例（`7110 passed | 146 skipped`）、doc-links 118/42；带库测试 **31 文件 / 158 用例 / 0 跳过**；迁移无新增（journal 86，最新 `0088_native_push_devices`，63 表/174 索引/661 列）；临时库 `mirrai_v6_testdb` 用后 drop，`mirrai_live` 未触碰；push `9401f155..f53e2ae9`（3 个提交：`c7f571d8` revert、`447b431a` revert、`f53e2ae9` 文档/计数）；CI 46362482800（9m38s）✓、CodeQL 46362482772 ✓、Semgrep 46362482783 ✓（Persona structure 未触发：本轮改动不在其路径过滤内）。
 
 
 ### 2026-11-30 · 第九轮：指令级干预三连测（B4.7 严格单答、B4.1/B4.2 指令收紧；均未翻绿）
