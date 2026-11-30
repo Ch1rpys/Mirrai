@@ -68,6 +68,25 @@ describe("layersFromSettings", () => {
     expect(enabledLayerIds(overridden)).not.toContain("inSession");
   });
 
+  it("keeps the stances off until the persona turns them on, while people stays on (D3)", () => {
+    const defaults = layersFromSettings({
+      settings: DEFAULT_PERSONA_SETTINGS,
+      rerankEnabled: false,
+    });
+    expect(defaults.stances).toBe(false);
+    expect(defaults.people).toBe(true);
+
+    const enabled = layersFromSettings({
+      settings: { layers: { stances: true } },
+      rerankEnabled: false,
+    });
+    expect(enabled.stances).toBe(true);
+    expect(enabled.people).toBe(true);
+
+    // A value that is not a boolean falls back to the product default.
+    expect(layersFromSettings({ settings: { layers: { stances: "yes" } } }).stances).toBe(false);
+  });
+
   it("counts only the layers the generator runs, for a persona without rerank", () => {
     const layers = layersFromSettings({ settings: null, rerankEnabled: false });
     expect(layersInEffect(layers, { rerankEnabled: false })).toEqual([

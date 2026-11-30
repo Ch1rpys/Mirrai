@@ -26,6 +26,16 @@ describe("persona settings", () => {
     expect(normalizePersonaSettings({ layers: { inSession: "no" } }).layers.inSession).toBe(true);
   });
 
+  it("keeps the stances switch off by default and reads an explicit on (D3)", () => {
+    expect(normalizePersonaSettings({}).layers.stances).toBe(false);
+    expect(normalizePersonaSettings(null).layers.stances).toBe(false);
+    expect(DEFAULT_PERSONA_SETTINGS.layers.stances).toBe(false);
+    const on = normalizePersonaSettings({ layers: { stances: true } });
+    expect(on.layers.stances).toBe(true);
+    expect(normalizePersonaSettings({ layers: { stances: "yes" } }).layers.stances).toBe(false);
+    expect(mergePersonaSettings(undefined, { layers: { stances: true } }).layers.stances).toBe(true);
+  });
+
   it("drops unknown keys", () => {
     const settings = normalizePersonaSettings({
       extra: true,

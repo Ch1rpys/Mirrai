@@ -1943,14 +1943,49 @@ describe("the stances layer", () => {
     };
   }
 
-  function personaWithStance(verified: boolean) {
+  function personaWithStance(verified: boolean, enabled = true) {
     const row = persona();
     row.personaData = {
       personality: "温柔",
       stances: [cilantro(verified)],
     };
+    /**
+     * The stances switch is off by default (D3): what the miner read
+     * out of the records is only injected once the user turns it on.
+     */
+    if (enabled) row.settings = { layers: { stances: true } };
     return row;
   }
+
+  function personaWithPeopleAndStance() {
+    const row = persona();
+    row.personaData = {
+      personality: "温柔",
+      people: [{
+        id: "p1", name: "琪琪", aliases: [], relation: "室友", side: "them" as const,
+        mentions: 12, evidence: [{ snippet: "琪琪今天也在" }], source: "auto" as const, verified: true,
+      }],
+      stances: [cilantro(true)],
+    };
+    return row;
+  }
+
+  it("does not put the stances in the prompt by default (D3)", async () => {
+    const plan = await planTurn({
+      persona: personaWithStance(true, false),
+      userId: 1,
+      userMessage: "今晚放香菜吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "stances:default-off",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.layersUsed).not.toContain("stances");
+    expect(prompt).not.toContain(copy("zh", "prompt.stancesHeading"));
+    expect(prompt.replace(/<persona_data>[\s\S]*?<\/persona_data>/g, "")).not.toContain("讨厌香菜");
+  });
 
   it("puts a confirmed stance in the prompt when this turn names the topic", async () => {
     const plan = await planTurn({
@@ -2026,6 +2061,30 @@ describe("the stances layer", () => {
     expect(peopleOff.layersUsed).not.toContain("people");
   });
 
+  it("keeps the people table on by default while the stances stay off (D2/D3)", async () => {
+    /**
+     * D2=A keeps the people table at its current default: on whenever
+     * the persona has confirmed people and this turn names them. D3=A
+     * flips only the stances to opt-in, so the two switches must not
+     * drag each other along.
+     */
+    const plan = await planTurn({
+      persona: personaWithPeopleAndStance(),
+      userId: 1,
+      userMessage: "琪琪今晚放香菜吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "stances:default-people-on",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(plan.layersUsed).toContain("people");
+    expect(plan.layersUsed).not.toContain("stances");
+    expect(prompt).toContain(copy("zh", "prompt.peopleHeading"));
+    expect(prompt).not.toContain(copy("zh", "prompt.stancesHeading"));
+  });
+
   it("leaves the people table in the prompt when only the stances are ablated (B6.2)", async () => {
     /**
      * Both blocks used to be rendered under one `people` switch, so a
@@ -2042,6 +2101,9 @@ describe("the stances layer", () => {
       }],
       stances: [cilantro(true)],
     };
+    // The layer defaults off (D3); this ablation only means something
+    // for a persona that has it on.
+    row.settings = { layers: { stances: true } };
     const plan = await planTurn({
       persona: row,
       userId: 1,
@@ -5074,5 +5136,111 @@ describe("a selected stretch and the lines measured from the whole record (B6.5)
     // Same inputs, same prompt: the no-period path is untouched.
     const again = await planTurn(inputFor());
     expect(String(again.messages[0]?.content ?? "")).toBe(prompt);
+  });
+});
+
+/**
+ * D6 — the recalled metadata of a selected stretch.
+ *
+ * The prompt already dropped a memory dated after the cut (B6.5), but
+ * the `recalled` list the plan returns — the one the fact check and the
+ * annotator read — was still the raw retrieval. A title from after the
+ * stretch could mark a reply as supported by something the persona must
+ * not know yet.
+ */
+describe("the recalled list of a selected stretch (D6)", () => {
+  /** i18n:allow-input — fixture titles, not copy the app writes. */
+  const BEFORE = "边界当天的旅行";
+  const AFTER = "边界之后的旅行";
+  const EVIDENCE_AFTER = "只由更晚的记录支撑的事";
+
+  function memoryRow(
+    id: number,
+    title: string,
+    date: string | null,
+    extra: Record<string, unknown> = {},
+  ) {
+    /**
+     * Anchors are retrieved whatever the user's line says, which is how
+     * this fixture gets both memories in front of the prompt without
+     * pinning them — a pinned row is exempt from the boundary by
+     * design, and would test nothing here.
+     */
+    return {
+      id,
+      title,
+      description: title,
+      category: "anchor",
+      date,
+      isPinned: false,
+      subject: "them",
+      source: "chat",
+      importance: 1,
+      lastRecalledAt: null,
+      createdAt: NOW,
+      recordId: null,
+      ...extra,
+    };
+  }
+
+  function personaWithPeriod() {
+    const row = persona();
+    row.personaData = {
+      personality: "温柔",
+      periods: [{ id: "period-1", from: "2024-10-03", to: "2026-02-14" }],
+    };
+    return row;
+  }
+
+  function inputFor(overrides: Record<string, unknown> = {}) {
+    return {
+      persona: personaWithPeriod(),
+      userId: 1,
+      userMessage: "还想去那次旅行",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh" as const,
+      seed: "recalled-period:1",
+      ...overrides,
+    };
+  }
+
+  it("leaves out a recalled memory dated after the period end", async () => {
+    getMemoriesByPersonaId.mockResolvedValue([
+      memoryRow(1, BEFORE, "2026-02-14"),
+      memoryRow(2, AFTER, "2026-02-15"),
+    ]);
+    const planned = await planTurn(inputFor({ periodId: "period-1" }));
+    expect(planned.kind).toBe("model");
+    const titles = planned.recalled.map((row) => row.title);
+    expect(titles).toContain(BEFORE);
+    expect(titles).not.toContain(AFTER);
+  });
+
+  it("leaves out a recalled memory whose only date is a record from after the cut", async () => {
+    getMemoriesByPersonaId.mockResolvedValue([
+      memoryRow(3, EVIDENCE_AFTER, null, { recordId: 7 }),
+    ]);
+    getRecordsByIds.mockResolvedValue([
+      { id: 7, timestamp: new Date("2026-03-09T12:00:00Z") },
+    ]);
+    const planned = await planTurn(inputFor({ periodId: "period-1" }));
+    expect(planned.recalled.map((row) => row.title)).not.toContain(EVIDENCE_AFTER);
+
+    // Without the cut the record's day cannot exclude anything: the same
+    // memory is in the list the plan returns.
+    const all = await planTurn(inputFor());
+    expect(all.recalled.map((row) => row.title)).toContain(EVIDENCE_AFTER);
+  });
+
+  it("keeps the list unchanged when no period is selected", async () => {
+    getMemoriesByPersonaId.mockResolvedValue([
+      memoryRow(1, BEFORE, "2026-02-14"),
+      memoryRow(2, AFTER, "2026-02-15"),
+    ]);
+    const planned = await planTurn(inputFor());
+    const titles = planned.recalled.map((row) => row.title);
+    expect(titles).toContain(BEFORE);
+    expect(titles).toContain(AFTER);
   });
 });

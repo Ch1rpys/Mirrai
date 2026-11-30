@@ -996,16 +996,22 @@ export async function composeMessages(params: {
      * bring up something from three months ago and the user had no way
      * to know it had been pulled from the store rather than invented —
      * which is exactly the question worth being able to ask.
+     *
+     * The list is the prompt's kept set, not the raw retrieval (D6): the
+     * prompt drops a memory dated after a selected stretch, a deathday
+     * or a scene's range, and metadata that kept the raw list could
+     * annotate a reply with a title from after the cut. With no boundary
+     * the two lists are the same.
      */
-    recalled: retrieved.map((m) => ({
+    recalled: built.knownMemories.map((m) => ({
       id: m.id,
       title: m.title,
-      subject: (m as any).subject ?? "them",
+      subject: m.subject ?? "them",
       /**
        * Where the memory came from, so the fact check can tell a premise
        * the user asserted in this chat from something the persona said.
        */
-      source: (m as any).source ?? null,
+      source: m.source ?? null,
       description: m.description ?? null,
       /**
        * The model's answer is what the bubble reads back as the day of

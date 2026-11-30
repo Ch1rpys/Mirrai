@@ -16,6 +16,16 @@ export interface PersonaSettings {
     styleProjection: boolean;
     lengthCap: boolean;
     actClusters: boolean;
+    /**
+     * The likes and dislikes mined from the records (B6.2).
+     *
+     * Separate from the people table, and off by default (D3): the
+     * stances were mined automatically, so their being extracted is not
+     * the user's consent to have them in every prompt. The editor's
+     * confirm/edit flow is unaffected; this switch only decides whether
+     * the confirmed rows are injected.
+     */
+    stances: boolean;
     /** The in-session share line (B4.8). Separate from the act layer. */
     inSession: boolean;
     emotionInertia: boolean;
@@ -107,6 +117,7 @@ const LAYER_KEYS = [
   "styleProjection",
   "lengthCap",
   "actClusters",
+  "stances",
   "inSession",
   "emotionInertia",
   "closing",
@@ -128,6 +139,8 @@ const LAYER_DEFAULTS: PersonaSettings["layers"] = {
   styleProjection: true,
   lengthCap: true,
   actClusters: true,
+  // Product default off (D3): the mined stances are opt-in.
+  stances: false,
   inSession: true,
   emotionInertia: true,
   closing: true,

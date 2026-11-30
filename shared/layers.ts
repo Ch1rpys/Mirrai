@@ -38,6 +38,10 @@ export const LAYERS = [
    * table" also took the likes and dislikes out — and the other way
    * round. Either measurement is a clean A/B only when the other block
    * stays in the prompt.
+   *
+   * Unlike most switches this one is off by default (D3): the mined
+   * likes and dislikes only enter the prompt when the persona's own
+   * setting says so. `people` has no switch and keeps its default on.
    */
   "stances",
   "lexicon",
@@ -74,6 +78,7 @@ const SETTINGS_TO_LAYER: Partial<Record<keyof PersonaSettings["layers"], LayerId
   styleProjection: "projection",
   lengthCap: "lengthCap",
   actClusters: "actClusters",
+  stances: "stances",
   inSession: "inSession",
   emotionInertia: "emotionInertia",
   closing: "closing",
@@ -86,7 +91,9 @@ const SETTINGS_TO_LAYER: Partial<Record<keyof PersonaSettings["layers"], LayerId
  *
  * Layers with a settings switch take that value. Layers without one
  * default on: the prompt builder still no-ops when the data is missing.
- * Rerank follows the existing column, not a settings key.
+ * `people` has no switch and stays on; the mined `stances` do have one
+ * and default off (D3). Rerank follows the existing column, not a
+ * settings key.
  */
 export function layersFromSettings(persona: {
   settings?: unknown;

@@ -249,7 +249,15 @@ export interface PromptContext {
  */
 export async function buildPromptBundleForPersona(
   context: PromptContext,
-): Promise<{ prompt: string; cacheBreak?: number }> {
+): Promise<{
+  prompt: string;
+  cacheBreak?: number;
+  /**
+   * The memories the boundary filter kept, i.e. the ones the prompt
+   * actually shows. Callers that report a recalled set read this.
+   */
+  knownMemories: NonNullable<PromptContext["memories"]>;
+}> {
   const locale = context.locale ?? "zh";
   const now = context.now ?? new Date();
   /**
@@ -460,7 +468,16 @@ export async function buildPromptBundleForPersona(
     styleReminderLines: context.promptMode === "planner" ? null : context.styleReminderLines ?? null,
     reanchorIssues: context.promptMode === "planner" ? null : context.reanchorIssues ?? null,
   });
-  return { prompt: parts.prompt, cacheBreak: parts.cacheBreak };
+  /**
+   * The memories that actually went into the prompt.
+   *
+   * The boundary filter above is the single place a memory is judged
+   * against a selected stretch, a deathday, or a scene's range. A
+   * caller that reports the recalled set must read this list rather
+   * than its own retrieval — otherwise the metadata can name a memory
+   * the prompt never showed, from after the cut (D6).
+   */
+  return { prompt: parts.prompt, cacheBreak: parts.cacheBreak, knownMemories };
 }
 
 export async function buildPromptForPersona(
