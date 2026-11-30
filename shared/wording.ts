@@ -103,6 +103,7 @@ function chineseValue(run: string): number | null {
  * with the same character (「一点钟」「一点半」「一点五」) is still a
  * number, and a suggestion that invents one is still dropped.
  */
+// i18n:allow-input — a numeral matched in the user's sentence, not shown as copy.
 function isDegreeWordOne(text: string, numeral: RegExpMatchArray): boolean {
   if (numeral[0] !== "一") return false;
   const rest = Array.from(text.slice((numeral.index ?? 0) + numeral[0].length));
