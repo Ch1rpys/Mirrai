@@ -15,13 +15,13 @@
 > - 逐条的提交号、验收证据、偏差表、未验证清单、待用户决定在 [`exec-v6-progress.md`](exec-v6-progress.md)。本文件只做摘要，状态与数字冲突时以进度表为准。
 > - v5 及更早的路线图（[`roadmap-v5.md`](roadmap-v5.md)）不重做；它们记录的是当时的状态，不回填。
 >
-> 合计 **176 行**：P0.1–P0.7（7 条）、164 条建议（A1–A9、B1.1–B9.3、C1.1–C10.7）、P18.1–P18.5（5 条）。状态合计 **✅157 · 🟡18 · ⛔1 · 🔒0 · ⬜0**（2026-11-30 第十轮后：B3.4 投影 53 对反事实盲判 88.7%/90.6% 翻 ✅、B6.5 时期边界修掉「散文/测量池不切」缺陷并真实语料+模型探针验证翻 ✅、B6.9 真实抽取 5/5 条 said 记忆翻 ✅；B6.1/B6.2 离线缺陷修好但干净盲判中性/负向、C4.1 UI 诚实性缺陷修好，仍 🟡）；2026-11-30 第十二轮第二轮真人复核（`REVIEW.md`）采纳 B3.8、C4.1、B6.2 翻 ✅；2026-12-01 第十三轮第三轮真人复核（`REVIEW3.md`）采纳 B3.7、C3.2 翻 ✅；P18.4 独立抽查已完成，176 行全部收口（2026-11-28 阶段 4 第三轮把 B9.1/B9.2 从 ⬜ 改为 🟡：训练配置/命令、推理加载、默认关的模型路由开关与回退、浅融合重排全部实现并做了桩模型端到端验收，但**没有下载模型、没有真正训练、真实效果未量**；建议数 164 条里 **140 ✅ / 23 🟡 / 1 ⛔ / 0 ⬜**（2026-11-30 第十轮后））。 第十一轮（2026-11-30）按第一轮真人判断修复 D3/D6/D7/D9/D10/D11 与 C 系列五条；**计数暂不变**，第二轮复核返回后再动。
+> 合计 **176 行**：P0.1–P0.7（7 条）、164 条建议（A1–A9、B1.1–B9.3、C1.1–C10.7）、P18.1–P18.5（5 条）。状态合计 **✅159 · 🟡16 · ⛔1 · 🔒0 · ⬜0**（2026-11-30 第十轮后：B3.4 投影 53 对反事实盲判 88.7%/90.6% 翻 ✅、B6.5 时期边界修掉「散文/测量池不切」缺陷并真实语料+模型探针验证翻 ✅、B6.9 真实抽取 5/5 条 said 记忆翻 ✅；B6.1/B6.2 离线缺陷修好但干净盲判中性/负向、C4.1 UI 诚实性缺陷修好，仍 🟡）；2026-11-30 第十二轮第二轮真人复核（`REVIEW.md`）采纳 B3.8、C4.1、B6.2 翻 ✅；2026-12-01 第十三轮第三轮真人复核（`REVIEW3.md`）采纳 B3.7、C3.2 翻 ✅；2026-12-01 第十四轮第四轮真人复核（`REVIEW4.md`）采纳 C4.4、C6.6 翻 ✅；P18.4 独立抽查已完成，176 行全部收口（2026-11-28 阶段 4 第三轮把 B9.1/B9.2 从 ⬜ 改为 🟡：训练配置/命令、推理加载、默认关的模型路由开关与回退、浅融合重排全部实现并做了桩模型端到端验收，但**没有下载模型、没有真正训练、真实效果未量**；建议数 164 条里 **140 ✅ / 23 🟡 / 1 ⛔ / 0 ⬜**（2026-11-30 第十轮后））。 第十一轮（2026-11-30）按第一轮真人判断修复 D3/D6/D7/D9/D10/D11 与 C 系列五条；**计数暂不变**，第二轮复核返回后再动。
 
 ## 哪些只到 🟡、为什么
 
 **🟡 = 机器验收全过，但「更像 TA」这类效果还没在真实数据上量过。** 量它需要三样本机没有的东西：真实聊天记录、真实模型（本机没有配任何 LLM provider，测试里的 provider 全是桩），以及真人盲测、真机或真实外部账号。缺一样，这一层就只能证明「开关接对了、围栏没破、测试绿」，不能证明「加了它之后更像 TA」，所以最高只能标 🟡。逐条缺什么、该跑的命令、谁来跑，都在 [`exec-v6-progress.md`](exec-v6-progress.md) 的「未验证清单」。
 
-18 条 🟡 按工作包分布（2026-12-01 第十三轮后；另有 5 条跨条目缺口在进度文件）：
+16 条 🟡 按工作包分布（2026-12-01 第十四轮后；另有 5 条跨条目缺口在进度文件）：
 
 | WP0 准备 | 0 | WP1 地基 | 0 |
 | WP2 修补 | 0 | WP3 读完全部记录 | 0 |
@@ -29,13 +29,13 @@
 | WP6 生成方式 | 1 | WP7 动作与情绪 | 0 |
 | WP8 TA 的世界 | 2 | WP9 时间与节奏 | 1 |
 | WP10 文字之外 | 1 | WP11 回看真实记录 | 1 |
-| WP12 把话带回真人 | 3 | WP13 异地、告别、悼念 | 1 |
+| WP12 把话带回真人 | 2 | WP13 异地、告别、悼念 | 0 |
 | WP14 日常可用 | 2 | WP15 通道与生态 | 2 |
 | WP16 安全与伦理 | 0 | WP17 模型层 | 2 |
 
-WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1–WP4 行逐个同步为 ✅，计数与 `exec-v6-progress.md` 一致）；WP5 剩 **B3.5–B3.6** 两条 🟡（B3.4 第十轮、B3.8 第十二轮、B3.7 第十三轮翻 ✅）；WP8 剩 **B6.1、B6.4** 两条 🟡（B6.5、B6.9 第十轮、B6.2 第十二轮按 D3=A 收口翻 ✅；B6.1 离线修好但干净盲判中性）；WP7 已 8/8 ✅（B4.1–B4.8）；WP17 两条 🟡（B9.2 浅融合真实效果、B9.3 logit_bias/grammar 真实模型）。按「缺什么」粗分（未验证清单见进度文件，具体以后者为准）：
+WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1–WP4 行逐个同步为 ✅，计数与 `exec-v6-progress.md` 一致）；WP5 剩 **B3.5–B3.6** 两条 🟡（B3.4 第十轮、B3.8 第十二轮、B3.7 第十三轮翻 ✅）；WP8 剩 **B6.1、B6.4** 两条 🟡（B6.5、B6.9 第十轮、B6.2 第十二轮按 D3=A 收口翻 ✅；B6.1 离线修好但干净盲判中性）；WP7 已 8/8 ✅（B4.1–B4.8）；WP12 剩 **C3.6、C4.6** 两条 🟡（C4.4 第十四轮翻 ✅）、WP13 已 15/15 ✅（C6.6 第十四轮翻 ✅）；WP17 两条 🟡（B9.2 浅融合真实效果、B9.3 logit_bias/grammar 真实模型）。按「缺什么」粗分（未验证清单见进度文件，具体以后者为准）：
 
-- **真实模型下的生成效果**（32 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
+- **真实模型下的生成效果**（30 行）：WP5–WP8 的大部分层（B2.x、B3.x、B4.x、B6.x）、B9.3 的 `logit_bias`/`grammar`，以及 B9.1/B9.2 的本地适配器与浅融合。单测证明层按测量值发出、开关与围栏正确；桩模型端到端证明「训练→清单→推理→回退→重排」的管线通，但「加了这一层是否更像 TA、是否少编往事」只能跑 `pnpm eval --compare` / `--ablate` 才量得出来，适配器还要先有真实模型和真实记录才能训练。
 - **真实浏览器与真机观感**（27 行）：WP10 的语音、表情、照片、视频、通话和界面版式，WP11 的地图与打印，WP13 的纪念册打印，WP14 的可访问性、繁体、备份还原、应用锁，WP16 的深夜保护与解释页。jsdom 只证明组件接线与属性。
 - **真实记录上的数字**（12 行）：年报、心电图、检索、等待尺、镜子等，夹具只证明算法与分桶，不证明这些数字对本人有意义。
 - **真实外部账号与服务**（9 行）：微信、飞书、Telegram、Discord、Matrix 的一部分，SMTP 邮件，第三方 OpenAI 兼容客户端，真 Redis 上的两进程锁，真 Ollama 下的语义危机阈值。
@@ -246,7 +246,7 @@ WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1
 
 ## WP12 把话带回真人、「我」这一侧
 
-（共 14 条：✅ 11 · 🟡 3）
+（共 14 条：✅ 12 · 🟡 2）
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
@@ -260,14 +260,14 @@ WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1
 | C4.1 | 镜子 | ✅ | `shared/mirror.ts`、`client/src/pages/Mirror.tsx` | 提交 904322a、ebc4201；`shared/mirror.test.ts` 6 通过、`Mirror.test.tsx` 4 通过 2026-11-30 第十轮：UI 诚实性缺陷修好（`f6d4a9d1`；无情绪标注显示「量不出来」，followUp available/reason 兼容旧 profile）；条目仍 🟡（C 系列需真人读） 2026-11-30 第十一轮：短句写明抽样分母、k=0 不再「其中 0 次之后」、延迟句精确到秒，待第二轮复核 R4 2026-11-30 第十二轮按第二轮真人复核翻 ✅：镜子写明抽样分母与疏离标签、k=0 不再「其中 0 次之后」、延迟句「X 分 Y 秒」都不短于中位数、数字可核对 |
 | C4.2 | 聊完之后 | ✅ | `server/safety/checkins.ts`、`client/src/components/v6/AfterChat.tsx` | 提交 fa06008、cf86f46；`checkins.test.ts` 12 通过、`routers.checkin.test.ts` 4 通过；临时库四步与升级路径通过 |
 | C4.3 | 情感健康趋势、毕业建议是怎么来的 | ✅ | `client/src/components/v6/WellbeingTrends.tsx`、`client/src/components/v6/GraduationReasons.tsx` | 提交 61bdc2a、e0d8af8；`graduation-checkins.test.ts` 4 通过、`WellbeingTrends.test.tsx` 3 通过；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
-| C4.4 | 角色互换 | 🟡 | `client/src/pages/Roleplay.tsx`、`server/chat/roleplay.ts` | 提交 e05ab99、9a7b266；`chat/roleplay.test.ts` 4 通过、`routers.roleplay.test.ts` 9 通过；临时库四步与升级路径通过 2026-11-30 第十一轮：双语人称规则 + 禁「你来找你」，重测 6 轮 0 重复指代，待第二轮复核 R5 |
+| C4.4 | 角色互换 | ✅ | `client/src/pages/Roleplay.tsx`、`server/chat/roleplay.ts` | 提交 e05ab99、9a7b266；`chat/roleplay.test.ts` 4 通过、`routers.roleplay.test.ts` 9 通过；临时库四步与升级路径通过 2026-11-30 第十一轮：双语人称规则 + 禁「你来找你」，重测 6 轮 0 重复指代，待第二轮复核 R5 2026-12-01 第十四轮按第四轮真人复核翻 ✅：在最终含糊规则上整轮 6 轮重跑，6/6 无午饭、0/6 钟点、0/6 整句回声、0/6 反向指代，轮 4「还不一定 看情况吧」 |
 | C4.5 | 自己的日记 | ✅ | `client/src/components/v6/MyJournal.tsx`、`client/src/components/v6/PersonalTimeline.tsx` | 提交 f98561b、ca77708；`routers.journal.test.ts` 4 通过、`journal-no-model.test.ts` 通过；临时库四步与升级路径通过 |
 | C4.6 | 带去给咨询师 | 🟡 | `server/_core/export-html.ts`、`client/src/components/v6/CounselorExport.tsx` | 提交 6c9f0f8、74f9457；`export-html.test.ts` 15 通过、`routers.counselor.test.ts` 2 通过 2026-11-30 第十一轮：安全类型中文化 + 空态范围说明，待第二轮复核 R6（复核者非持证咨询师） |
 | C10.4 | 不变成监视工具 | ✅ | `drizzle/schema.ts`、`server/scheduler/index.ts` | 提交 796cb87；`server/no-surveillance.test.ts` 5 通过 |
 
 ## WP13 异地、告别、悼念
 
-（共 15 条：✅ 14 · 🟡 1）
+（共 15 条：✅ 15）
 
 | 编号 | 一句话 | 状态 | 落点 | 验收依据 |
 |---|---|---|---|---|
@@ -281,7 +281,7 @@ WP0–WP4 全部 ✅（2026-11-30 第六轮按进度文件把早期遗留的 WP1
 | C6.3 | 纪念册 | ✅ | `server/routers-v6/book.ts`、`client/src/pages/Book.tsx` | 提交 92e0975、86263c7；`server/routers-v6/book.test.ts` 5 通过、`client/src/pages/Book.test.tsx` 3 通过 |
 | C6.4 | 留下三句话 | ✅ | `client/src/components/v6/KeepThree.tsx`、`client/src/pages/Graduation.tsx`、`client/src/pages/Lobby.tsx` | 提交 26e7798；`server/routers.kept-quotes.test.ts` 4 通过、`KeepThree.test.tsx` 2 通过 |
 | C6.5 | 没说完的话、互相读信、毕业后回访 | ✅ | `server/records/unsaid.ts`、`server/chat/unsaid.ts`、`server/routers-v6/unsaid.ts` | 提交 01c1994、31be290、b718e0c；`server/records/unsaid.test.ts` 4 通过、`server/chat/unsaid.test.ts` 3 通过；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
-| C6.6 | 多种结局 | 🟡 | `server/chat/farewell.ts`、`client/src/components/v6/GraduationKindPicker.tsx`、`client/src/pages/Graduation.tsx` | 提交 974fd44；`server/farewell.test.ts` 12 通过、`GraduationKindPicker.test.tsx` 1 通过 2026-11-30 第十一轮：kind 进两遍提示词 + 兜底按 kind + 最小长度/反越界，重测 4 封（3 封走 kind-aware 兜底），待第二轮复核 R7 |
+| C6.6 | 多种结局 | ✅ | `server/chat/farewell.ts`、`client/src/components/v6/GraduationKindPicker.tsx`、`client/src/pages/Graduation.tsx` | 提交 974fd44；`server/farewell.test.ts` 12 通过、`GraduationKindPicker.test.tsx` 1 通过 2026-11-30 第十一轮：kind 进两遍提示词 + 兜底按 kind + 最小长度/反越界，重测 4 封（3 封走 kind-aware 兜底），待第二轮复核 R7 2026-12-01 第十四轮按第四轮真人复核翻 ✅：同一次真实重测 4/4 `degraded=false`（186/215/133/160 字），0 相邻重复、0 双向人称问题、0 越界、kind 落点通过 |
 | C7.1 | 悼念模式 | ✅ | `shared/graduation-mode.ts`、`shared/proactive-decision.ts`、`server/chat/proactive-sweep.ts` | 提交 c7a9a4f、478aa2e；`server/graduation-mode.test.ts` 8 通过、`shared/proactive-decision.test.ts` 通过；2026-11-30 第六轮：按 `exec-v6-progress.md` 同步状态 🟡→✅ |
 | C7.2 | 家人共用一个分身 | ✅ | `server/routers-v6/share.ts`、`shared/persona-sharing.ts`、`server/chat/service.ts` | 提交 219e8af、6116eaa、b46a562；`server/db-sharing.test.ts` 1 通过、`server/routers-v6/share.test.ts` 6 通过 |
 | C7.3 | 留声 | ✅ | `client/src/pages/Voices.tsx`、`client/src/components/v6/VoicesEntry.tsx`、`client/src/pages/PersonaProfile.tsx` | 提交 f6afa64；`client/src/pages/Voices.test.tsx` 11 通过、`client/src/components/v6/VoicesEntry.test.tsx` 2 通过 |
