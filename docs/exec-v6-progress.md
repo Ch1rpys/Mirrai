@@ -1174,7 +1174,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 **本轮额外发现的真实缺陷（诚实记录）**：`bb8ecb96` 初版让 `distillation-modes.test.ts` OOM（非确定性前的门禁发现）；`930309d3` 的两遍法主路径率仍是 2/4（另外 2 封靠守卫降级，不是主路径达标）；`e2ebc608` 的安排检测是词级启发式（可能把不寻常写法误判为无安排而少给卡，如实报告）。
 
-**验证**：`corepack pnpm gate` exit 0 —— **792 文件（765 passed | 27 skipped）/ 7407 用例（7261 passed | 146 skipped）**、doc-links 119/45、all seven steps passed；带库测试 **31 文件 / 158 用例 / 0 跳过**（fresh `db:push`）；迁移无新增；`mirrai_v6_testdb` 已 drop，`r11/x111/x112/x121/x122` 保留供第三轮复核复现；本轮真实模型调用 **33 次**（C3.2 6 + C4.4 8 + C6.6 12 + C3.6 4 + C4.6 0），另 0-call 抽取器重放与确定性导出。push 与 CI：[[R12_PUSH_CI]]。第三轮复核包：桌面 `Mirrai-review3-2026-11-30/`（B3.7、C3.2、C3.6、C4.4、C4.6、C6.6 六项）。
+**验证**：`corepack pnpm gate` exit 0 —— **792 文件（765 passed | 27 skipped）/ 7407 用例（7261 passed | 146 skipped）**、doc-links 119/45、all seven steps passed；带库测试 **31 文件 / 158 用例 / 0 跳过**（fresh `db:push`）；迁移无新增；`mirrai_v6_testdb` 已 drop，`r11/x111/x112/x121/x122` 保留供第三轮复核复现；本轮真实模型调用 **33 次**（C3.2 6 + C4.4 8 + C6.6 12 + C3.6 4 + C4.6 0），另 0-call 抽取器重放与确定性导出。push 与 CI：push `57aaac8e..a8232afd`（9 个代码/测试提交 + 1 个文档提交）；CI 46447957914 ✓、CodeQL 46447958232 ✓、Semgrep 46447958345 ✓、Persona structure 46447958074 ✓。第三轮复核包：桌面 `Mirrai-review3-2026-11-30/`（B3.7、C3.2、C3.6、C4.4、C4.6、C6.6 六项）。
 
 
 ### 2026-11-30 · 第十一轮：按第一轮真人判断修复（D3/D6/D7/D9/D10/D11 + C 系列五条）
