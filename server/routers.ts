@@ -235,6 +235,7 @@ import { lexiconRejectedKey, normalizeLexicon } from "@shared/lexicon";
 import {
   aggregatePeople,
   mergePeople,
+  namesMatch,
   normalizePeople,
   peopleRejectedKey,
   type PersonRecordLine,
@@ -7824,7 +7825,17 @@ export const appRouter = router({
       .query(async ({ ctx, input }) => {
         const persona = await getPersonaById(input.personaId, ctx.user.id);
         if (!persona) throw new TRPCError({ code: "NOT_FOUND" });
-        const people = normalizePeople((persona.personaData as { people?: unknown } | null)?.people);
+        /**
+         * A table distilled before the self-exclusion still lists the
+         * persona as a third party in its own life; the editor should
+         * not read it back.
+         */
+        const people = normalizePeople((persona.personaData as { people?: unknown } | null)?.people)
+          .filter(
+            (row) =>
+              !namesMatch(row.name, persona.name) &&
+              !row.aliases.some((alias) => namesMatch(alias, persona.name)),
+          );
         return {
           people,
           hint: people.length ? undefined : copy(ctx.locale, "labels.people.minedNone"),
@@ -7844,9 +7855,13 @@ export const appRouter = router({
               kind: row.kind,
               meta: (row as { meta?: Record<string, unknown> | null }).meta ?? null,
               timestamp: row.timestamp,
+              // The speakers are the pair themselves; a card for either of
+              // those names is not somebody around them.
+              role: row.role,
+              speaker: row.speaker,
             });
           }
-          const mined = aggregatePeople(cards, rows);
+          const mined = aggregatePeople(cards, rows, { excludeNames: [persona.name] });
           const data = (persona.personaData as Record<string, unknown>) || {};
           const rejected = Array.isArray(data.rejectedFeedbackKeys)
             ? data.rejectedFeedbackKeys.filter((key: unknown): key is string => typeof key === "string")
@@ -7935,6 +7950,10 @@ export const appRouter = router({
               kind: row.kind,
               meta: (row as { meta?: Record<string, unknown> | null }).meta ?? null,
               timestamp: row.timestamp,
+              // Whose line it is decides whether the stance is the persona's
+              // own or the user's situation read back as one.
+              role: row.role,
+              speaker: row.speaker,
             });
           }
           const mined = aggregateStances(cards, rows);

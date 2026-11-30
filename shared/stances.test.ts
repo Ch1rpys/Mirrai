@@ -5,6 +5,7 @@ import {
   mentionedStances,
   normalizeStances,
   stanceRejectedKey,
+  stanceSide,
 } from "./stances";
 
 /**
@@ -120,6 +121,50 @@ describe("counting stances off the fact cards", () => {
     expect(stance?.evidence.some((row) => row.snippet.includes("我最近"))).toBe(false);
   });
 
+  it("attributes a statement to the user when the persona is only caring about them (B6.2)", () => {
+    /**
+     * The extractor cites the persona's own line — "少喝嘛", "你胃不
+     * 好" — so the old "quote must be their own line" gate lets it
+     * through, but the stance it wrote is about the user: their stomach,
+     * their overtime, their drink. Ten of one persona's fifteen stances
+     * had this shape. Those are not the persona's likes and dislikes.
+     */
+    const names = { personaNames: ["阿哲"], userNames: ["唐悦"] };
+    expect(stanceSide("阿哲关心唐悦胃不好，提醒她少吃辣。", "唐悦的胃", { names })).toBe("me");
+    expect(stanceSide("阿哲建议唐悦少喝奶茶。", "奶茶", { names })).toBe("me");
+    expect(stanceSide("唐悦加班到很晚时，阿哲表示辛苦并一直等她。", "唐悦加班", { names })).toBe("me");
+    expect(stanceSide("得知我胃不舒服后，阿哲建议吃清淡些。", "胃", { names })).toBe("me");
+    expect(stanceSide("阿哲想吃火锅。", "吃火锅", { names })).toBe("them");
+    expect(stanceSide("阿哲吃火锅时不想放香菜。", "火锅里的香菜", { names })).toBe("them");
+    expect(stanceSide("阿哲同意吃火锅，并主动提出下班后去接唐悦。", "吃火锅", { names })).toBe("them");
+  });
+
+  it("drops the persona's care-about-the-user rows from the table (B6.2)", () => {
+    const names = { personaNames: ["阿哲"], userNames: ["唐悦"] };
+    const rows = [
+      { id: 41, role: "assistant", speaker: "阿哲", content: "你胃不好，少吃辣", kind: "text" as const, timestamp: new Date("2022-03-01T04:00:00Z") },
+      { id: 42, role: "assistant", speaker: "阿哲", content: "少吃点辣嘛", kind: "text" as const, timestamp: new Date("2022-03-02T04:00:00Z") },
+      { id: 43, role: "assistant", speaker: "阿哲", content: "想吃火锅", kind: "text" as const, timestamp: new Date("2022-03-03T04:00:00Z") },
+      { id: 44, role: "assistant", speaker: "阿哲", content: "火锅哦", kind: "text" as const, timestamp: new Date("2022-03-04T04:00:00Z") },
+      { id: 45, role: "assistant", speaker: "阿哲", content: "今天吃火锅", kind: "text" as const, timestamp: new Date("2022-03-05T04:00:00Z") },
+      { id: 46, role: "assistant", speaker: "阿哲", content: "火锅巴适", kind: "text" as const, timestamp: new Date("2022-03-06T04:00:00Z") },
+    ];
+    const cards = [
+      { claim: "阿哲关心唐悦胃不好，提醒她少吃辣。", payload: { topic: "唐悦的胃", polarity: "care", quote: 41 } },
+      { claim: "阿哲关心唐悦胃不好。", payload: { topic: "唐悦的胃", polarity: "care", quote: 42 } },
+      { claim: "阿哲想吃火锅。", payload: { topic: "吃火锅", polarity: "like", quote: 43 } },
+      { claim: "阿哲想吃火锅。", payload: { topic: "吃火锅", polarity: "like", quote: 45 } },
+      { claim: "阿哲想吃火锅。", payload: { topic: "火锅", polarity: "like", quote: 44 } },
+      { claim: "阿哲想吃火锅。", payload: { topic: "火锅", polarity: "like", quote: 46 } },
+    ];
+    const stances = aggregateStances(cards, rows, { names });
+    expect(stances.map((row) => `${row.topic}:${row.polarity}:${row.side}`).sort()).toEqual([
+      "吃火锅:like:them",
+      "火锅:like:them",
+    ]);
+    expect(stances.every((row) => row.statement.includes("火锅"))).toBe(true);
+  });
+
   it("keeps both likes and dislikes of the same topic", () => {
     const stances = aggregateStances([
       card("香菜", "dislike", "讨厌香菜"),
@@ -192,6 +237,20 @@ describe("mentioning a confirmed stance this turn", () => {
     expect(mentionedStances([sea], ["我喜欢海"]).map((row) => row.topic)).toEqual(["海"]);
     expect(mentionedStances([sea], ["我在上海"])).toEqual([]);
     expect(mentionedStances([sea], ["海鲜"])).toEqual([]);
+  });
+
+  it("never mentions a row that was read from the user, not held by them", () => {
+    const aboutUser = {
+      id: "s2",
+      topic: "胃",
+      polarity: "care" as const,
+      statement: "阿哲关心唐悦的胃",
+      evidence: [{ snippet: "少吃辣" }, { snippet: "你胃不好" }],
+      source: "auto" as const,
+      verified: true,
+      side: "me" as const,
+    };
+    expect(mentionedStances([aboutUser], ["胃又疼了"])).toEqual([]);
   });
 });
 

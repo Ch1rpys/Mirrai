@@ -46,6 +46,16 @@ export type PersonRecordLine = RecordContentRow & {
   timestamp?: Date | string | null;
   /** Who said the line; the side of a person is read from this. */
   role?: string | null;
+  /**
+   * The name the line was imported under.
+   *
+   * A private transcript has exactly two of them, and a person card
+   * can read either as a name: the extraction saw "唐悦" at the start
+   * of a line and wrote it down as somebody the persona talks about.
+   * It is the user themself — the table must not list them, and this
+   * label is the only place that says so.
+   */
+  speaker?: string | null;
 };
 
 // i18n:allow-input — kinship/nickname prefixes in the records, not copy.
@@ -79,6 +89,10 @@ const NOT_A_PERSON = new Set([
   "会计", "设计师", "程序员", "运营", "产品经理", "老板们", "甲方爸爸",
   // Species and generic pets.
   "猫", "狗", "猫咪", "小狗", "小猫", "狗子", "兔子", "仓鼠", "鸟", "鱼", "猪", "宠物",
+  // Forms of address rather than names: in the records both people call
+  // each other these, and a person card for "宝" gave the persona a
+  // third person they address 227 times.
+  "宝", "寶", "亲", "亲爱的", "宝贝们", "兄弟们", "姐妹们",
   // Relations rather than names.
   "妈", "爸", "妈妈", "爸爸", "父母", "家人", "亲戚", "老婆", "老公", "女朋友", "男朋友",
   "对象", "前任", "宝宝", "宝贝", "哥哥", "姐姐", "弟弟", "妹妹", "儿子", "女儿", "孩子",
@@ -190,6 +204,17 @@ export function normalizePeople(value: unknown): Person[] {
       ? [...new Set(record.aliases.map((alias) => toText(alias).slice(0, PERSON_NAME_MAX)).filter((alias) => alias && alias !== name))]
       : [];
     const source = record.source === "manual" ? "manual" : "auto";
+    /**
+     * An old table keeps the names the old extractor wrote.
+     *
+     * The filter only ran on new cards, so a persona distilled before
+     * it still listed "我" or "老板" until it was distilled again — and
+     * the editor read that stored table straight back. An automatic row
+     * that is not a name is dropped on the way out; a row the user
+     * confirmed is their decision and stays, even if it reads like a
+     * role.
+     */
+    if (source === "auto" && !record.verified && !isPersonName(name)) return;
     const person: Person = {
       id: toText(record.id) || `person-${index + 1}`,
       name,
@@ -317,6 +342,36 @@ function sideFromMentions(hits: PersonRecordLine[]): PersonSide {
   return user > assistant ? "me" : "them";
 }
 
+/**
+ * The names the records were imported under.
+ *
+ * A private transcript names both sides of the pair on every line. Both
+ * are people in the conversation, not people *around* it: a person card
+ * for the user's own name ("唐悦") made the user a third party in their
+ * own life, listed with a relation. The speaker labels are the only
+ * place that says which names those are.
+ */
+function speakerLabels(rows: PersonRecordLine[]): Set<string> {
+  const labels = new Set<string>();
+  for (const row of rows) {
+    const speaker = toText(row.speaker);
+    if (speaker) labels.add(speaker.toLowerCase());
+  }
+  return labels;
+}
+
+/**
+ * A doubled last character is how the records write the counterpart's
+ * nickname: "念念" for 苏念, "悦悦" for 唐悦. A person card for it made
+ * the user somebody the persona talks *about*, not to.
+ */
+export function isCounterpartNickname(name: string, counterpartNames: string[]): boolean {
+  const trimmed = name.trim();
+  if (trimmed.length !== 2 || trimmed[0] !== trimmed[1]) return false;
+  const last = trimmed[0]!;
+  return counterpartNames.some((full) => full.trim().length >= 2 && full.trim().endsWith(last));
+}
+
 export function aggregatePeople(
   cards: PersonCard[],
   rows: PersonRecordLine[],
@@ -330,9 +385,20 @@ export function aggregatePeople(
       .map((name) => String(name ?? "").trim().toLowerCase())
       .filter(Boolean),
   );
+  for (const label of speakerLabels(rows)) excluded.add(label);
+  const counterpartNames = rows
+    .filter((row) => row.role === "user")
+    .map((row) => toText(row.speaker))
+    .filter(Boolean);
   const named = cards
     .map((card) => toText(card.claim).slice(0, PERSON_NAME_MAX))
-    .filter((name) => Boolean(name) && isPersonName(name) && !excluded.has(name.toLowerCase()));
+    .filter(
+      (name) =>
+        Boolean(name) &&
+        isPersonName(name) &&
+        !excluded.has(name.toLowerCase()) &&
+        !isCounterpartNickname(name, counterpartNames),
+    );
   if (!named.length) return [];
   const clusters = clusterNames(named);
   const people: Person[] = [];

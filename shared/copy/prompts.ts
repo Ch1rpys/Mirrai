@@ -183,8 +183,8 @@ Do not extract small talk, greetings, or anything without information in it.`,
    * not: the persona's lines were rebuilt.
    */
   "prompts.memoryExtractionInApp": {
-    zh: "关于对方的事实只能来自用户说的话。对方（分身）在这段对话里说的话是重建出来的，仍可以提取，应用会把它们记成「分身说过的」，不是记录里的事实。",
-    en: "Facts about the other party may only come from what the user said. What the other party (the persona) says in this conversation is reconstructed speech: you may still extract it, and the app will keep it as something they said here, not as a fact from the records.",
+    zh: "这段对话发生在应用里：用户说的话是事实来源；对方（分身）说的话是重建出来的，仍要提取，应用会把它们记成「分身说过的」，不是记录里的事实。不要把用户说的内容记成分身说过的话，每条记忆的 line 必须指向它真正来自的那一行。",
+    en: "This conversation happened inside the app: the user's lines are the source of facts. What the other party (the persona) says here is reconstructed speech — still extract it, and the app keeps it as something they said here, not as a fact from the records. Do not turn what the user said into something the persona said; every memory's line must point at the line it really came from.",
   },
 
   /**

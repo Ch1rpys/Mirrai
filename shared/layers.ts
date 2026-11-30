@@ -31,6 +31,15 @@ export const LAYERS = [
   "lengthCap",
   "actClusters",
   "people",
+  /**
+   * The stances are their own switch, separate from the people table.
+   *
+   * Both were rendered under `people`, so an ablation of "the people
+   * table" also took the likes and dislikes out — and the other way
+   * round. Either measurement is a clean A/B only when the other block
+   * stays in the prompt.
+   */
+  "stances",
   "lexicon",
   "emotionInertia",
   "closing",

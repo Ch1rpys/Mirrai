@@ -642,6 +642,27 @@ describe("the people around them", () => {
     await expect(caller.people.list({ personaId: 1 })).rejects.toThrow();
   });
 
+  it("does not read the persona itself out of an old table (B6.1)", async () => {
+    /**
+     * A persona distilled before the self-exclusion lists itself as a
+     * person in its own life ("阿哲：伴侣"). The editor read that table
+     * back; the list route drops the persona's own row.
+     */
+    getPersonaById.mockResolvedValue(persona({
+      name: "阿哲",
+      personaData: {
+        personality: "温柔",
+        people: [
+          { name: "阿哲", relation: "伴侣", side: "both", mentions: 60, aliases: [], evidence: [], source: "auto", verified: false },
+          { name: "张姐", relation: "同事", side: "me", mentions: 82, aliases: [], evidence: [], source: "auto", verified: false },
+        ],
+      },
+    }));
+    const caller = appRouter.createCaller(makeCtx());
+    const result = await caller.people.list({ personaId: 1 });
+    expect(result.people.map((row: { name: string }) => row.name)).toEqual(["张姐"]);
+  });
+
   it("writes confirmed people into the persona's own data", async () => {
     const caller = appRouter.createCaller(makeCtx());
     await caller.people.save({
@@ -663,6 +684,34 @@ describe("the people around them", () => {
     const written = (updatePersona.mock.calls[0][2] as { personaData: { people: Array<{ name: string }> } }).personaData;
     expect(written.people).toHaveLength(1);
     expect(written.people[0].name).toBe("琪琪");
+  });
+
+  it("does not mine the two people the records were written between (B6.1)", async () => {
+    /**
+     * The extraction wrote a person card for the name at the start of
+     * the user's lines, and the editor's "mine" button folded it back
+     * in. The imported speaker labels say which two names belong to the
+     * pair itself; neither is somebody around them.
+     */
+    const day = (n: number) => new Date(Date.UTC(2022, 2, n, 12, 0, 0));
+    listDistillationCards.mockResolvedValue([
+      { claim: "小A", payload: { relation: "本人" } },
+      { claim: "唐悦", payload: { relation: "伴侣" } },
+      { claim: "张姐", payload: { relation: "同事" } },
+    ]);
+    iterateRecords.mockImplementation(async function* () {
+      yield { id: 1, role: "user", speaker: "唐悦", content: "小A你人呢 张姐又催报表", kind: "text", timestamp: day(1) };
+      yield { id: 2, role: "assistant", speaker: "小A", content: "唐悦我马上到 张姐说的吧", kind: "text", timestamp: day(1) };
+      yield { id: 3, role: "user", speaker: "唐悦", content: "小A快点 张姐又说了一遍", kind: "text", timestamp: day(2) };
+      yield { id: 4, role: "assistant", speaker: "小A", content: "唐悦到了 张姐那我去说", kind: "text", timestamp: day(2) };
+      yield { id: 5, role: "user", speaker: "唐悦", content: "小A你说张姐是不是针对我", kind: "text", timestamp: day(3) };
+      yield { id: 6, role: "assistant", speaker: "小A", content: "唐悦别气 张姐那人就这样", kind: "text", timestamp: day(3) };
+    });
+    const caller = appRouter.createCaller(makeCtx());
+    const result = await caller.people.mine({ personaId: 1, locale: "zh" });
+    expect(result.people.map((row: { name: string }) => row.name)).toEqual(["张姐"]);
+    const written = (updatePersona.mock.calls[0][2] as any).personaData;
+    expect(written.people.map((row: any) => row.name)).toEqual(["张姐"]);
   });
 
   it("remembers a rejected name so a later mine does not bring it back", async () => {
@@ -715,6 +764,34 @@ describe("the stances they hold", () => {
       { snippet: "我讨厌香菜", at: "2022-03-01T04:00:00.000Z" },
       { snippet: "别放香菜", at: "2022-03-02T04:00:00.000Z" },
     ]);
+  });
+
+  it("does not mine a stance read from the user's situation (B6.2)", async () => {
+    /**
+     * The cards cite the persona's own lines ("你胃不好，少吃辣") but
+     * the stance they write is about the user — their stomach, their
+     * overtime. Mining must drop it, not offer it for confirmation.
+     */
+    const day = (n: number) => new Date(Date.UTC(2022, 2, n, 12, 0, 0));
+    listDistillationCards.mockResolvedValue([
+      { claim: "阿哲关心唐悦胃不好，提醒她少吃辣。", payload: { topic: "唐悦的胃", polarity: "care", quote: 2 } },
+      { claim: "阿哲关心唐悦胃不好。", payload: { topic: "唐悦的胃", polarity: "care", quote: 4 } },
+      { claim: "阿哲想吃火锅。", payload: { topic: "吃火锅", polarity: "like", quote: 6 } },
+      { claim: "阿哲想吃火锅。", payload: { topic: "吃火锅", polarity: "like", quote: 8 } },
+    ]);
+    iterateRecords.mockImplementation(async function* () {
+      yield { id: 1, role: "user", speaker: "唐悦", content: "胃又不舒服了", kind: "text", timestamp: day(1) };
+      yield { id: 2, role: "assistant", speaker: "阿哲", content: "你胃不好，少吃辣", kind: "text", timestamp: day(1) };
+      yield { id: 3, role: "user", speaker: "唐悦", content: "知道了", kind: "text", timestamp: day(2) };
+      yield { id: 4, role: "assistant", speaker: "阿哲", content: "少吃点辣嘛", kind: "text", timestamp: day(2) };
+      yield { id: 5, role: "user", speaker: "唐悦", content: "晚上吃啥", kind: "text", timestamp: day(3) };
+      yield { id: 6, role: "assistant", speaker: "阿哲", content: "火锅哦", kind: "text", timestamp: day(3) };
+      yield { id: 7, role: "user", speaker: "唐悦", content: "好", kind: "text", timestamp: day(4) };
+      yield { id: 8, role: "assistant", speaker: "阿哲", content: "想吃火锅", kind: "text", timestamp: day(4) };
+    });
+    const caller = appRouter.createCaller(makeCtx());
+    const result = await caller.stance.mine({ personaId: 1, locale: "zh" });
+    expect(result.stances.map((row: any) => `${row.topic}:${row.polarity}`)).toEqual(["吃火锅:like"]);
   });
 
   it("writes confirmed stances into the persona's own data", async () => {

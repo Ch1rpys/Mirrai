@@ -516,7 +516,17 @@ async function runExtraction(params: {
         : category === "anchor" ? 5 : category === "milestone" ? 3 : 1,
       messageId: typeof source?.id === "number" ? source.id : null,
       factKey,
-      ...(fromPersonaLine ? { source: "chat" as const } : {}),
+      /**
+       * Every memory read out of the live chat is marked as such.
+       *
+       * The line it cites decides what it is: the persona's own line is
+       * their words (a `said` ledger entry), the user's line is the
+       * user's assertion. The fact check treats a chat memory that is
+       * not `said` as weak — the user's premise, not the persona's own
+       * confirmation (B6.6) — and that only works when the provenance
+       * is on the row for both kinds.
+       */
+      ...(fromUpload ? {} : { source: "chat" as const }),
       status: "active",
       entities: sanitizeEntities(item.entities, source.content ?? ""),
     } as any);

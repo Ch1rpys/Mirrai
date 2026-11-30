@@ -933,7 +933,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
       suppressions: layers.suppressions ? undefined : null,
       lexicon: layers.lexicon ? undefined : null,
       peopleSection: layers.people ? undefined : null,
-      stancesSection: layers.people ? undefined : null,
+      stancesSection: layers.stances ? undefined : null,
       skipExemplars: !layers.exemplars,
       restrictExemplarsToAct: clustersOn,
       actClusterLines: clusterLines,
@@ -988,6 +988,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
           emotionInertiaOn,
           closingTurn.closing,
           peopleLayerOn(layers.people, messages, input.locale),
+          stancesLayerOn(layers.stances, messages, input.locale),
           factRewriteOn,
           Boolean(inSessionShare),
         ),
@@ -1051,7 +1052,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
     exemplarSection,
     contrastSection,
     peopleSection: layers.people ? undefined : null,
-    stancesSection: layers.people ? undefined : null,
+    stancesSection: layers.stances ? undefined : null,
   });
   return {
     kind: "model",
@@ -1074,6 +1075,7 @@ export async function planTurn(input: TurnInput): Promise<TurnPlan> {
         emotionInertiaOn,
         closingTurn.closing,
         peopleLayerOn(layers.people, composed.messages, input.locale),
+        stancesLayerOn(layers.stances, composed.messages, input.locale),
         factRewriteOn,
         Boolean(inSessionShare),
       ),
@@ -1259,10 +1261,16 @@ function peopleLayerOn(
 ): boolean {
   if (!enabled) return false;
   const prompt = String(messages[0]?.content ?? "");
-  return (
-    prompt.includes(copy(locale, "prompt.peopleHeading")) ||
-    prompt.includes(copy(locale, "prompt.stancesHeading"))
-  );
+  return prompt.includes(copy(locale, "prompt.peopleHeading"));
+}
+
+function stancesLayerOn(
+  enabled: boolean,
+  messages: LLMMessage[],
+  locale: Locale,
+): boolean {
+  if (!enabled) return false;
+  return String(messages[0]?.content ?? "").includes(copy(locale, "prompt.stancesHeading"));
 }
 
 function withMeasuredLayers(
@@ -1279,6 +1287,7 @@ function withMeasuredLayers(
   emotionInertiaOn = false,
   closingOn = false,
   peopleOn = false,
+  stancesOn = false,
   factRewriteOn = false,
   inSessionOn = false,
 ): LayerId[] {
@@ -1295,6 +1304,7 @@ function withMeasuredLayers(
   if (emotionInertiaOn) extra.push("emotionInertia");
   if (closingOn) extra.push("closing");
   if (peopleOn) extra.push("people");
+  if (stancesOn) extra.push("stances");
   if (factRewriteOn) extra.push("factRewrite");
   if (inSessionOn) extra.push("inSession");
   if (extra.length === 0) return layersUsed;

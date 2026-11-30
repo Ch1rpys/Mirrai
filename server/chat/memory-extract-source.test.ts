@@ -142,6 +142,53 @@ describe("the source of an extracted memory", () => {
     expect(system).not.toContain("reconstructed speech");
   });
 
+  it("asks for the persona's own words instead of ruling them out (B6.9)", async () => {
+    /**
+     * The instruction used to open with "关于对方的事实只能来自用户说的
+     * 话" — so the extractor was told the persona's own checkable line
+     * was not a source, and the ledger stayed empty even when they said
+     * something verifiable ("我一般六点下班"). The sentence now says
+     * they are extracted and kept as what they said, and that the line
+     * has to point at the line the memory really came from.
+     */
+    invoke.mockResolvedValue("[]");
+    await extractMemories({ persona, userId: 1, now: NOW });
+    const system = systemOf();
+    expect(system).toContain("分身说过的");
+    expect(system).toContain("仍要提取");
+    expect(system).toContain("line");
+    expect(system).not.toContain("只能来自用户说的话");
+
+    invoke.mockClear();
+    await extractMemories({ persona, userId: 1, now: NOW, locale: "en" });
+    expect(systemOf()).toContain("still extract");
+    expect(systemOf()).not.toContain("may only come from what the user said");
+  });
+
+  it("marks a fact the user asserted about the persona as a chat assertion (B6.9)", async () => {
+    /**
+     * The persona says reconstructed lines too, so a fact about them
+     * that cites the *user's* line is the user's assertion, not the
+     * persona's own confirmation. The provenance on the row is what the
+     * fact check reads (B6.6): a chat memory that is not `said` can only
+     * be weak support.
+     */
+    invoke.mockResolvedValue(JSON.stringify([
+      { title: "小A周三有课", category: "anchor", subject: "them", line: 1 },
+    ]));
+
+    const result = await extractMemories({ persona, userId: 1, now: NOW });
+
+    expect(createMemory).toHaveBeenCalledTimes(1);
+    expect(createMemory.mock.calls[0][0]).toMatchObject({
+      title: "小A周三有课",
+      subject: "them",
+      source: "chat",
+      messageId: 10,
+    });
+    expect(result.fromPersona).toBe(0);
+  });
+
   it("says the same thing in English, and only for an in-app conversation", async () => {
     invoke.mockResolvedValue("[]");
     await extractMemories({ persona, userId: 1, now: NOW, locale: "en" });

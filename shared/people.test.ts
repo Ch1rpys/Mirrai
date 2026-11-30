@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildXiaomanRecords } from "../server/test-fixtures/xiaoman";
 import {
   aggregatePeople,
+  isCounterpartNickname,
   mergePeople,
   mergePersonEntries,
   namesMatch,
@@ -102,10 +103,37 @@ describe("names that are not people", () => {
         card("老板", "上级"),
         card("我", "伴侣"),
         card("猫", "宠物"),
+        card("宝", "伴侣"),
+        card("宝宝", "伴侣"),
       ],
       rows,
     );
     expect(people.map((person) => person.name)).toEqual(["张姐"]);
+  });
+
+  it("does not list the counterpart's nickname as a third person (B6.1)", () => {
+    /**
+     * The persona addresses the user as 念念 (from 苏念); the extractor
+     * wrote a person card for it and the table listed the user as
+     * somebody around herself. A doubled last character of an imported
+     * speaker name is that nickname.
+     */
+    const rows = [
+      { role: "user", speaker: "苏念", content: "布丁又睡键盘上了", kind: "text" as const, timestamp: new Date("2022-03-01T04:00:00.000Z") },
+      { role: "assistant", speaker: "顾言", content: "念念 布丁呢", kind: "text" as const, timestamp: new Date("2022-03-01T05:00:00.000Z") },
+      { role: "user", speaker: "苏念", content: "念念是我吗 布丁在沙发上", kind: "text" as const, timestamp: new Date("2022-03-02T04:00:00.000Z") },
+      { role: "assistant", speaker: "顾言", content: "念念 布丁又胖了", kind: "text" as const, timestamp: new Date("2022-03-02T05:00:00.000Z") },
+      { role: "user", speaker: "苏念", content: "念念你个头 布丁吃饭了", kind: "text" as const, timestamp: new Date("2022-03-03T04:00:00.000Z") },
+    ];
+    const people = aggregatePeople(
+      [card("念念", "伴侣"), card("布丁", "猫"), card("宝", "伴侣")],
+      rows,
+    );
+    expect(people.map((person) => person.name)).toEqual(["布丁"]);
+    expect(isCounterpartNickname("念念", ["苏念"])).toBe(true);
+    expect(isCounterpartNickname("念", ["苏念"])).toBe(false);
+    expect(isCounterpartNickname("悦悦", ["唐悦"])).toBe(true);
+    expect(isCounterpartNickname("琪琪", ["唐悦"])).toBe(false);
   });
 
   it("does not list the persona itself as a person in its own life", () => {
@@ -115,6 +143,31 @@ describe("names that are not people", () => {
       { excludeNames: ["阿哲"] },
     );
     expect(people).toEqual([]);
+  });
+
+  it("does not list the two people the records were written between", () => {
+    /**
+     * The transcript starts every line with one of the pair's names.
+     * The extractor read "唐悦" at the start of the user's lines and
+     * wrote a person card for it — so the user became a third party in
+     * their own life, listed with a relation. The imported speaker
+     * labels are the only record of which names those are.
+     */
+    const rows = [
+      { role: "user", speaker: "唐悦", content: "张姐今天又催报表", kind: "text" as const, timestamp: new Date("2022-03-01T04:00:00.000Z") },
+      { role: "assistant", speaker: "阿哲", content: "唐悦你回来了", kind: "text" as const, timestamp: new Date("2022-03-01T05:00:00.000Z") },
+      { role: "user", speaker: "唐悦", content: "阿哲你人呢", kind: "text" as const, timestamp: new Date("2022-03-02T04:00:00.000Z") },
+      { role: "assistant", speaker: "阿哲", content: "唐悦我到了", kind: "text" as const, timestamp: new Date("2022-03-02T05:00:00.000Z") },
+      { role: "user", speaker: "唐悦", content: "张姐又说了一遍，阿哲", kind: "text" as const, timestamp: new Date("2022-03-03T04:00:00.000Z") },
+      { role: "assistant", speaker: "阿哲", content: "张姐说的吧，唐悦", kind: "text" as const, timestamp: new Date("2022-03-03T05:00:00.000Z") },
+      { role: "user", speaker: "唐悦", content: "阿哲明天早点来", kind: "text" as const, timestamp: new Date("2022-03-04T04:00:00.000Z") },
+    ];
+    const people = aggregatePeople(
+      [card("唐悦", "伴侣"), card("阿哲", "本人"), card("张姐", "老板")],
+      rows,
+    );
+    expect(people.map((person) => person.name)).toEqual(["张姐"]);
+    expect(people[0]?.mentions).toBe(3);
   });
 
   it("reads the side from who mentions the person", () => {
@@ -140,6 +193,24 @@ describe("names that are not people", () => {
 });
 
 describe("normalising stored people", () => {
+  it("drops an automatic row that is not a person, keeping the one the user confirmed", () => {
+    /**
+     * The filter only ran on new cards, so a persona distilled before
+     * it kept "我"/"老板" in its stored table — and the editor read that
+     * table straight back. An automatic, unconfirmed row that is not a
+     * name is dropped on the way out; the user's own confirmed row is
+     * their decision and survives even if it reads like a role.
+     */
+    const people = normalizePeople([
+      { name: "琪琪", relation: "室友", side: "them", mentions: 12, aliases: [], evidence: [], source: "auto", verified: false },
+      { name: "我", relation: "伴侣", side: "me", mentions: 580, aliases: [], evidence: [], source: "auto", verified: false },
+      { name: "猫", relation: "宠物", side: "both", mentions: 60, aliases: [], evidence: [], source: "auto", verified: false },
+      { name: "老板", relation: "上司", side: "them", mentions: 23, aliases: [], evidence: [], source: "auto", verified: true },
+      { name: "阿姨", relation: "邻居", side: "them", mentions: 6, aliases: [], evidence: [], source: "manual", verified: true },
+    ]);
+    expect(people.map((row) => row.name)).toEqual(["琪琪", "老板", "阿姨"]);
+  });
+
   it("drops a nameless row and clips the relation", () => {
     const people = normalizePeople([
       { name: "琪琪", relation: "室友室友室友室友室友室友室友", side: "them", mentions: 12, aliases: [], evidence: [], source: "auto", verified: true },

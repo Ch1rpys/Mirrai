@@ -1964,7 +1964,7 @@ describe("the stances layer", () => {
       exclude: { texts: [HELD_OUT] },
     });
     const prompt = String(plan.messages[0]?.content ?? "");
-    expect(plan.layersUsed).toContain("people");
+    expect(plan.layersUsed).toContain("stances");
     expect(prompt).toContain(copy("zh", "prompt.stancesHeading"));
     expect(prompt).toContain("讨厌香菜");
     expect(prompt.replace(/<persona_data>[\s\S]*?<\/persona_data>/g, "")).not.toContain("讨厌香菜");
@@ -1995,8 +1995,8 @@ describe("the stances layer", () => {
     expect(String(unverified.messages[0]?.content ?? "")).not.toContain(copy("zh", "prompt.stancesHeading"));
   });
 
-  it("omits them with --without people", async () => {
-    const plan = await planTurn({
+  it("omits them with --without stances, not with --without people", async () => {
+    const off = await planTurn({
       persona: personaWithStance(true),
       userId: 1,
       userMessage: "今晚放香菜吗",
@@ -2005,10 +2005,59 @@ describe("the stances layer", () => {
       locale: "zh",
       seed: "stances:off",
       exclude: { texts: [HELD_OUT] },
+      layerOverrides: layerOverridesForEval({ without: ["stances"] }),
+    });
+    expect(off.layersUsed).not.toContain("stances");
+    expect(String(off.messages[0]?.content ?? "")).not.toContain(copy("zh", "prompt.stancesHeading"));
+
+    const peopleOff = await planTurn({
+      persona: personaWithStance(true),
+      userId: 1,
+      userMessage: "今晚放香菜吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "stances:people-off",
+      exclude: { texts: [HELD_OUT] },
       layerOverrides: layerOverridesForEval({ without: ["people"] }),
     });
-    expect(plan.layersUsed).not.toContain("people");
-    expect(String(plan.messages[0]?.content ?? "")).not.toContain(copy("zh", "prompt.stancesHeading"));
+    expect(String(peopleOff.messages[0]?.content ?? "")).toContain(copy("zh", "prompt.stancesHeading"));
+    expect(peopleOff.layersUsed).toContain("stances");
+    expect(peopleOff.layersUsed).not.toContain("people");
+  });
+
+  it("leaves the people table in the prompt when only the stances are ablated (B6.2)", async () => {
+    /**
+     * Both blocks used to be rendered under one `people` switch, so a
+     * B6.2 A/B of the likes and dislikes also removed the people table
+     * — and a B6.1 A/B removed the stances. Each block has its own
+     * switch now, so an ON/OFF of one keeps the other in place.
+     */
+    const row = persona();
+    row.personaData = {
+      personality: "温柔",
+      people: [{
+        id: "p1", name: "琪琪", aliases: [], relation: "室友", side: "them" as const,
+        mentions: 12, evidence: [{ snippet: "琪琪今天也在" }], source: "auto" as const, verified: true,
+      }],
+      stances: [cilantro(true)],
+    };
+    const plan = await planTurn({
+      persona: row,
+      userId: 1,
+      userMessage: "琪琪今晚放香菜吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "stances:people-on",
+      exclude: { texts: [HELD_OUT] },
+      layerOverrides: layerOverridesForEval({ without: ["stances"] }),
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).toContain(copy("zh", "prompt.peopleHeading"));
+    expect(prompt).not.toContain(copy("zh", "prompt.stancesHeading"));
+    expect(plan.layersUsed).toContain("people");
+    expect(plan.layersUsed).not.toContain("stances");
   });
 });
 
