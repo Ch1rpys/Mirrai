@@ -1672,8 +1672,12 @@ async function closingForTurn(
   if (profile.closeByThemRate < CLOSE_BY_THEM_MIN) return empty;
   /** A closing is said once a session; the user may keep talking after it. */
   if (closedThisSession) return empty;
-  /** The opening minutes of a conversation are not a place to end it. */
-  if (sessionMin < CLOSING_WARMUP_MIN) return empty;
+  /**
+   * The opening minutes of a conversation are not a place to end it. The one
+   * exception is the other side's own goodnight: answering a farewell is not
+   * the app ending a conversation early.
+   */
+  if (sessionMin < CLOSING_WARMUP_MIN && !conditions.userFarewell) return empty;
   /** The other side is still asking for an answer. */
   if (conditions.asks || conditions.doubleText) return empty;
   /** One of the closing situations has to hold; otherwise ordinary behaviour. */

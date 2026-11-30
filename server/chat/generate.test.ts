@@ -3478,6 +3478,66 @@ describe("persona sampling on the reply", () => {
     expect(plan.layersUsed).not.toContain("closing");
   });
 
+  it("answers a goodnight in the opening minutes instead of waiting for the warm-up", async () => {
+    // Two minutes in, the other side says goodnight themselves. The warm-up
+    // rule exists so the app does not end a conversation early, not so that
+    // the other side's farewell goes unanswered.
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 2 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "晚安",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:farewell-warmup",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBe(true);
+    expect(plan.closingConditions).toMatchObject({ userFarewell: true, sessionMin: 2 });
+    expect(String(plan.messages[0]?.content ?? "")).toContain(
+      copy("zh", "prompt.closingOverlay"),
+    );
+  });
+
+  it("still waits out the warm-up when nobody said goodnight", async () => {
+    // A two-minute session is not tired yet, and the late-night usage signal
+    // alone does not override the warm-up.
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 2 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "还没睡",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:warmup-holds",
+      lateNight: true,
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBeUndefined();
+    expect(plan.layersUsed).not.toContain("closing");
+  });
+
+  it("keeps the question veto above the goodnight warm-up exception", async () => {
+    // 「你睡了吗」 carries 睡了 but is a question: the question veto wins even
+    // though the warm-up exception would let a farewell through.
+    getSessionStartAt.mockResolvedValue(new Date(NOW.getTime() - 2 * 60_000));
+    const plan = await planTurn({
+      persona: personaWithSessions(),
+      userId: 1,
+      userMessage: "你睡了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "closing:farewell-warmup-asks",
+      exclude: { texts: [HELD_OUT] },
+    });
+    expect(plan.closing).toBeUndefined();
+    expect(plan.closingConditions).toBeUndefined();
+    expect(plan.layersUsed).not.toContain("closing");
+  });
+
   function personaWithInSession(
     rate: number,
     events: Array<Record<string, unknown>> = [],
