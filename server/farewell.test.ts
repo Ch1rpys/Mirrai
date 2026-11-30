@@ -55,6 +55,14 @@ vi.mock("./llm", () => ({
 import { buildFarewellPrompt, fallbackFarewellLetter, writeFarewellLetter } from "./chat/farewell";
 import { copy } from "@shared/copy";
 
+/** The copy key for each ending's own paragraph (C6.6). */
+const KIND_COPY = {
+  farewell: "prompt.farewellKind.farewell",
+  said_it: "prompt.farewellKind.said_it",
+  reconciled: "prompt.farewellKind.reconciled",
+  not_afraid: "prompt.farewellKind.not_afraid",
+} as const;
+
 /**
  * The layout these snapshots were written for.
  *
@@ -117,13 +125,20 @@ describe("buildFarewellPrompt", () => {
     retrieveMemories.mockResolvedValue([]);
   });
 
-  it("adds the paragraph for each ending, and nothing for a farewell (C6.6)", async () => {
+  it("adds the paragraph for each ending, and keeps the goodbye only for a farewell (C6.6)", async () => {
     const now = new Date("2026-06-01T12:00:00Z");
     const base = await buildFarewellPrompt({ persona: persona(), userId: 1, now });
-    expect(base.userPrompt).toBe(copy("zh", "prompts.farewellLetter"));
-    expect(base.userPrompt).not.toContain("不要说真人现在怎么想");
-    // The whole prompt for the default ending is snapshotted: the
-    // farewell path must stay exactly what it was.
+    const boundary = copy("zh", "prompt.farewellBoundary");
+    /**
+     * The default ending is still a goodbye.
+     *
+     * Its base prompt is what it always was, and the boundary every
+     * ending shares is added after it. The whole prompt is snapshotted:
+     * the farewell framing is a product behaviour, not an accident.
+     */
+    expect(base.userPrompt).toContain(copy("zh", "prompts.farewellLetter"));
+    expect(base.userPrompt).toContain("是时候说再见了");
+    expect(base.userPrompt).toContain(boundary);
     expect(base).toMatchSnapshot();
 
     for (const kind of ["said_it", "reconciled", "not_afraid"] as const) {
@@ -132,9 +147,40 @@ describe("buildFarewellPrompt", () => {
         userId: 1,
         now,
       });
-      expect(built.userPrompt).toContain(copy("zh", `prompt.farewellKind.${kind}`));
-      expect(built.userPrompt).toContain("不要说真人现在怎么想");
+      /**
+       * The base framing is different for these three.
+       *
+       * They used to be written on top of the farewell base — "it is time
+       * to say goodbye" — so the instruction added afterwards contradicted
+       * the prompt around it. The base is neutral now, and the ending is
+       * added from `prompt.farewellKind.*`.
+       */
+      expect(built.userPrompt).toContain(copy("zh", "prompts.farewellLetterNeutral"));
+      expect(built.userPrompt).not.toContain("是时候说再见了");
+      expect(built.userPrompt).not.toContain(copy("zh", "prompts.farewellLetter"));
+      expect(built.userPrompt).toContain(copy("zh", KIND_COPY[kind]));
+      expect(built.userPrompt).toContain(boundary);
       expect(built.userPrompt).not.toBe(base.userPrompt);
+    }
+  });
+
+  it("forbids speaking for the real person in every ending (C6.6)", async () => {
+    /**
+     * The boundary.
+     *
+     * A reviewed letter promised "I will always remember you", and the
+     * other endings could say what the real person feels now. The prompt
+     * may not hand the model either of those.
+     */
+    for (const kind of ["farewell", "said_it", "reconciled", "not_afraid"] as const) {
+      const built = await buildFarewellPrompt({
+        persona: persona({ settings: { graduationKind: kind } }),
+        userId: 1,
+      });
+
+      expect(built.userPrompt).toContain(copy("zh", "prompt.farewellBoundary"));
+      expect(built.userPrompt).toContain("会一直记得你");
+      expect(built.userPrompt).toContain("记录里没有的事");
     }
   });
 

@@ -31,6 +31,15 @@ vi.mock("./db", () => ({
   getLatestGraduationAssessment: (...a: unknown[]) => getLatestGraduationAssessment(...a),
   getRecentCheckinAnswers: vi.fn().mockResolvedValue([]),
   getMessagesByPersonaId: vi.fn().mockResolvedValue([]),
+  /**
+   * The farewell's context assembly.
+   *
+   * These were missing, so `buildFarewellPrompt` threw and the route
+   * silently wrote the short-prompt fallback instead. A test of the
+   * letter has to get as far as the letter.
+   */
+  getMemoriesByPersonaId: vi.fn().mockResolvedValue([]),
+  getRelationshipEvents: vi.fn().mockResolvedValue([]),
   getSceneById: vi.fn().mockResolvedValue(null),
   getLatestChatSummary: vi.fn().mockResolvedValue(null),
   getDefaultLlmConfig: vi.fn().mockResolvedValue(null),
@@ -157,6 +166,7 @@ beforeEach(() => {
   for (const fn of [
     setGraduationStatus, getPersonaById, getUserById, getRecentEmotionTrend,
     getMessageCountInRange, getLatestGraduationAssessment, invoke,
+    resolveProviderForUser,
   ]) {
     fn.mockReset();
   }
@@ -316,6 +326,52 @@ describe("the graduation mutation", () => {
 
     expect(result.farewellLetter).toBe("亲爱的，这是一封告别信。");
     expect(setGraduationStatus).toHaveBeenCalled();
+  });
+
+  it("does not store a daily line as the graduation letter when the subtraction keeps nothing", async () => {
+    /**
+     * The reviewed reconciled sample, through the route that writes it.
+     *
+     * The two-pass path returned 「猫爬架到了。等你回来，自己挑个位置。」
+     * with degraded=false, and the Graduation page presented it as the
+     * one artefact graduation produces. A line that short is a message,
+     * not a letter; the route has to fall back to the kind-aware
+     * single-pass letter and say that it did.
+     */
+    getPersonaById.mockResolvedValue(
+      eligiblePersona({ settings: { graduationKind: "reconciled" } }),
+    );
+    invoke
+      .mockResolvedValueOnce("猫爬架到了。等你回来，自己挑个位置。")
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          letter: "猫爬架到了。等你回来，自己挑个位置。",
+          kept: [],
+          removed: ["猫爬架到了。等你回来，自己挑个位置。"],
+        }),
+      );
+    resolveProviderForUser.mockResolvedValue({
+      name: "Test",
+      invoke: vi
+        .fn()
+        .mockResolvedValue(
+          "我们和好了，这件事可以先放下了。那些吵架和误会都过去了，谢谢你愿意回来。接下来的路，我们慢慢走。",
+        ),
+    });
+    const caller = appRouter.createCaller(makeCtx());
+
+    const result = await caller.persona.graduate({ id: 1 });
+
+    expect(result.degraded).toBe(true);
+    expect(result.farewellLetter).not.toContain("猫爬架");
+    expect(setGraduationStatus).toHaveBeenCalledWith(
+      1,
+      1,
+      "graduated",
+      result.farewellLetter,
+      true,
+      undefined,
+    );
   });
 
   it("refuses when the mode is off", async () => {

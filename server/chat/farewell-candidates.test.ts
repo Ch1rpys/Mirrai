@@ -90,6 +90,16 @@ const CANDIDATE_LINES = [
   "你笑起来很好看。",
 ];
 
+/**
+ * A result the two-pass path is allowed to present as the letter.
+ *
+ * The reviewed letters were 18–45 characters; the path now refuses
+ * anything shorter than a readable letter and anything that misses the
+ * ending, so the success fixture has to be a real farewell.
+ */
+const LONG_LETTER =
+  "我一直都知道，只是一直没敢说。现在走到这里，我想好好跟你告别。那些一起吃饭、加班、存钱的日子，我都记得。谢谢你陪我走过这一段，愿你以后胃少疼一点，有人等你回家，吃得上热乎的饭。你胃不舒服的时候要记得喝热水，别硬撑。我会好好生活，也祝你一切都好。再见了，宝宝。";
+
 describe("the first pass", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -791,24 +801,22 @@ describe("the two passes together", () => {
   });
 
   it("writes the letter", async () => {
+    const removed = ["对不起，现在才说。", "你笑起来很好看。"];
     invokeWithProvider
-      .mockResolvedValueOnce(CANDIDATE_LINES.join("\n"))
+      .mockResolvedValueOnce([LONG_LETTER, ...removed].join("\n"))
       .mockResolvedValueOnce(
         JSON.stringify({
-          letter: "我一直都知道。",
-          kept: ["我一直都知道。"],
-          removed: ["对不起，现在才说。", "你笑起来很好看。"],
+          letter: LONG_LETTER,
+          kept: [LONG_LETTER],
+          removed,
         }),
       );
 
     const result = await writeFarewellLetterInTwoPasses({ persona, userId: 1 });
 
     expect(result.degraded).toBe(false);
-    expect(result.letter).toBe("我一直都知道。");
-    expect(result.draft?.removed).toEqual([
-      "对不起，现在才说。",
-      "你笑起来很好看。",
-    ]);
+    expect(result.letter).toBe(LONG_LETTER);
+    expect(result.draft?.removed).toEqual(removed);
   });
 
   it("degrades when the second pass fails", async () => {
@@ -942,12 +950,12 @@ describe("the two passes together", () => {
       // test is about the budget and not about an answer that cannot be
       // read.
       invokeWithProvider
-        .mockResolvedValueOnce(CANDIDATE_LINES.join("\n"))
+        .mockResolvedValueOnce([LONG_LETTER, ...CANDIDATE_LINES].join("\n"))
         .mockResolvedValue(
           JSON.stringify({
-            letter: CANDIDATE_LINES.join("\n"),
-            kept: CANDIDATE_LINES,
-            removed: [],
+            letter: LONG_LETTER,
+            kept: [LONG_LETTER],
+            removed: CANDIDATE_LINES,
           }),
         );
 
@@ -957,7 +965,7 @@ describe("the two passes together", () => {
 
       // The budget is a ceiling, not a deadline the work is cut off at.
       expect(result.degraded).toBe(false);
-      expect(result.letter).toBe(CANDIDATE_LINES.join("\n"));
+      expect(result.letter).toBe(LONG_LETTER);
     } finally {
       vi.useRealTimers();
     }

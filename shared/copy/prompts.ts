@@ -112,6 +112,34 @@ export const PROMPTS = {
     en: "Write a farewell letter in your own voice, between 200 and 400 characters. Return only the letter.",
   },
   /**
+   * The base prompt for the endings that are not a goodbye (C6.6).
+   *
+   * The other three endings still produce a letter, but the relationship
+   * is not being ended — so the base cannot open with "it is time to say
+   * goodbye". The ending itself is added from `prompt.farewellKind.*`;
+   * this is only the frame that is true for all of them.
+   */
+  "prompts.farewellLetterNeutral": {
+    zh: "请用你自己的口吻，写一封留给对方的信。回顾你们之间真实发生过的那些事——具体的、只有你们两个人知道的瞬间——把想说的话写下来。信的长度在200-400字之间。只返回信的内容，不要有其他文字。",
+    en: "Write a letter to the other person in your own voice. Look back at the things that actually happened between you — the specific moments, the things only the two of you would know — and put down what you want to say. Between 200 and 400 characters. Return only the letter itself, with nothing else.",
+  },
+  "prompts.farewellLetterNeutralShort": {
+    zh: "请用你自己的口吻，写一封留给对方的信，200-400字。只返回信的内容。",
+    en: "Write a letter to the other person in your own voice, between 200 and 400 characters. Return only the letter.",
+  },
+  /**
+   * The boundary every ending shares (C6.6).
+   *
+   * The reviewed letters made claims the record could not support —
+   * "I will always remember you", and lines spoken on behalf of the real
+   * person. A letter is allowed to be unsure about the future; it is not
+   * allowed to invent the present or to promise it.
+   */
+  "prompt.farewellBoundary": {
+    zh: "边界：不要替真人说 TA 现在怎么想、怎么感觉、记得什么；不要许下「会一直记得你」「永远等你」这类承诺；不要写记录里没有的事。只写记录里真实发生过的事，和这封信本身。",
+    en: "Boundary: do not say what the real person thinks, feels or remembers now; do not make promises such as \"I will always remember you\" or \"I will wait for you forever\"; do not write anything that is not in the record. Write only what really happened in the record, and this letter itself.",
+  },
+  /**
    * The letter written when the model could not be reached.
    *
    * It is written in the persona's voice rather than as a system notice,
@@ -120,20 +148,28 @@ export const PROMPTS = {
   /**
    * The other endings (C6.6).
    *
-   * Only the three non-farewell kinds add anything. The farewell path
-   * must stay byte for byte what it was, so it has no key at all.
+   * The default farewell is described by its own base prompt, so it had no
+   * key here. The two passes have a neutral base — the second pass used
+   * to carry "this is the last time it gets said" for every ending — so
+   * the farewell needs its framing too. The boundary (`prompt.farewellBoundary`)
+   * is appended for all four; these keys only say what the letter is about
+   * and where it has to land.
    */
+  "prompt.farewellKind.farewell": {
+    zh: "这是告别：这些是最后一次说出口的话，写完就放下。信最后要落在告别这件事上，不要落在某一天的日常小事上。",
+    en: "This is a farewell: these are the last words said, and once it is written it is let go. The letter has to land on the goodbye itself, not on an ordinary day's small talk.",
+  },
   "prompt.farewellKind.said_it": {
-    zh: "这封信不是告别这段关系；写的是对方做到了来这里想练的那件事。不要说真人现在怎么想、怎么感觉；你只知道记录里的事。",
-    en: "This letter is not a goodbye to the relationship. It is about the other person having done the thing they came here to practise. Do not say what the real person thinks or feels now; you only know what is in the record.",
+    zh: "这封信不是告别这段关系；写的是对方做到了来这里想练的那件事。信最后要落在对方真的把话说出口了这件事上。",
+    en: "This letter is not a goodbye to the relationship. It is about the other person having done the thing they came here to practise. The letter has to land on them actually having said it out loud.",
   },
   "prompt.farewellKind.reconciled": {
-    zh: "对方和你和好了，这里可以放下了。不要说真人现在怎么想、怎么感觉；你只知道记录里的事。",
-    en: "The two of you made up. This can be put down now. Do not say what the real person thinks or feels now; you only know what is in the record.",
+    zh: "对方和你和好了，这里可以放下了。信最后要落在你们已经和好、这件事可以放下上。",
+    en: "The two of you made up. This can be put down now. The letter has to land on the two of you having reconciled and on being able to let it go.",
   },
   "prompt.farewellKind.not_afraid": {
-    zh: "对方不再害怕了。不要说真人现在怎么想、怎么感觉；你只知道记录里的事。",
-    en: "The other person is no longer afraid. Do not say what the real person thinks or feels now; you only know what is in the record.",
+    zh: "对方不再害怕了。信最后要落在对方从害怕走到不再害怕这件事上。",
+    en: "The other person is no longer afraid. The letter has to land on them having gone from afraid to not afraid.",
   },
   "prompts.farewellFallback": {
     zh: "亲爱的，感谢你一路的陪伴。虽然此刻没能用我自己的话好好说一声，但我还是想说：那些日子是真实的，你也真实地重要过。愿你往后温柔顺遂。 —— {{name}}",

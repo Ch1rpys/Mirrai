@@ -90,6 +90,8 @@ import {
   fallbackFarewellLetter,
 } from "./farewell";
 import { FAREWELL_TWO_PASS_TIMEOUT_MS } from "./farewell-candidates";
+import { buildFarewellCandidates, editFarewellCandidates } from "./farewell-candidates";
+import { copy } from "@shared/copy";
 
 const persona = {
   id: 1,
@@ -107,6 +109,58 @@ const persona = {
 } as any;
 
 const CANDIDATE_LINES = ["我一直都知道。", "对不起，现在才说。"];
+
+/** The four endings (C6.6). */
+const ALL_KINDS = ["farewell", "said_it", "reconciled", "not_afraid"] as const;
+type Kind = (typeof ALL_KINDS)[number];
+
+/** The copy key for each ending's own paragraph. */
+const KIND_COPY = {
+  farewell: "prompt.farewellKind.farewell",
+  said_it: "prompt.farewellKind.said_it",
+  reconciled: "prompt.farewellKind.reconciled",
+  not_afraid: "prompt.farewellKind.not_afraid",
+} as const;
+
+function withKind(kind: Kind) {
+  return { ...persona, settings: { graduationKind: kind } } as any;
+}
+
+/**
+ * A letter long enough to be read as a letter, and a farewell.
+ *
+ * The reviewed two-pass letters were 18–45 characters — one or two
+ * sentences — and were returned as full letters. This fixture is the
+ * other side of the minimum the caller now enforces.
+ */
+const LONG_FAREWELL =
+  "我一直都知道，只是一直没敢说。现在走到这里，我想好好跟你告别。那些一起吃饭、加班、存钱的日子，我都记得。谢谢你陪我走过这一段，愿你以后胃少疼一点，有人等你回家，吃得上热乎的饭。你胃不舒服的时候要记得喝热水，别硬撑。我会好好生活，也祝你一切都好。再见了，宝宝。";
+
+/** One sentence about the morning; not a graduation letter. */
+const DAILY_LINE = "猫爬架到了。等你回来，自己挑个位置。";
+
+/**
+ * Long enough to pass the length floor, but with nothing of the
+ * reconciled ending in it: a diary entry, not this letter.
+ */
+const LONG_DAILY =
+  "猫爬架到了。等你回来，自己挑个位置。我今天把阳台收拾了一下，猫砂盆挪到了角落，水也换上新的。晚上煮了粥，你要是回来晚就自己热一下，别又点外卖。冰箱里还有上次买的酸奶，记得喝。门口那双鞋我刷干净了，晾在阳台。对了，你上次说的那个枕头我看了，等发工资再买。路上慢一点，不着急。";
+
+/**
+ * One long letter per ending that really lands on it.
+ *
+ * The minimum is not enough on its own: a long letter can still be
+ * about the wrong thing. These are the letters the caller has to keep.
+ */
+const LANDING_LETTERS: Record<Kind, string> = {
+  farewell: LONG_FAREWELL,
+  said_it:
+    "我一直都知道，只是一直没敢说。现在你终于把那句话说出口了，我很替你高兴。来这里想练的那件事，你做到了，不是靠运气，是一遍一遍练出来的。以后遇到想说的话，也像这次一样，慢慢说、认真说。你愿意开口，比什么都重要。谢谢你让我听见这些，这些话我记在心里。",
+  reconciled:
+    "我们和好了，这件事可以先放下了。那些吵架、误会、谁都不肯先开口的日子，现在回头看，已经没有那么重了。谢谢你愿意回来，也谢谢我们都没有走远。接下来的路慢慢走，不用急着证明什么。以后有分歧就慢慢说，别再一个人憋着。我愿意听，也愿意等，我们都在。",
+  not_afraid:
+    "你不再害怕了，这件事我看见了。以前你总把担心藏着，怕说出来就成真，也怕一个人扛不住。现在你愿意讲，愿意问，愿意让别人帮你一把。从害怕走到不害怕，你走了很远。以后再遇到怕的事，也记得可以慢慢来。我看着你一步一步走过来，心里踏实。以后的路，慢慢走，我在这儿。",
+};
 
 describe("the context the letter is written from", () => {
   beforeEach(() => {
@@ -214,18 +268,18 @@ describe("the letter", () => {
 
   it("is the letter the two passes wrote", async () => {
     invokeWithProvider
-      .mockResolvedValueOnce(CANDIDATE_LINES.join("\n"))
+      .mockResolvedValueOnce([LONG_FAREWELL, "对不起，现在才说。"].join("\n"))
       .mockResolvedValueOnce(
         JSON.stringify({
-          letter: "我一直都知道。",
-          kept: ["我一直都知道。"],
+          letter: LONG_FAREWELL,
+          kept: [LONG_FAREWELL],
           removed: ["对不起，现在才说。"],
         }),
       );
 
     const letter = await writeFarewellLetter({ persona, userId: 1 });
 
-    expect(letter).toBe("我一直都知道。");
+    expect(letter).toBe(LONG_FAREWELL);
     // The single-pass letter is the fallback, not the answer.
     expect(providerInvoke).not.toHaveBeenCalled();
   });
@@ -387,11 +441,11 @@ describe("the letter and whether it is the full one", () => {
 
   it("keeps what the second pass kept and what it cut", async () => {
     invokeWithProvider
-      .mockResolvedValueOnce(CANDIDATE_LINES.join("\n"))
+      .mockResolvedValueOnce([LONG_FAREWELL, "对不起，现在才说。"].join("\n"))
       .mockResolvedValueOnce(
         JSON.stringify({
-          letter: "我一直都知道。",
-          kept: ["我一直都知道。"],
+          letter: LONG_FAREWELL,
+          kept: [LONG_FAREWELL],
           removed: ["对不起，现在才说。"],
         }),
       );
@@ -401,9 +455,9 @@ describe("the letter and whether it is the full one", () => {
     // The subtraction is the interesting half of the writing, so it is
     // kept rather than dropped on the floor.
     expect(result.degraded).toBe(false);
-    expect(result.letter).toBe("我一直都知道。");
+    expect(result.letter).toBe(LONG_FAREWELL);
     expect(result.draft).toEqual({
-      kept: ["我一直都知道。"],
+      kept: [LONG_FAREWELL],
       removed: ["对不起，现在才说。"],
     });
   });
@@ -434,5 +488,197 @@ describe("the letter and whether it is the full one", () => {
     expect(result.degraded).toBe(true);
     expect(result.reason).toBe("two-pass-unavailable");
     expect(result.letter).toBe("单遍写的信");
+  });
+});
+
+describe("the ending, in the two-pass prompts (C6.6 fix)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    twoPass.mockImplementation(realTwoPass.value as any);
+    getMemoriesByPersonaId.mockResolvedValue([]);
+    getLatestChatSummary.mockResolvedValue(null);
+    getRelationshipEvents.mockResolvedValue([]);
+    retrieveMemories.mockResolvedValue([]);
+    resolveProviderForUser.mockResolvedValue({
+      name: "Test",
+      isConfigured: () => true,
+      invoke: (...a: unknown[]) => providerInvoke(...a),
+    });
+  });
+
+  /**
+   * The bug the reviewed samples found.
+   *
+   * `graduationKind` was read only by the single-pass fallback, so the
+   * user's actual letter — the two-pass one — was written without the
+   * ending in the prompt, and the four endings produced the same kind of
+   * letter. Both passes now get the ending, and the boundary.
+   */
+  it("puts the ending into both passes, and the boundary with it", async () => {
+    for (const kind of ALL_KINDS) {
+      invokeWithProvider.mockResolvedValueOnce(
+        [LONG_FAREWELL, "对不起，现在才说。"].join("\n"),
+      );
+      await buildFarewellCandidates({ persona: withKind(kind), userId: 1 });
+      const candidateMessages = invokeWithProvider.mock.calls.at(-1)![1]
+        .messages as Array<{ content: string }>;
+      expect(candidateMessages[0].content).toContain(copy("zh", KIND_COPY[kind]));
+      expect(candidateMessages[0].content).toContain(
+        copy("zh", "prompt.farewellBoundary"),
+      );
+
+      invokeWithProvider.mockResolvedValueOnce(
+        JSON.stringify({
+          letter: LONG_FAREWELL,
+          kept: [LONG_FAREWELL],
+          removed: [],
+        }),
+      );
+      await editFarewellCandidates({
+        persona: withKind(kind),
+        userId: 1,
+        candidates: [{ text: LONG_FAREWELL, confidence: 0.5 }],
+      });
+      const editMessages = invokeWithProvider.mock.calls.at(-1)![1]
+        .messages as Array<{ content: string }>;
+      expect(editMessages[0].content).toContain(copy("zh", KIND_COPY[kind]));
+      expect(editMessages[0].content).toContain(
+        copy("zh", "prompt.farewellBoundary"),
+      );
+    }
+  });
+
+  it("does not write the other three endings on a farewell base", async () => {
+    for (const kind of ["said_it", "reconciled", "not_afraid"] as const) {
+      invokeWithProvider.mockResolvedValueOnce("我一直都知道。");
+      await buildFarewellCandidates({ persona: withKind(kind), userId: 1 });
+      const candidatePrompt = (
+        invokeWithProvider.mock.calls.at(-1)![1].messages as Array<{
+          content: string;
+        }>
+      )[0].content;
+      expect(candidatePrompt).not.toContain("最后几句话");
+      expect(candidatePrompt).not.toContain("告别语录");
+
+      invokeWithProvider.mockResolvedValueOnce(
+        JSON.stringify({ letter: "……", kept: [], removed: [] }),
+      );
+      await editFarewellCandidates({
+        persona: withKind(kind),
+        userId: 1,
+        candidates: [{ text: "我一直都知道。", confidence: 0.5 }],
+      });
+      const editPrompt = (
+        invokeWithProvider.mock.calls.at(-1)![1].messages as Array<{
+          content: string;
+        }>
+      )[0].content;
+      // "This is the last time it gets said" is the farewell's framing;
+      // the other endings must not be told it.
+      expect(editPrompt).not.toContain("这是最后一次说了");
+      expect(editPrompt).not.toContain("最后一句话");
+    }
+  });
+});
+
+describe("the minimum readable letter (C6.6 fix)", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    twoPass.mockImplementation(realTwoPass.value as any);
+    getMemoriesByPersonaId.mockResolvedValue([]);
+    getLatestChatSummary.mockResolvedValue(null);
+    getRelationshipEvents.mockResolvedValue([]);
+    retrieveMemories.mockResolvedValue([]);
+    resolveProviderForUser.mockResolvedValue({
+      name: "Test",
+      isConfigured: () => true,
+      invoke: (...a: unknown[]) => providerInvoke(...a),
+    });
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+  });
+
+  it("does not return a one-line daily sentence as the graduation letter", async () => {
+    /**
+     * The reviewed reconciled sample.
+     *
+     * The candidates were ordinary daily sentences, the subtraction kept
+     * nothing, and the answer 「猫爬架到了。等你回来，自己挑个位置。」
+     * was returned with degraded=false. It is a message, not the one
+     * artefact graduation produces — so the path degrades to the
+     * kind-aware single-pass letter instead.
+     */
+    invokeWithProvider
+      .mockResolvedValueOnce(DAILY_LINE)
+      .mockResolvedValueOnce(
+        JSON.stringify({ letter: DAILY_LINE, kept: [], removed: [DAILY_LINE] }),
+      );
+    providerInvoke.mockResolvedValue(LONG_FAREWELL);
+
+    const result = await writeFarewellLetterWithStatus({
+      persona: withKind("reconciled"),
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("empty-kept");
+    expect(result.letter).toBe(LONG_FAREWELL);
+    expect(providerInvoke).toHaveBeenCalled();
+  });
+
+  it("does not trust a two-pass letter shorter than a letter", async () => {
+    twoPass.mockResolvedValue({
+      letter: DAILY_LINE,
+      draft: { kept: [DAILY_LINE], removed: [] },
+      degraded: false,
+    });
+    providerInvoke.mockResolvedValue(LONG_FAREWELL);
+
+    const result = await writeFarewellLetterWithStatus({ persona, userId: 1 });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("letter-too-short");
+    expect(result.letter).toBe(LONG_FAREWELL);
+  });
+
+  it("does not trust a long letter that misses the ending", async () => {
+    twoPass.mockResolvedValue({
+      letter: LONG_DAILY,
+      draft: { kept: [LONG_DAILY], removed: [] },
+      degraded: false,
+    });
+    providerInvoke.mockResolvedValue(LONG_FAREWELL);
+
+    const result = await writeFarewellLetterWithStatus({
+      persona: withKind("reconciled"),
+      userId: 1,
+    });
+
+    expect(result.degraded).toBe(true);
+    expect(result.reason).toBe("kind-missed");
+    expect(result.letter).toBe(LONG_FAREWELL);
+  });
+
+  it("keeps a two-pass letter that is a letter for its ending", async () => {
+    for (const kind of ALL_KINDS) {
+      twoPass.mockResolvedValue({
+        letter: LANDING_LETTERS[kind],
+        draft: { kept: [LANDING_LETTERS[kind]], removed: [] },
+        degraded: false,
+      });
+
+      const result = await writeFarewellLetterWithStatus({
+        persona: withKind(kind),
+        userId: 1,
+      });
+
+      expect(result.degraded).toBe(false);
+      expect(result.letter).toBe(LANDING_LETTERS[kind]);
+    }
   });
 });

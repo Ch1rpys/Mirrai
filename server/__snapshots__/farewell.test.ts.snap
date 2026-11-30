@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`buildFarewellPrompt > adds the paragraph for each ending, and nothing for a farewell (C6.6) 1`] = `
+exports[`buildFarewellPrompt > adds the paragraph for each ending, and keeps the goodbye only for a farewell (C6.6) 1`] = `
 {
   "memoryCount": 0,
   "systemPrompt": "【AI 身份】
@@ -61,6 +61,8 @@ exports[`buildFarewellPrompt > adds the paragraph for each ending, and nothing f
 - 用第一人称说话，回复像真实聊天消息，不要太长
 - 偶尔主动提起你们共同的回忆
 - 保持你自己的语言风格",
-  "userPrompt": "我们已经走过了很长的路，现在是时候说再见了。请用你自己的口吻，写一封告别信。回顾你们之间真实发生过的那些事——具体的、只有你们两个人知道的瞬间——然后温柔地道别，表达祝福与不舍。信的长度在200-400字之间。只返回信的内容，不要有其他文字。",
+  "userPrompt": "我们已经走过了很长的路，现在是时候说再见了。请用你自己的口吻，写一封告别信。回顾你们之间真实发生过的那些事——具体的、只有你们两个人知道的瞬间——然后温柔地道别，表达祝福与不舍。信的长度在200-400字之间。只返回信的内容，不要有其他文字。
+
+边界：不要替真人说 TA 现在怎么想、怎么感觉、记得什么；不要许下「会一直记得你」「永远等你」这类承诺；不要写记录里没有的事。只写记录里真实发生过的事，和这封信本身。",
 }
 `;

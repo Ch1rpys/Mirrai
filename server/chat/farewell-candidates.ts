@@ -25,7 +25,8 @@
  * love-letter failure this design exists to avoid.
  */
 import type { Persona } from "../../drizzle/schema";
-import { copy } from "@shared/copy";
+import { copy, copyKey } from "@shared/copy";
+import { normalizePersonaSettings, type PersonaSettings } from "@shared/persona-settings";
 import {
   retrieveMemories,
   formatMemoriesForPrompt,
@@ -91,7 +92,19 @@ export type FarewellFallbackReason =
   /** The first pass produced no candidate worth keeping. */
   | "empty-candidates"
   /** The budget ran out before the two passes were done. */
-  | "timeout";
+  | "timeout"
+  /**
+   * The second pass said it kept nothing.
+   *
+   * A subtraction that keeps no line is not a letter — the reviewed
+   * reconciled sample came back with an empty "kept" list and a
+   * one-sentence daily line as the letter.
+   */
+  | "empty-kept"
+  /** The subtraction left something shorter than a readable letter. */
+  | "letter-too-short"
+  /** The letter is long enough, but it is not about this ending. */
+  | "kind-missed";
 
 /**
  * The budget for the whole two-pass path.
@@ -148,6 +161,118 @@ export interface FarewellContext {
   summarySection: string;
   /** How many memories were available. */
   memoryCount: number;
+}
+
+/** The four ways a relationship can end (C6.6). */
+export type FarewellKind = NonNullable<PersonaSettings["graduationKind"]>;
+
+/** Every ending, so a caller can walk them without repeating the union. */
+export const FAREWELL_KINDS: readonly FarewellKind[] = [
+  "farewell",
+  "said_it",
+  "reconciled",
+  "not_afraid",
+];
+
+/**
+ * Which ending this persona's letter is for.
+ *
+ * The two-pass path did not read this at all: `graduationKind` was only
+ * consulted by the single-pass fallback, so the letter the user actually
+ * received was written for no ending in particular.
+ */
+export function resolveFarewellKind(persona: Persona): FarewellKind {
+  return normalizePersonaSettings(persona.settings).graduationKind ?? "farewell";
+}
+
+/**
+ * The line no ending's prompt may cross.
+ *
+ * The reviewed letters promised "I will always remember you", and the
+ * older instruction only forbade saying what the real person feels now.
+ * This says both, and forbids inventing facts, in one place so every
+ * prompt carries the same words.
+ */
+export function farewellBoundary(locale: Locale = "zh"): string {
+  return copy(locale, "prompt.farewellBoundary");
+}
+
+/**
+ * What this letter is for, and the boundary, as a prompt paragraph.
+ *
+ * Both passes get it. The first pass writes candidates for this ending;
+ * the second cuts them for this ending. Without it both passes produced
+ * the same kind of farewell letter for all four endings.
+ */
+export function farewellKindSection(
+  persona: Persona,
+  locale: Locale = "zh",
+): string {
+  const kind = resolveFarewellKind(persona);
+  return [
+    copyKey(locale, `prompt.farewellKind.${kind}`),
+    farewellBoundary(locale),
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * The shortest two-pass result that is still a letter.
+ *
+ * The prompt asks for 200–400 characters. After subtraction the letters
+ * came out at 18–45 — one or two sentences — and the run called that a
+ * success. This is the floor; below it the two passes report themselves
+ * degraded and the caller writes the kind-aware single-pass letter.
+ */
+export const FAREWELL_MIN_LETTER_CHARS = 120;
+
+/** Why a two-pass result cannot be presented as the graduation letter. */
+export type FarewellLetterProblem =
+  | "empty-kept"
+  | "letter-too-short"
+  | "kind-missed";
+
+/**
+ * What each ending's words look like.
+ *
+ * The check is lexical, like the subtraction's new-content check: there
+ * is no model left to ask. It is a floor, not a judge — it only answers
+ * "does this letter contain anything of the ending it claims to be".
+ * A letter that fails is not thrown away: it is replaced by the
+ * kind-aware single-pass letter, and the run says that it degraded.
+ */
+const KIND_LANDING: Record<FarewellKind, RegExp> = {
+  farewell:
+    /再见|告别|道别|保重|一路|回头|以后|愿你|祝你|好好的|照顾好自己|舍不得|放下|往前走/,
+  said_it: /说出口|说出来|开口|说出了|做到了|做到|试过|那句话|说给|终于说/,
+  reconciled: /和好|和解|翻篇|释怀|原谅|放下|往前/,
+  not_afraid: /不害怕|不再怕|不怕|害怕|勇敢|坦然|安心|安定/,
+};
+
+/**
+ * What is wrong with this two-pass letter, if anything.
+ *
+ * `kept` is only passed when the caller has the subtraction's own report:
+ * an empty kept list means the second pass kept none of the candidates it
+ * was given, whatever sentence it printed as the letter.
+ */
+export function farewellLetterProblem(params: {
+  letter: string;
+  kept?: string[];
+  kind: FarewellKind;
+}): FarewellLetterProblem | null {
+  const text = (params.letter ?? "").trim();
+  if (!text) return "letter-too-short";
+  if (params.kept && params.kept.length === 0) return "empty-kept";
+  if (letterLength(text) < FAREWELL_MIN_LETTER_CHARS) return "letter-too-short";
+  if (!KIND_LANDING[params.kind].test(text)) return "kind-missed";
+  return null;
+}
+
+/** The length a reader would count, not the length of the JSON. */
+function letterLength(text: string): number {
+  return Array.from(text.replace(/\s+/g, "")).length;
 }
 
 /**
@@ -328,10 +453,23 @@ export async function buildFarewellCandidates(params: {
    *
    * They are fenced now, the way the rest of the app fences material.
    */
-  const systemPrompt = copy(locale, "prompts.farewellCandidates", {
-    persona: asMaterial(describePersonaForCandidates(persona, locale), locale),
-    memories: asMaterial(memories, locale),
-  });
+  /**
+   * The ending is part of the prompt (C6.6).
+   *
+   * The first pass used to be written without it, so the candidates for
+   * four different endings were the same kind of sentence. It stays
+   * outside the fenced material: this is an instruction, not a fact
+   * about the person.
+   */
+  const systemPrompt = [
+    copy(locale, "prompts.farewellCandidates", {
+      persona: asMaterial(describePersonaForCandidates(persona, locale), locale),
+      memories: asMaterial(memories, locale),
+    }),
+    farewellKindSection(persona, locale),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const userPrompt = copy(locale, "prompts.farewellCandidatesUser");
 
   const raw = await invokeFarewellModel({
@@ -371,13 +509,26 @@ export async function editFarewellCandidates(params: {
   const { persona, userId, candidates } = params;
   const locale = params.locale ?? "zh";
 
-  const systemPrompt = copy(locale, "prompts.farewellEdit", {
-    candidates: JSON.stringify(
-      candidates.map((c) => c.text),
-      null,
-      2,
-    ),
-  });
+  /**
+   * The second pass gets the ending too (C6.6).
+   *
+   * The subtraction's base is neutral now — "this is the last time it
+   * gets said" is true of a farewell and false of the other three — so
+   * the ending paragraph is what tells this pass what it is cutting
+   * towards.
+   */
+  const systemPrompt = [
+    copy(locale, "prompts.farewellEdit", {
+      candidates: JSON.stringify(
+        candidates.map((c) => c.text),
+        null,
+        2,
+      ),
+    }),
+    farewellKindSection(persona, locale),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const userPrompt = copy(locale, "prompts.farewellEditUser");
 
   const raw = await invokeFarewellModel({
@@ -480,6 +631,29 @@ export async function writeFarewellLetterInTwoPasses(params: {
         draft: outcome.draft,
         degraded: true,
         reason: "raw-candidates",
+      };
+    }
+    /**
+     * The subtraction is checked before it is believed (C6.6).
+     *
+     * A model asked to subtract will sometimes keep one daily sentence
+     * and print it as the letter — the reviewed reconciled sample was
+     * 「猫爬架到了。等你回来，自己挑个位置。」, with an empty kept list.
+     * That is a message, not the artefact graduation produces, so this
+     * path reports itself degraded and the caller writes the kind-aware
+     * single-pass letter instead.
+     */
+    const problem = farewellLetterProblem({
+      letter: outcome.draft.letter,
+      kept: outcome.draft.kept,
+      kind: resolveFarewellKind(params.persona),
+    });
+    if (problem) {
+      return {
+        letter: outcome.draft.letter.trim(),
+        draft: outcome.draft,
+        degraded: true,
+        reason: problem,
       };
     }
     return {

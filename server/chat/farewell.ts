@@ -22,8 +22,7 @@ import { llmService, type LLMProvider } from "../llm";
 import { invokeAndRecord } from "../llm/recorded";
 import { withTimeout } from "../llm/timeout";
 import { resolveProviderForUserWithOwnership } from "../llm/user-provider";
-import { copy } from "@shared/copy";
-import { normalizePersonaSettings } from "@shared/persona-settings";
+import { copy, copyKey } from "@shared/copy";
 import * as db from "../db";
 import { userTimeZone } from "./prompt";
 import {
@@ -32,6 +31,9 @@ import {
 } from "@shared/user-side";
 import {
   assembleFarewellContext,
+  farewellBoundary,
+  farewellLetterProblem,
+  resolveFarewellKind,
   writeFarewellLetterInTwoPasses,
   type FarewellFallbackReason,
 } from "./farewell-candidates";
@@ -111,18 +113,29 @@ export async function buildFarewellPrompt(params: {
   /**
    * The kind of ending (C6.6).
    *
-   * The default — a farewell — adds nothing at all, so the prompt is the
-   * same one it was before this stage. The other three add one paragraph
-   * after the instruction; all of them forbid speaking for the real
-   * person.
+   * A farewell keeps its goodbye framing — that part is what it always
+   * was. The other three are not the end of the relationship, so they are
+   * written on a neutral base and the ending itself is added after it;
+   * their base used to say "it is time to say goodbye" and then add an
+   * instruction contradicting it.
+   *
+   * Every ending, the farewell included, also carries the boundary: it
+   * may not say what the real person thinks or feels now, may not promise
+   * "I will always remember you", and may not write facts that are not in
+   * the record.
    */
-  const kind = normalizePersonaSettings(persona.settings).graduationKind ?? "farewell";
-  const basePrompt = copy(locale, "prompts.farewellLetter");
+  const kind = resolveFarewellKind(persona);
+  const basePrompt =
+    kind === "farewell"
+      ? copy(locale, "prompts.farewellLetter")
+      : copy(locale, "prompts.farewellLetterNeutral");
   const kindInstruction =
     kind === "farewell"
       ? ""
-      : copy(locale, `prompt.farewellKind.${kind}` as never);
-  const userPrompt = [basePrompt, kindInstruction].filter(Boolean).join("\n\n");
+      : copyKey(locale, `prompt.farewellKind.${kind}`);
+  const userPrompt = [basePrompt, kindInstruction, farewellBoundary(locale)]
+    .filter(Boolean)
+    .join("\n\n");
 
   return { systemPrompt, userPrompt, memoryCount: context.memoryCount };
 }
@@ -197,13 +210,33 @@ export async function writeFarewellLetterWithStatus(params: {
       locale,
     });
     if (!two.degraded && two.letter.trim()) {
-      return {
-        letter: two.letter.trim(),
-        degraded: false,
-        // The subtraction is the interesting half of the writing, so it
-        // is kept rather than dropped on the floor.
-        draft: two.draft ? { kept: two.draft.kept, removed: two.draft.removed } : undefined,
-      };
+      /**
+       * The answer is checked at the seam too (C6.6).
+       *
+       * The two-pass path checks its own output, but this is the
+       * function the graduation route calls: a short or off-ending
+       * answer must not be presented as the letter because one of the
+       * two guards was skipped. When it fails, the caller degrades to
+       * the kind-aware single-pass letter exactly as it does when the
+       * two passes report themselves degraded.
+       */
+      const problem = farewellLetterProblem({
+        letter: two.letter,
+        kept: two.draft?.kept,
+        kind: resolveFarewellKind(persona),
+      });
+      if (!problem) {
+        return {
+          letter: two.letter.trim(),
+          degraded: false,
+          // The subtraction is the interesting half of the writing, so it
+          // is kept rather than dropped on the floor.
+          draft: two.draft ? { kept: two.draft.kept, removed: two.draft.removed } : undefined,
+        };
+      }
+      logFarewellFallback(problem, persona.id);
+      const single = await writeSinglePassLetter({ persona, userId, locale });
+      return { letter: single, degraded: true, reason: problem };
     }
     logFarewellFallback(two.reason ?? "two-pass-unavailable", persona.id);
     const single = await writeSinglePassLetter({ persona, userId, locale });
@@ -251,7 +284,22 @@ async function writeSinglePassLetter(params: {
     // English user was handed a Chinese system prompt and an English
     // one — a sentence in two languages at once.
     systemPrompt = buildSystemPrompt(persona, { locale });
-    userPrompt = copy(locale, "prompts.farewellLetterShort");
+    // The short prompt is the base for this ending too — a said_it
+    // letter may not be asked for as a goodbye even when the context
+    // could not be assembled.
+    const kind = resolveFarewellKind(persona);
+    if (kind === "farewell") {
+      userPrompt = [
+        copy(locale, "prompts.farewellLetterShort"),
+        farewellBoundary(locale),
+      ].join("\n\n");
+    } else {
+      userPrompt = [
+        copy(locale, "prompts.farewellLetterNeutralShort"),
+        copyKey(locale, `prompt.farewellKind.${kind}`),
+        farewellBoundary(locale),
+      ].join("\n\n");
+    }
   }
 
   const messages = [
