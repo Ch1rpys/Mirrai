@@ -2809,6 +2809,57 @@ describe("persona sampling on the reply", () => {
     expect(prompt).not.toContain(copy("zh", "prompt.repairLinesHeading"));
   });
 
+  it("falls back to the measured freeze words when the records kept no sentence", async () => {
+    /**
+     * The corpus's cold answers are one or two characters with no period,
+     * so `coldLines` is empty there and the prompt used to lose the
+     * material completely. The freeze words are the same read of the same
+     * stretches and stand in when the sentences were never kept.
+     */
+    const row = personaWithConflict("distant", 60);
+    row.styleProfile = {
+      ...row.styleProfile,
+      conflict: { ...conflictProfile(), coldLines: [], coldShortLines: ["哦", "在忙"] },
+    };
+    const plan = await planTurn({
+      persona: row,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "conflict:short-cold",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    const heading = copy("zh", "prompt.coldLinesHeading");
+    expect(prompt).toContain(heading);
+    expect(prompt).toContain("在忙");
+    const unfenced = prompt.replace(/<persona_data>[\s\S]*?<\/persona_data>/g, "");
+    expect(unfenced).not.toContain("在忙");
+  });
+
+  it("keeps the measured sentences first when both reads exist", async () => {
+    const row = personaWithConflict("distant", 60);
+    row.styleProfile = {
+      ...row.styleProfile,
+      conflict: { ...conflictProfile(), coldLines: ["只此一句。"], coldShortLines: ["别问"] },
+    };
+    const plan = await planTurn({
+      persona: row,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "conflict:sentence-first",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).toContain("只此一句。");
+    expect(prompt).not.toContain("别问");
+  });
+
   it("omits the cold-line block when the mood is warm", async () => {
     const plan = await planTurn({
       persona: personaWithConflict("warm", 60),
@@ -3521,6 +3572,64 @@ describe("persona sampling on the reply", () => {
     const line = copy("zh", "prompt.inSessionShare", { fact: "下周要答辩" });
     expect(first.includes(line)).toBe(second.includes(line));
     expect(first).toBe(second);
+  });
+
+  it("follows the measured silent-start rate over the old self-start rate", async () => {
+    /**
+     * The old rate measured "TA said something with no shared word",
+     * which every reply did; the measured one is an opener after the
+     * other side went quiet for more than five minutes that stays on the
+     * topic. When the profile has it, it is the number the share follows.
+     */
+    const row = personaWithInSession(0, [lifeEvent]);
+    row.styleProfile = {
+      ...row.styleProfile,
+      inSession: {
+        samples: 200,
+        selfStartRate: 0,
+        silentStarts: 40,
+        relatedStarts: 40,
+        relatedRate: 1,
+      },
+    };
+    const plan = await planTurn({
+      persona: row,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "in-session:related",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).toContain(copy("zh", "prompt.inSessionShare", { fact: "下周要答辩" }));
+  });
+
+  it("does not share when the measured silent-start rate is zero", async () => {
+    const row = personaWithInSession(1, [lifeEvent]);
+    row.styleProfile = {
+      ...row.styleProfile,
+      inSession: {
+        samples: 200,
+        selfStartRate: 1,
+        silentStarts: 40,
+        relatedStarts: 0,
+        relatedRate: 0,
+      },
+    };
+    const plan = await planTurn({
+      persona: row,
+      userId: 1,
+      userMessage: "吃饭了吗",
+      history: CONTEXT,
+      now: NOW,
+      locale: "zh",
+      seed: "in-session:zero",
+      exclude: { texts: [HELD_OUT] },
+    });
+    const prompt = String(plan.messages[0]?.content ?? "");
+    expect(prompt).not.toContain(copy("zh", "prompt.inSessionShare", { fact: "下周要答辩" }));
   });
 
   it("omits the in-session share with --without act", async () => {
@@ -4320,6 +4429,27 @@ describe("the landmine turn itself (B4.5)", () => {
     );
     expect(plan.cold).toBeUndefined();
     expect(plan.kind).toBe("model");
+  });
+
+  it("does not open a stretch on a line that only mentions a landmine word", async () => {
+    /**
+     * Round six froze these six ordinary lines; the opening now also has
+     * to read as a complaint or accusation. The vocabulary alone is the
+     * persistence read, not the opening read.
+     */
+    for (const line of ["晚上要打游戏吗", "你今晚几点回"]) {
+      const plan = await planTurn(
+        inputFor({ userMessage: line, seed: `landmine:benign:${line}` }),
+      );
+      expect(plan.cold).toBeUndefined();
+      expect(plan.kind).toBe("model");
+    }
+  });
+
+  it("still opens on a complaint that names the landmine", async () => {
+    const line = "你又在半夜打游戏不理人，我发了十句话你才回一句";
+    const plan = await planTurn(inputFor({ userMessage: line, seed: "landmine:complaint" }));
+    expect(plan.cold).toEqual({ turns: 1, trigger: line });
   });
 
   it("does not freeze when the landmine words are the user's apology", async () => {

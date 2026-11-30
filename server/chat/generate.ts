@@ -83,8 +83,7 @@ import {
   coldLineFor,
   coldOpeningLineFor,
   detectColdRun,
-  isColdTrigger,
-  isUserRepair,
+  isColdOpeningTrigger,
   normalizeColdText,
   repairLineFor,
   type ColdMessage,
@@ -1453,8 +1452,16 @@ function inSessionShareForTurn(
   if (!enabled) return null;
   const profile = normalizeInSession(effectiveStyleProfile(input.persona).inSession);
   if (!profile) return null;
+  /**
+   * The share used to be the old self-start rate. Round 7 added the
+   * measurable one — an opener after the other side went quiet for more
+   * than five minutes, counted only when it stays on the topic — and it
+   * is the number this line should follow when present. Profiles written
+   * before the measurement keep the old rate.
+   */
+  const shareRate = profile.relatedRate ?? profile.selfStartRate;
   const draw = seededRandom(`${input.seed}:in-session`)();
-  if (draw >= profile.selfStartRate) return null;
+  if (draw >= shareRate) return null;
   const raw = pickInSessionFact(
     normalizeLifeEvents((input.persona.personaData as { lifeEvents?: unknown } | null)?.lifeEvents),
     input.now,
@@ -1675,8 +1682,21 @@ function conflictMaterialForTurn(
   const conflict = normalizeConflictProfile(profile.conflict);
   const triggers = normalizeTriggers(profile.triggers) ?? [];
   const state = String(input.actCondition?.emotion ?? input.persona.emotionalState ?? "");
+  /**
+   * The cold material is the measured sentences, or the measured freeze
+   * words when the records kept no sentence (the corpus's cold answers
+   * are one or two characters and have no period, so `coldLines` is
+   * empty there — round 7 added `coldShortLines` for exactly that read).
+   * A fallback rather than a union: both fields are reads of the same
+   * stretches, and the sentences already cover the case they exist for.
+   */
+  const coldState = state === "distant" || state === "melancholy";
   const coldLines =
-    conflict && (state === "distant" || state === "melancholy") ? conflict.coldLines.slice(0, 5) : [];
+    conflict && coldState
+      ? conflict.coldLines.length > 0
+        ? conflict.coldLines.slice(0, 5)
+        : (conflict.coldShortLines ?? []).slice(0, 5)
+      : [];
   const since = sinceStamp(input.persona);
   const forceRepair =
     Boolean(conflict) &&
@@ -1777,8 +1797,16 @@ async function coldModeTurnFor(
    * cold first reply 0/8 times on natural landmines, so the measured rule
    * — a trigger gets one to three characters or silence — decides this
    * turn. The state machine above then keeps the stretch going.
+   *
+   * The vocabulary alone was too eager: six ordinary lines that merely
+   * mentioned the game / coming home late / staying up were frozen in the
+   * round-six specificity probe. The opening now also has to read as a
+   * complaint or accusation (or sit close to a line this persona's own
+   * records measured as a trigger). The persistence read above is
+   * untouched — it still uses the vocabulary alone, because a stretch
+   * already under way must keep going on its own terms.
    */
-  if (isColdTrigger(input.userMessage) && !isUserRepair(input.userMessage)) {
+  if (isColdOpeningTrigger({ message: input.userMessage, conflict, triggers })) {
     return {
       cold: { turns: 1, trigger: normalizeColdText(input.userMessage) },
       line: coldOpeningLineFor(conflict, input.userMessage),
