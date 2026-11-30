@@ -94,12 +94,30 @@ function chineseValue(run: string): number | null {
 }
 
 /**
+ * Whether a matched numeral is really the degree word 「一点」.
+ *
+ * The fourth retest dropped a soft suggestion that invented nothing —
+ * 「我想多了解你一点，你能多跟我说说话吗？」 — because the numeral scan
+ * read 「一点」 as the value 1. As a degree word 「一点」 means "a little";
+ * it is not a count the sentence made up. A time or a decimal spelled
+ * with the same character (「一点钟」「一点半」「一点五」) is still a
+ * number, and a suggestion that invents one is still dropped.
+ */
+function isDegreeWordOne(text: string, numeral: RegExpMatchArray): boolean {
+  if (numeral[0] !== "一") return false;
+  const rest = Array.from(text.slice((numeral.index ?? 0) + numeral[0].length));
+  // rest[0] is the 「点」 the numeral was matched against; look past it.
+  const after = rest[1] ?? "";
+  return !/[钟半整刻分零〇一二三四五六七八九十百千万]/.test(after);
+}
+
+/**
  * Every number that appears in a sentence, as its value.
  *
  * The check used to read only ASCII digits, so a suggestion that wrote
  * a number as words slipped past it (C3.6). Chinese numerals count when
  * a time or counting word follows them — 「三点」 is a number, 「一起」
- * is not.
+ * is not. The degree word 「一点」 is not a number either.
  */
 function numbersIn(text: string): string[] {
   const ascii = Array.from(text.matchAll(/\d+(?:[.,]\d+)?/g)).map((match) =>
@@ -109,6 +127,7 @@ function numbersIn(text: string): string[] {
   // i18n:allow-input — the words that follow a numeral, not copy.
   const spelled = /[零〇一二两三四五六七八九十百千万]+(?=[点號号日月年岁週周天次块元角分])/g;
   for (const match of text.matchAll(spelled)) {
+    if (isDegreeWordOne(text, match)) continue;
     const value = chineseValue(match[0]);
     if (value !== null) chinese.push(String(value));
   }
@@ -251,7 +270,133 @@ export type WordingDropReason =
   | "deleted-hard-element"
   | "kept-hedging"
   | "duplicate-of-another-kind"
+  | "echoes-example"
   | "too-close";
+
+/**
+ * A worked example the prompt carries: the sentence it is about and the
+ * answer it shows.
+ */
+interface WorkedExample {
+  original: string;
+  answer: string;
+}
+
+/**
+ * The worked answers the prompt's examples carry (C3.6, fourth review).
+ *
+ * The fourth review's A/B direct suggestions were the prompt's own
+ * good-direct example word for word: the model replayed the example
+ * instead of writing this sentence again. The prompt no longer works
+ * any of the sentences this feature is tested against, and a suggestion
+ * that is an example replayed for a *different* sentence is dropped.
+ * The answer written for the example's own sentence stays allowed —
+ * that one really is a suggestion for that sentence.
+ *
+ * The list is the prompt's list, so `wording.test.ts` checks that every
+ * answer here is in the prompt: a reworded prompt that left an old
+ * answer out would otherwise stop the floor from catching it.
+ */
+interface WorkedExamples {
+  zh: readonly WorkedExample[];
+  en: readonly WorkedExample[];
+}
+
+// i18n:allow-input — the prompt's own worked lines, matched against model output.
+const WORKED_EXAMPLES: WorkedExamples = {
+  zh: [
+    {
+      original: "最近找你你总说忙，是不是不想理我了",
+      answer: "最近找你你总说忙，是不是不愿理我了。",
+    },
+    {
+      original: "最近找你你总说忙，是不是不想理我了",
+      answer: "我知道你最近忙，就是有点想你，有空回我一句就好。",
+    },
+    {
+      original: "最近找你你总说忙，是不是不想理我了",
+      answer: "你总说忙，我有点闷，是不是不想理我了？",
+    },
+    {
+      original: "最近找你你总说忙，是不是不想理我了",
+      answer: "你最近总说忙，我会乱想，是不是不想理我了？",
+    },
+    {
+      original: "最近找你你总说忙，是不是不想理我了",
+      answer: "我有点怕你不想理我了。",
+    },
+    {
+      original: "我有时候觉得你根本没在听我说话",
+      answer: "我觉得你根本没在听我说话。",
+    },
+    {
+      original: "我有时候觉得你根本没在听我说话",
+      answer: "我有点难过，想让你听我说话。",
+    },
+    {
+      original: "上周末说好陪你去看展览，我又忘了 对不起",
+      answer: "上周末说好陪你看展览，我又忘了，对不起，是我没放心上。",
+    },
+  ],
+  en: [
+    {
+      original:
+        "Every time I look for you, you say you are busy — do you not want to talk to me any more?",
+      answer:
+        "Every time I look for you, you say you are busy — do you not wish to talk to me any more?",
+    },
+    {
+      original:
+        "Every time I look for you, you say you are busy — do you not want to talk to me any more?",
+      answer:
+        "I know you have been busy. I just miss you, so text me when you have a minute, okay?",
+    },
+    {
+      original:
+        "Every time I look for you, you say you are busy — do you not want to talk to me any more?",
+      answer:
+        "You keep saying you are busy — I want to ask you straight: do you not want to talk to me any more?",
+    },
+    {
+      original:
+        "Every time I look for you, you say you are busy — do you not want to talk to me any more?",
+      answer:
+        "You keep saying you are busy, and I worry you do not want to talk to me any more — if it is only busy, tell me?",
+    },
+    {
+      original:
+        "Every time I look for you, you say you are busy — do you not want to talk to me any more?",
+      answer: "I am scared you do not want to talk to me any more.",
+    },
+    {
+      original: "Sometimes I feel you are not really listening to me.",
+      answer: "I feel you are not really listening to me.",
+    },
+    {
+      original: "Sometimes I feel you are not really listening to me.",
+      answer: "I feel a bit hurt — I want you to really listen to me.",
+    },
+    {
+      original:
+        "Last weekend we agreed I would go with you to the exhibition, and I forgot again — sorry.",
+      answer:
+        "Last weekend we agreed I would go with you to the exhibition; I forgot again — sorry, I should have taken it seriously.",
+    },
+  ],
+};
+
+/** Whether the suggestion is a worked answer replayed for another sentence. */
+function echoedWorkedExample(original: string, suggestion: string): boolean {
+  const said = comparableText(suggestion);
+  if (!said) return false;
+  const source = comparableText(original);
+  for (const example of [...WORKED_EXAMPLES.zh, ...WORKED_EXAMPLES.en]) {
+    if (comparableText(example.answer) !== said) continue;
+    if (comparableText(example.original) === source) continue;
+    return true;
+  }
+  return false;
+}
 
 /** Whether a character is a Han character. */
 const HAN = /[\u4e00-\u9fff]/u;
@@ -606,8 +751,12 @@ const ZH_FILLER_CHARS = new Set(
       "是也还又才再很太真更最没不别要会能可该应须必需想得和跟给让把被对从向于为而且或但所与及比如若虽然因所以" +
       "这那哪什么怎么几多少一二两三点些个位次句件条有" +
       "已正刚常总老挺蛮好差不多现直特非当时" +
-      // Light verbs and spoken discourse.
-      "说听看讲聊谈回走到找拿做干用帮陪等起开关放抱觉知道懂明白清楚愿意希望请谢告诉" +
+      // Light verbs and spoken discourse. 「了解」 joins 知道/懂/明白: it is
+      // how a wish to understand is named, not a new topic.
+      "说听看讲聊谈回走到找拿做干用帮陪等起开关放抱觉知道懂明白清楚愿意希望请谢告诉解" +
+      // Reflexive pronouns: 「自己」 points back at the speaker; it names no
+      // new fact, so an apology's own-part line may say it.
+      "自己" +
       // Feelings, and where they are felt.
       "难受伤心怕担忧慌累烦闷委屈孤单失落尴尬生气高兴开心快乐甜苦酸疼痛暖冷急愁崩溃坚强撑舍得想念习惯安心紧张平静里身上前后左右中间边空" +
       "担心害怕委屈生气焦虑愧疚后悔在乎在意尴尬感情感觉念头心思念" +
@@ -914,11 +1063,18 @@ function keptHedge(original: string, suggestion: string): string | null {
  * An apology is the one kind that needs more room for its direct and
  * soft versions: the third-round retest had no apology suggestion at all
  * because the line that kept the person was over the complaint limit, so
- * those two limits are 1.5× when the original is an apology while the
+ * those two limits are wider when the original is an apology while the
  * person-preservation and no-invention floors stay exactly as they are.
- * The direct version is where the model puts the acknowledgment shape
- * (「那天我说话太重了，不该那样说你妈，对不起。」), so it needs the
- * room too.
+ * The fourth review's retest showed the 1.5× room was still too little —
+ * its single call answered 22 and 27 characters and the 21-character
+ * allowance dropped both — so the room is 2×: enough for the
+ * acknowledge/own-part/apology shape the prompt asks for, and still
+ * decided by the other floors.
+ *
+ * The fourth review also found the model replaying the prompt's own
+ * worked answer instead of writing the sentence again, so a suggestion
+ * that is one of the prompt's answers for a *different* sentence is
+ * dropped as `echoes-example`.
  */
 export function wordingDropReason(
   original: string,
@@ -936,11 +1092,12 @@ export function wordingDropReason(
   if (kept.some((entry) => comparableText(entry.text) === comparable)) {
     return "duplicate-of-another-kind";
   }
+  if (echoedWorkedExample(source, suggestion)) return "echoes-example";
 
   // An apology has to acknowledge the thing and still name the person
   // and apologize; a complaint does not. The short version is exempt:
   // it stays short.
-  const ratio = kind === "short" ? 0.8 : isApology(source) ? 1.5 : 1.3;
+  const ratio = kind === "short" ? 0.8 : isApology(source) ? 2 : 1.3;
   const limit = Math.floor(lengthOf(source) * ratio);
   if (lengthOf(suggestion) > limit) return "longer-than-limit";
 

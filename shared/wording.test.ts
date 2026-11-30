@@ -150,11 +150,13 @@ describe("the wording messages", () => {
     expect(en).toContain("feeling is your own");
     expect(en).toContain("only delete a few words");
 
-    // The worked direct answer for the third review's sentence must be
-    // one the product can actually display.
+    // A direct answer written in that shape must be one the product can
+    // actually display. (The fourth review made the prompt stop using
+    // this sentence as a worked example, so this is a fresh answer and
+    // not one of the prompt's own lines.)
     const example = "我有时候希望你能多说两句 别总是那么闷";
     expect(
-      selectWordingSuggestions(example, { direct: "我有点闷，希望你多跟我说说话。" }),
+      selectWordingSuggestions(example, { direct: "我有点闷，想跟你多聊几句，可以吗？" }),
     ).toHaveLength(1);
   });
 
@@ -163,8 +165,9 @@ describe("the wording messages", () => {
    * person, the thing it names, one's own part and the apology itself.
    * The prompt asks for that order in so many words, and the floor keeps
    * the shape: the third-round retest's apology returned no suggestion,
-   * and the shape the prompt now asks for is 21 characters — over the
-   * complaint limit of 18 — so an apology gets a little more room.
+   * and the shape the prompt asks for is longer than a complaint — so an
+   * apology's direct and soft versions get more room than a complaint's
+   * (the fourth review raised it again; see the first-call test below).
    */
   it("gives an apology a template that keeps the person and an apology longer", () => {
     const zh = buildWordingMessages("随便", "zh")[0].content;
@@ -181,6 +184,108 @@ describe("the wording messages", () => {
         soft: "那天我说话太重了，不该那样说你妈，对不起。",
       }),
     ).toHaveLength(1);
+  });
+
+  /**
+   * The fourth review's evidence, verbatim: on the final commit one
+   * production call answered with a 22-character direct, a 27-character
+   * soft and a 15-character short for the apology, and the allowance
+   * (1.5× = 21) dropped all three — the person saw nothing and the
+   * requirement is that a *single* call shows something. With the
+   * apology's direct/soft allowance at 2× (28 here), the same answer
+   * shows the two suggestions that keep the person, and the other floors
+   * (no deleted person, no invented content, not the same sentence) are
+   * what decides the rest.
+   */
+  it("shows suggestions for the fourth retest's first answer instead of dropping all three", () => {
+    const apology = "那天我不该那样说你妈 对不起";
+    const firstCall = {
+      direct: "那天我不该那样说你妈，我说话太重了，对不起。",
+      soft: "那天我对你妈说了很重的话，我知道自己做得不对，对不起。",
+      short: "我那天那样说你妈不对，对不起。",
+    };
+    const kept = selectWordingSuggestions(apology, firstCall);
+    expect(kept.length).toBeGreaterThanOrEqual(1);
+    expect(kept.map((entry) => entry.kind)).toEqual(["direct", "soft"]);
+    // Nothing is displayed that lost the person or invented content: the
+    // extra room is about length, not about the floors.
+    for (const entry of kept) {
+      expect(entry.text).toContain("你妈");
+      expect(wordingDropReason(apology, entry.kind, entry.text)).toBeNull();
+    }
+  });
+});
+
+/**
+ * The fourth review found the model replaying the prompt instead of
+ * writing the sentence again: the direct suggestions were the prompt's
+ * own good-direct example word for word. Two things changed: the
+ * prompt's worked examples are no longer any of the sentences this
+ * feature is tested against, and a suggestion that is an example
+ * replayed for *another* sentence is dropped.
+ */
+describe("the prompt's own answers are not suggestions", () => {
+  const retestOne = "我有时候希望你能多说两句 别总是那么闷";
+  const retestTwo = "那天我不该那样说你妈 对不起";
+
+  /** The worked answers the zh prompt carries, good and bad. */
+  const WORKED_ANSWERS_ZH = [
+    "最近找你你总说忙，是不是不愿理我了。",
+    "我知道你最近忙，就是有点想你，有空回我一句就好。",
+    "你总说忙，我有点闷，是不是不想理我了？",
+    "你最近总说忙，我会乱想，是不是不想理我了？",
+    "我有点怕你不想理我了。",
+    "我觉得你根本没在听我说话。",
+    "我有点难过，想让你听我说话。",
+    "上周末说好陪你看展览，我又忘了，对不起，是我没放心上。",
+  ];
+
+  it("no longer works the retest's own sentences", () => {
+    const zh = buildWordingMessages("随便", "zh")[0].content;
+    expect(zh).not.toContain(retestOne);
+    expect(zh).not.toContain(retestTwo);
+    // The general rule still names the kind of word an apology must keep.
+    expect(zh).toContain("你妈");
+  });
+
+  it("says the examples show the shape, not sentences to copy", () => {
+    expect(buildWordingMessages("随便", "zh")[0].content).toContain("不是给你照抄");
+    expect(buildWordingMessages("随便", "en")[0].content).toContain("not sentences to copy");
+  });
+
+  it("drops an example answer replayed for another sentence", () => {
+    const zh = buildWordingMessages("随便", "zh")[0].content;
+    for (const answer of WORKED_ANSWERS_ZH) {
+      // A drift guard: the filter's list is the prompt's list.
+      expect(zh).toContain(answer);
+      expect(wordingDropReason(retestOne, "direct", answer)).toBe("echoes-example");
+    }
+  });
+
+  it("keeps an example's own answer for the sentence it was written for", () => {
+    // The examples still have to survive the floor for their own
+    // sentence — otherwise the prompt teaches a shape the product drops.
+    expect(
+      wordingDropReason(
+        "最近找你你总说忙，是不是不想理我了",
+        "direct",
+        "你总说忙，我有点闷，是不是不想理我了？",
+      ),
+    ).toBeNull();
+    expect(
+      wordingDropReason(
+        "我有时候觉得你根本没在听我说话",
+        "direct",
+        "我有点难过，想让你听我说话。",
+      ),
+    ).toBeNull();
+    expect(
+      wordingDropReason(
+        "上周末说好陪你去看展览，我又忘了 对不起",
+        "soft",
+        "上周末说好陪你看展览，我又忘了，对不起，是我没放心上。",
+      ),
+    ).toBeNull();
   });
 });
 
@@ -449,6 +554,31 @@ describe("the hard part a suggestion may not delete", () => {
     expect(
       wordingDropReason(apology, "soft", "那天我让你妈难堪了，对不起。"),
     ).toBe("invented-content");
+  });
+
+  /**
+   * The fourth retest showed the Chinese numeral check reading the degree
+   * word 「一点」 as the number one and dropping a soft suggestion that
+   * invented nothing: 「我想多了解你一点，你能多跟我说说话吗？」.
+   * 「一点」 is an approximator ("a little"), not a count. A time or a
+   * decimal written with the same character (「一点钟」「一点半」) is
+   * still a number, and inventing one is still dropped.
+   */
+  it("does not read the degree word 「一点」 as an invented number", () => {
+    const soft = "我想多了解你一点，你能多跟我说说话吗？";
+    expect(wordingDropReason(complaint, "soft", soft)).toBeNull();
+    expect(selectWordingSuggestions(complaint, { soft })).toEqual([
+      { kind: "soft", text: soft },
+    ]);
+  });
+
+  it("still reads a time written with the same character as a number", () => {
+    expect(
+      wordingDropReason(complaint, "soft", "明天下午一点半我还在老地方等你"),
+    ).toBe("invented-number");
+    expect(wordingDropReason(complaint, "soft", "明天下午三点我还在老地方等你")).toBe(
+      "invented-number",
+    );
   });
 
   it("drops a short that invents a word the sentence never said", () => {
