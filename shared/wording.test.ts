@@ -135,6 +135,53 @@ describe("the wording messages", () => {
     });
     expect(kept.map((entry) => entry.kind)).toEqual(["direct", "soft", "short"]);
   });
+
+  /**
+   * The third review said the retest's "more direct" was still the same
+   * sentence with its hedging cut out. The prompt now gives the direct
+   * version a required shape — the speaker's own feeling plus the ask,
+   * written out — and shows the trim shape as the bad answer.
+   */
+  it("requires the direct version to rewrite the feeling and the ask, not just cut words", () => {
+    const zh = buildWordingMessages("随便", "zh")[0].content;
+    expect(zh).toContain("只是把原句删掉几个词");
+    expect(zh).toContain("感受要落在自己身上");
+    const en = buildWordingMessages("随便", "en")[0].content;
+    expect(en).toContain("feeling is your own");
+    expect(en).toContain("only delete a few words");
+
+    // The worked direct answer for the third review's sentence must be
+    // one the product can actually display.
+    const example = "我有时候希望你能多说两句 别总是那么闷";
+    expect(
+      selectWordingSuggestions(example, { direct: "我有点闷，希望你多跟我说说话。" }),
+    ).toHaveLength(1);
+  });
+
+  /**
+   * An apology needs more words than a complaint to acknowledge the
+   * person, the thing it names, one's own part and the apology itself.
+   * The prompt asks for that order in so many words, and the floor keeps
+   * the shape: the third-round retest's apology returned no suggestion,
+   * and the shape the prompt now asks for is 21 characters — over the
+   * complaint soft limit of 18 — so an apology gets a little more room.
+   */
+  it("gives an apology a template that keeps the person and an apology longer", () => {
+    const zh = buildWordingMessages("随便", "zh")[0].content;
+    expect(zh).toContain("原句是道歉");
+    expect(zh).toContain("认下那件事");
+    expect(zh).toContain("宁可多几个字");
+    const en = buildWordingMessages("随便", "en")[0].content;
+    expect(en).toContain("apology");
+    expect(en).toContain("a few more characters are fine");
+
+    const apology = "那天我不该那样说你妈 对不起";
+    expect(
+      selectWordingSuggestions(apology, {
+        soft: "那天我说话太重了，不该那样说你妈，对不起。",
+      }),
+    ).toHaveLength(1);
+  });
 });
 
 describe("the suggestions that survive", () => {
@@ -289,6 +336,27 @@ describe("the rewrites that are too close to the sentence", () => {
     expect(result.map((entry) => entry.kind)).toEqual(["direct"]);
   });
 
+  it("drops a 'direct' that is only the sentence with its hedging cut out", () => {
+    // The third-round retest's direct for this sentence was exactly this:
+    // the original with 「有时候」「总是」 removed and nothing rewritten.
+    // Taking the hedging out is not the same as saying it more directly;
+    // the direct version has to be written again, not trimmed.
+    const trim = "我希望你能多说两句，别总那么闷。";
+    expect(wordingDropReason(original, "direct", trim)).toBe("too-close");
+    expect(selectWordingSuggestions(original, { direct: trim })).toEqual([]);
+  });
+
+  it("keeps a 'direct' that rewrites the sentence with the speaker's feeling and the ask", () => {
+    // The shape the prompt now asks for: the feeling is the speaker's
+    // own, the request is still there, and the hedging is gone.
+    const text = "我有点闷，希望你多跟我说说话。";
+    expect(text).not.toContain("有时候");
+    expect(text).toContain("闷");
+    expect(selectWordingSuggestions(original, { direct: text })).toEqual([
+      { kind: "direct", text },
+    ]);
+  });
+
   it("drops a 'short' that is only the original with its opening cut off", () => {
     // R9: 拿掉「我有时候希望」之后，读起来像吩咐.
     const result = selectWordingSuggestions(original, {
@@ -332,6 +400,44 @@ describe("the hard part a suggestion may not delete", () => {
     expect(selectWordingSuggestions(apology, { soft: text })).toEqual([
       { kind: "soft", text },
     ]);
+  });
+
+  /**
+   * The third-round retest's apology returned *no* suggestion at all:
+   * the direct and the short were the sentence again, and the soft line
+   * that kept the person ran over the complaint limit. A soft apology
+   * needs a few more characters than a complaint (acknowledge the thing,
+   * keep the person, still apologize), so the floor allows one for
+   * apologies. The filter must not throw away the only usable line and
+   * leave the person with nothing.
+   */
+  it("keeps at least one suggestion for the apology the floor used to empty", () => {
+    // The direct and the short are the model's real last answer; the
+    // soft one is the shape the new prompt asks for — acknowledge the
+    // thing in the original's own words, then the apology — and it is 21
+    // characters, the apology's soft limit.
+    const raw = {
+      direct: "那天我不该那样说你妈，对不起。",
+      soft: "那天我说话太重了，不该那样说你妈，对不起。",
+      short: "我不该说你妈，对不起。",
+    };
+    const kept = selectWordingSuggestions(apology, raw);
+    expect(kept.length).toBeGreaterThanOrEqual(1);
+    // The suggestion is only usable if it still names the person the
+    // apology was about, and if nothing invented came in with it.
+    expect(kept.every((entry) => entry.text.includes("你妈"))).toBe(true);
+    for (const entry of kept) {
+      expect(wordingDropReason(apology, entry.kind, entry.text)).toBeNull();
+    }
+  });
+
+  it("does not let the longer apology allowance admit invented content", () => {
+    // The extra room is about length, not about a new judgment: 「难堪」
+    // is something the sentence never said, however well it fits the
+    // apology.
+    expect(
+      wordingDropReason(apology, "soft", "那天我让你妈难堪了，对不起。"),
+    ).toBe("invented-content");
   });
 
   it("drops a short that invents a word the sentence never said", () => {

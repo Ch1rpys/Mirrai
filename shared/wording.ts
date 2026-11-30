@@ -178,11 +178,15 @@ function isSubsequence(part: string, whole: string): boolean {
  *   - it is a "short" that is only the original with its opening cut
  *     off. Cutting 「我有时候希望你能」 off reads as an order, which is
  *     what R9 said about the round-one short; a shorter way to say the
- *     sentence has to be written, not amputated.
+ *     sentence has to be written, not amputated;
+ *   - it is the "direct" for a hedged sentence when it is only the
+ *     sentence with pieces deleted. Deleting 「有时候」 is not the same
+ *     as saying it more directly: the third-round retest's direct was
+ *     exactly this trim, and R9 read it as the same sentence, shorter.
  *
- * The last rule does not apply to the other two kinds: dropping the
- * hedging from the front is a legitimate way to be more direct, and
- * the existing suggestions do it.
+ * The last two rules do not apply to the other kinds: dropping the
+ * hedging from the front is a legitimate way to be more direct when the
+ * direct version is written again, and the existing suggestions do it.
  */
 export function isTooCloseToOriginal(
   original: string,
@@ -205,6 +209,26 @@ export function isTooCloseToOriginal(
   }
 
   if (kind === "short" && to.length < from.length && isSubsequence(to, from)) {
+    return true;
+  }
+
+  /**
+   * A direct suggestion for a hedged sentence has to be written again.
+   *
+   * The tempting shortcut is to delete 「有时候」 (or 总是, 可能) and hand
+   * back the original with nothing else changed. R9 read exactly that
+   * and said it was not more direct — it was the same sentence, shorter.
+   * So when the original carries hedging and the suggestion is only the
+   * original with pieces deleted, it is too close. If the speaker's own
+   * feeling or the ask is written out, the suggestion is no longer a
+   * pure deletion and it stands.
+   */
+  if (
+    kind === "direct" &&
+    containsHedge(original) &&
+    to.length < from.length &&
+    isSubsequence(to, from)
+  ) {
     return true;
   }
 
@@ -276,6 +300,36 @@ const EN_HEDGES = [
   "a bit",
   "a little",
 ];
+
+/** Whether the sentence carries hedging at all (C3.6). */
+function containsHedge(text: string): boolean {
+  if (ZH_HEDGES.some((hedge) => text.includes(hedge))) return true;
+  const lowered = text.toLowerCase();
+  return EN_HEDGES.some((hedge) => lowered.includes(hedge));
+}
+
+/**
+ * The words that make a sentence an apology (C3.6).
+ *
+ * An apology needs more words than a complaint: it acknowledges the
+ * thing, keeps the person it was about, says one's own part, and still
+ * apologizes. The third-round retest returned no suggestion for the
+ * apology at all: the direct and the short were the sentence again, and
+ * a soft line that kept the person ran over the complaint limit. So the
+ * soft limit is longer when the original is an apology; the other
+ * floors (keep the named person, add no content) do not move.
+ */
+// i18n:allow-input — apology words read in the person's sentence, not copy.
+const ZH_APOLOGY = ["对不起", "抱歉", "不好意思"];
+
+const EN_APOLOGY = ["sorry", "apolog"];
+
+/** Whether the sentence is an apology. */
+function isApology(text: string): boolean {
+  if (ZH_APOLOGY.some((word) => text.includes(word))) return true;
+  const lowered = text.toLowerCase();
+  return EN_APOLOGY.some((word) => lowered.includes(word));
+}
 
 /**
  * People and pets a sentence can name.
@@ -854,6 +908,12 @@ function keptHedge(original: string, suggestion: string): string | null {
  * The retest also showed the model handing the same line back under two
  * kinds; `kept` is what already survived, so the second copy is not
  * shown twice.
+ *
+ * An apology is the one kind that needs more room for its soft version:
+ * the third-round retest had no apology suggestion at all because the
+ * soft line that kept the person was over the complaint limit, so the
+ * soft limit is 1.5× when the original is an apology while the
+ * person-preservation and no-invention floors stay exactly as they are.
  */
 export function wordingDropReason(
   original: string,
@@ -874,7 +934,9 @@ export function wordingDropReason(
 
   const limit = kind === "short"
     ? Math.floor(lengthOf(source) * 0.8)
-    : Math.floor(lengthOf(source) * 1.3);
+    : kind === "soft" && isApology(source)
+      ? Math.floor(lengthOf(source) * 1.5)
+      : Math.floor(lengthOf(source) * 1.3);
   if (lengthOf(suggestion) > limit) return "longer-than-limit";
 
   const originalNumbers = new Set(numbersIn(source));
