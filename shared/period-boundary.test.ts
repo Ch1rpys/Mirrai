@@ -68,9 +68,17 @@ describe("a date-only memory against a cut behind UTC", () => {
  * and a sentence inside it can be from after the cut. A paragraph
  * cannot be clipped by date, so the personality and the one-line
  * summary are left out of a selected stretch too.
+ *
+ * The same rule covers two other prose surfaces in the prompt path: the
+ * relationship's own name (`relationshipDesc` — 「前女友」 is written
+ * from how the record ended, so it is not known inside a stretch that
+ * ended before it) and the sentences other people described
+ * (`described`).
  */
 describe("a persona selected as of a stretch", () => {
   const persona = {
+    // The relationship's name is distilled prose, not a dated row.
+    relationshipDesc: "前女友",
     togetherTo: "2026-11-20",
     personaData: {
       // i18n:allow-input — the fixture sentences are the persona's own words.
@@ -83,6 +91,13 @@ describe("a persona selected as of a stretch", () => {
       loveLanguage: "共同养猫",
       conflictStyle: "冷战",
       attachmentStyle: "焦虑型",
+      described: [
+        {
+          text: "邻居说她后来养了一只猫。",
+          source: "described",
+          quote: "她后来养了一只猫",
+        },
+      ],
       lifeEvents: [
         {
           title: "领养吨吨",
@@ -104,6 +119,10 @@ describe("a persona selected as of a stretch", () => {
     // cannot tell which sentence in it is from after the stretch.
     expect(data.personality).toBeUndefined();
     expect(data.summary).toBeUndefined();
+    // What other people described is undated prose too.
+    expect(data.described).toBeUndefined();
+    // The relationship's name is distilled from how the record ended.
+    expect(cut.relationshipDesc).toBeNull();
     // The voice is not a fact from after the stretch: it stays.
     expect(data.speakingStyle).toBe("短句");
     expect(data.catchphrases).toEqual(["要得"]);
@@ -123,6 +142,8 @@ describe("a persona selected as of a stretch", () => {
     const data = later.personaData as Record<string, unknown>;
     expect(data.personality).toBeUndefined();
     expect(data.summary).toBeUndefined();
+    expect(data.described).toBeUndefined();
+    expect(later.relationshipDesc).toBeNull();
     // A later cut now knows the dated rows.
     expect(data.lifeEvents).toHaveLength(1);
     expect(later.togetherTo).toBe("2026-11-20");
@@ -137,6 +158,8 @@ describe("a persona selected as of a stretch", () => {
     expect(data.touchingMoments).toContain("领猫");
     expect(data.personality).toContain("吨吨");
     expect(data.summary).toContain("吨吨");
+    expect(data.described).toHaveLength(1);
+    expect(full.relationshipDesc).toBe("前女友");
     expect(full.togetherTo).toBe("2026-11-20");
   });
 });

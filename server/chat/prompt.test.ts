@@ -491,6 +491,66 @@ describe("a stretch of the same person", () => {
     expect(later).toContain("边界之后的事");
   });
 
+  /**
+   * B6.5 — the same class of leak, on the relationship's name.
+   *
+   * `relationshipDesc` is prose the distiller writes from the whole
+   * record: 「前女友」 is only true after the breakup. A stretch that ends
+   * before the breakup still knew the word. It is undated, so a selected
+   * stretch cannot use it; the identity line falls back to the app's
+   * generic word, exactly like the personality fallback.
+   *
+   * i18n:allow-input — the fixture titles are the persona's own words.
+   */
+  it("does not give an earlier stretch the relationship's later name", async () => {
+    const withPeriods = {
+      ...persona,
+      togetherTo: "2022-08-01",
+      personaData: {
+        ...persona.personaData,
+        periods: [
+          { id: "period-1", from: "2022-01-01", to: "2022-06-01" },
+          { id: "period-2", from: "2022-07-01", to: "2023-01-01" },
+        ],
+      },
+    };
+    getRelationshipEvents.mockResolvedValue([
+      { kind: "together", title: "在一起", happenedAt: new Date("2022-02-01T00:00:00Z") },
+      { kind: "breakup", title: "分手了", happenedAt: new Date("2022-08-01T00:00:00Z") },
+    ]);
+    const generic = copy("zh", "prompt.relationshipDefault");
+
+    const earlier = await buildPromptForPersona({
+      persona: withPeriods,
+      userId: 1,
+      locale: "zh",
+      periodId: "period-1",
+    });
+    // The name the relationship carries after the breakup is not known.
+    expect(earlier).not.toContain("前女友");
+    // The identity line gives the app's generic word instead.
+    expect(earlier).toContain(
+      copy("zh", "prompt.identityFacts", { name: persona.name, rel: generic, period: "" }),
+    );
+    // The breakup itself is inside the second stretch, not the first.
+    expect(earlier).not.toContain("你们已经分开了");
+
+    // A later stretch keeps the dated fact that happened inside it…
+    const later = await buildPromptForPersona({
+      persona: withPeriods,
+      userId: 1,
+      locale: "zh",
+      periodId: "period-2",
+    });
+    expect(later).toContain("你们已经分开了");
+    // …and still leaves the undated name out: a paragraph cannot be dated.
+    expect(later).not.toContain("前女友");
+
+    // With no stretch selected the stored identity line is unchanged.
+    const current = await buildPromptForPersona({ persona: withPeriods, userId: 1, locale: "zh" });
+    expect(current).toContain("前女友");
+  });
+
   it("keeps something the persona said out of the anchor block", async () => {
     retrieveMemories.mockResolvedValue([
       {

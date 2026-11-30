@@ -170,10 +170,17 @@ export function eventKnownBy(
  * be from after the cut. Keeping it leaked the cat's name exactly like
  * the memory prose did. Only how the person talks (speaking style,
  * catchphrases, the stored nickname) is safe to keep.
+ *
+ * `described` is someone else telling the persona's story ("邻居说她后来
+ * 养了一只猫"), and a sentence in it can be from after the cut just the
+ * same. In practice a described persona has no records and therefore no
+ * periods, but the boundary must not depend on that: the same rule
+ * applies whenever a stretch is selected.
  */
 const UNDATED_NARRATIVE_FIELDS = [
   "personality",
   "summary",
+  "described",
   "memories",
   "touchingMoments",
   "loveLanguage",
@@ -181,8 +188,22 @@ const UNDATED_NARRATIVE_FIELDS = [
   "attachmentStyle",
 ] as const;
 
+/**
+ * The persona as the selected stretch knew them.
+ *
+ * The dated rows are clipped to the cut. The undated prose — the
+ * distilled self-description, what other people described, and the
+ * relationship's own name — is left out, because a paragraph cannot be
+ * dated: 「前女友」 is only true after the breakup, so a stretch that
+ * ended before it must not call the relationship that. The prompt falls
+ * back to the app's generic word, the same way the deleted personality
+ * falls back to the generic description.
+ *
+ * With no stretch selected the persona is returned untouched.
+ */
 export function personaAsOfPeriod<T extends {
   togetherTo?: string | null;
+  relationshipDesc?: string | null;
   personaData?: unknown;
 }>(
   persona: T,
@@ -210,6 +231,10 @@ export function personaAsOfPeriod<T extends {
   for (const field of UNDATED_NARRATIVE_FIELDS) delete filtered[field];
   return {
     ...persona,
+    // The relationship's name is not known inside a stretch: it is
+    // prose written from how the record ended. The prompt falls back
+    // to the app's generic word.
+    relationshipDesc: null,
     togetherTo: clipTogetherTo(persona.togetherTo, to, timeZone) || null,
     personaData: filtered,
   };
