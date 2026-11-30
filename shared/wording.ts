@@ -226,6 +226,7 @@ export type WordingDropReason =
   | "invented-content"
   | "deleted-hard-element"
   | "kept-hedging"
+  | "duplicate-of-another-kind"
   | "too-close";
 
 /** Whether a character is a Han character. */
@@ -849,17 +850,27 @@ function keptHedge(original: string, suggestion: string): string | null {
  * (「心里话」), may not delete the person or thing it names (「你妈」 in
  * the apology), and a "more direct" suggestion may not keep the
  * hedging it was there to remove (「有时候」).
+ *
+ * The retest also showed the model handing the same line back under two
+ * kinds; `kept` is what already survived, so the second copy is not
+ * shown twice.
  */
 export function wordingDropReason(
   original: string,
   kind: WordingKind,
   text: string,
+  kept: readonly WordingSuggestion[] = [],
 ): WordingDropReason | null {
   const source = original.trim();
   const suggestion = text.trim();
   if (!suggestion) return "empty";
   if (!source) return "identical";
   if (suggestion === source) return "identical";
+
+  const comparable = comparableText(suggestion);
+  if (kept.some((entry) => comparableText(entry.text) === comparable)) {
+    return "duplicate-of-another-kind";
+  }
 
   const limit = kind === "short"
     ? Math.floor(lengthOf(source) * 0.8)
@@ -900,7 +911,7 @@ export function selectWordingSuggestions(
     const text = value.trim();
     if (!text) continue;
 
-    if (wordingDropReason(source, kind, text)) continue;
+    if (wordingDropReason(source, kind, text, out)) continue;
 
     out.push({ kind, text });
   }

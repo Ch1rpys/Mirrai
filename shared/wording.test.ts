@@ -218,6 +218,23 @@ describe("the suggestions that survive", () => {
     expect(result).toHaveLength(1);
   });
 
+  it("drops the same sentence when the model hands it back under a second kind", () => {
+    // The third-round retest had the model return one line as both the
+    // direct and the short version; showing it twice reads like three
+    // ways when there are two. The first kind keeps it, the later one is
+    // dropped.
+    const same = "我想了很久，那天我话说重了。";
+    expect(
+      wordingDropReason(original, "soft", same, [{ kind: "direct", text: same }]),
+    ).toBe("duplicate-of-another-kind");
+    const result = selectWordingSuggestions(original, {
+      direct: same,
+      soft: same,
+      short: "那天是我不对。",
+    });
+    expect(result.map((entry) => entry.kind)).toEqual(["direct", "short"]);
+  });
+
   it("returns nothing when the model answered with nonsense", () => {
     expect(selectWordingSuggestions(original, null)).toEqual([]);
     expect(selectWordingSuggestions(original, "not json")).toEqual([]);
