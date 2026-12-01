@@ -1214,7 +1214,7 @@ REVIEW5「新发现」只记三条边界/形状（原句 1 soft 多出「在一�
 
 **真实测量**：MiniMax `t2a_v2` 546ms/25KB（系统音色）；便利复刻：上传 604ms→`voice_clone` 6387ms→激活合成 1957ms→正式合成 889ms→`delete_voice` 167ms（合计 10.3s；¥9.9 + 约 4 字符费；测试音色已删除）。本机：PyTorch MPS warm 4.05s、5.5–5.9s/句、SIM 0.81–0.87；MLX warm 1.35s、2.13–2.18s/句、SIM 0.87–0.91。
 
-**验证**：``corepack pnpm gate` exit 0、all seven steps passed：802 文件（775 passed | 27 skipped）/ 7665 用例（7519 passed | 146 skipped）、doc-links 118/49；带库测试 38 文件/303 用例/0 跳过；迁移 0089 四步通过（migrate 87 → replay 87 → 回滚 0089 → 装回；`users.voiceConfig` 存在；表 63 / 列 662）`；push/CI：[[R17_PUSH_CI]]。
+**验证**：``corepack pnpm gate` exit 0、all seven steps passed：802 文件（775 passed | 27 skipped）/ 7665 用例（7519 passed | 146 skipped）、doc-links 118/49；带库测试 38 文件/303 用例/0 跳过；迁移 0089 四步通过（migrate 87 → replay 87 → 回滚 0089 → 装回；`users.voiceConfig` 存在；表 63 / 列 662）`；push/CI：push `5cd52a38..0923b4f6`（代码 `2210b84c`、`bf4bead0`、`d3def18a` + 文档 `48a9e618`、`0923b4f6`）；其中 `48a9e618` 的 CI 因 `synth.test.ts` 清理逻辑误删 `/tmp` 失败（已修，`0923b4f6`），修复后全绿：CI 46670984314 ✓、CodeQL 46670984137 ✓、Semgrep 46670984203 ✓。
 
 **剩余**：B7.7 保持 🟡——真实用户外部 voice_id 未验、Windows/Linux 运行时未构建、安装包未打、真人听感未盲评；详见未验证清单。
 
