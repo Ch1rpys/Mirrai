@@ -1207,7 +1207,7 @@ REVIEW5「新发现」只记三条边界/形状（原句 1 soft 多出「在一�
 
 **处理**：实现全部保留（`server/adapter/fusion.ts`、`server/adapter/fusion-provider.ts`、`server/llm/logit-bias.ts`、`server/llm/grammar.ts`、指纹 `never`、provider 能力开关、默认关）与现有测试继续维护；状态改为 ⛔，两个条目从「未验证清单」移出。计数：**✅160 · 🟡13 · ⛔3**（164 条建议：148 ✅ / 13 🟡 / 3 ⛔）。
 
-**验证**：本轮仅文档变更；``corepack pnpm gate` exit 0、all seven steps passed：793 文件（766 passed | 27 skipped）/ 7482 用例（7336 passed | 146 skipped）、doc-links 119/49；本轮仅文档变更（代码与第十五轮相同），带库测试沿用上一轮 31 文件/158 用例/0 跳过`；push 与 CI：[[R16_PUSH_CI]]。
+**验证**：本轮仅文档变更；``corepack pnpm gate` exit 0、all seven steps passed：793 文件（766 passed | 27 skipped）/ 7482 用例（7336 passed | 146 skipped）、doc-links 119/49；本轮仅文档变更（代码与第十五轮相同），带库测试沿用上一轮 31 文件/158 用例/0 跳过`；push 与 CI：push `f860c5e2..c392ade4`（仅文档提交）；CI 46629478375 ✓、CodeQL 46629478405 ✓、Semgrep 46629478286 ✓。
 
 
 ### 2026-12-01 · 第十五轮：第五轮真人复核（C3.6 翻绿；全部可自主验证项收口）
