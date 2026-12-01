@@ -36,6 +36,7 @@ import SafetyTransparency from "@/components/SafetyTransparency";
 import EgressList from "@/components/v6/EgressList";
 import Plugins from "@/components/v6/Plugins";
 import TtsNote from "@/components/v6/TtsNote";
+import VoiceProviderSettings from "@/components/v6/VoiceProviderSettings";
 import PushSettings from "@/components/v6/PushSettings";
 import AppLockSettings from "@/components/v6/AppLockSettings";
 import EncryptionSettings from "@/components/v6/EncryptionSettings";
@@ -625,6 +626,7 @@ function ProfileTab() {
            * voice sends the text to Microsoft, a local one does not.
            */}
           <TtsNote />
+          <VoiceProviderSettings />
         </div>
       </section>
 

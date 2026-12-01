@@ -55,11 +55,14 @@ import { resolveRecordScope } from "@shared/persona-sharing";
 import { mayReachOut } from "@shared/graduation-mode";
 import { copy, localizeScene } from "@shared/copy";
 import { normalizePersonaSettings } from "@shared/persona-settings";
+import { voiceCloneEffective } from "@shared/voice-clone";
 import type { ToolPhoto } from "./persona-tools";
 import { renderRecordContent } from "@shared/records";
 import { pickStickerForTurn } from "./sticker-turn";
 import { pickPhotoForTurn } from "./photo-turn";
 import { makeVoiceNote, pickVoiceNoteForTurn } from "./voice-note";
+import { synthesizeVoiceClone } from "../voice-clone/synth";
+import { estimateSpeechSeconds } from "@shared/voice-stats";
 import { asMaterial } from "../_core/material";
 import { buildPromptBundleForPersona } from "./prompt";
 import { splitBurst } from "./burst";
@@ -189,7 +192,13 @@ export type ChatEvent =
         mediaUrl?: string | null;
       }>;
       /** This reply was sent as a voice note (B7.4). */
-      voice?: { url: string; durationSec: number; content: string };
+      voice?: {
+        url: string;
+        durationSec: number;
+        content: string;
+        source?: "neutral" | "clone";
+        mode?: "local" | "cloud";
+      };
     }
   | {
       /**
@@ -2564,20 +2573,59 @@ async function* runConversationTurn(
    * A voice note is one message, and one voice: the text is not
    * revealed first, and a typo fix has no meaning as audio.
    */
-  let voiceNote: { url: string; durationSec: number } | null = null;
+  let voiceNote: {
+    url: string;
+    durationSec: number;
+    /** Which voice made it; the bubble says so and never claims a real one. */
+    source: "neutral" | "clone";
+    mode?: "local" | "cloud";
+  } | null = null;
   if (voiceNoteDecision) {
     parts = [spoken];
     typoStar = null;
-    voiceNote = await makeVoiceNote({
-      text: spoken,
-      userId,
-      stats: voiceNoteDecision.stats,
-      styleProfile: effectiveStyleProfile(persona),
-      locale,
-    }).catch((error) => {
-      console.warn("[Chat] The voice note could not be made:", error);
-      return null;
-    });
+    /**
+     * A clone is tried first only when the user has one enabled. It is
+     * allowed to fail: the neutral voice is still a voice, and the text
+     * fallback below is still a reply. What must not happen is pretending
+     * the clone spoke when it did not.
+     */
+    const cloneEffect = voiceCloneEffective(
+      settingsForTurn.voiceClone,
+      settingsForTurn.layers.voiceNotes === true,
+    );
+    if (cloneEffect.mode !== "off") {
+      voiceNote = await synthesizeVoiceClone({
+        userId,
+        personaId: persona.id,
+        settings: settingsForTurn,
+        voiceNotesOn: true,
+        text: spoken,
+      })
+        .then((result) => ({
+          url: result.url,
+          durationSec: estimateSpeechSeconds(spoken),
+          source: "clone" as const,
+          mode: result.mode,
+        }))
+        .catch((error) => {
+          console.warn("[Chat] The cloned voice could not speak this turn:", error);
+          return null;
+        });
+    }
+    if (!voiceNote) {
+      voiceNote = await makeVoiceNote({
+        text: spoken,
+        userId,
+        stats: voiceNoteDecision.stats,
+        styleProfile: effectiveStyleProfile(persona),
+        locale,
+      })
+        .then((result) => (result ? { ...result, source: "neutral" as const } : null))
+        .catch((error) => {
+          console.warn("[Chat] The voice note could not be made:", error);
+          return null;
+        });
+    }
   }
 
   if (delayMsForEvent != null) {
@@ -2779,7 +2827,13 @@ async function* runConversationTurn(
       emotionalState: newEmotionalState,
       channel: options.channel ?? "web",
       recalledMemoryIds: recalled.length > 0 ? JSON.stringify(recalled.map((m) => m.id)) : null,
-      metadata: { ...storedTurnMeta, kind: "voice-note" },
+      metadata: {
+        ...storedTurnMeta,
+        kind: "voice-note",
+        ...(voiceNote.source === "clone"
+          ? { voiceSource: "clone", voiceCloneMode: voiceNote.mode ?? null }
+          : { voiceSource: "neutral" }),
+      },
     });
     storedReplies.push({ messageId, text: spoken, typoFix: false });
   } else {

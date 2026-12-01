@@ -33,6 +33,24 @@ let theirsText = 100;
 
 vi.mock("@/lib/trpc", () => ({
   trpc: {
+    voiceClone: {
+      provider: {
+        get: { useQuery: () => ({ data: { configured: false, baseUrl: "api.minimaxi.com/v1" } }) },
+        save: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+        test: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+        delete: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      },
+      status: { useQuery: () => ({ data: undefined }) },
+      candidates: { useQuery: () => ({ data: [] }) },
+      modelDownloadStatus: { useQuery: () => ({ data: { state: "idle" } }) },
+      saveReference: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      setExternalVoice: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      setMode: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      preview: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      uploadReference: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      downloadModel: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      delete: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+    },
     encryption: { status: { useQuery: () => ({ data: { enabled: true } }) } },
     persona: {
       get: { useQuery: () => ({ data: persona, refetch: vi.fn() }) },

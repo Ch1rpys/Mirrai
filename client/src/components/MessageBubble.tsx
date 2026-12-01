@@ -35,6 +35,10 @@ export interface Message {
   messageType?: "text" | "voice" | "image";
   mediaUrl?: string | null;
   mediaDuration?: number | null;
+  /** Which voice spoke this note (B7.7); absent means the neutral voice. */
+  voiceSource?: "clone" | "neutral" | null;
+  /** Which engine made a cloned note, so the label can name it. */
+  voiceCloneMode?: "local" | "cloud" | null;
   emotionalState?: string;
   channel?: string;
   createdAt?: Date;
@@ -676,7 +680,9 @@ export function MessageBubble({
             </>
           )}
           {synthesised && (
-            <p className="text-[11px] text-muted-subtle">{t("chat.synthVoice")}</p>
+            <p className="text-[11px] text-muted-subtle">
+              {msg.voiceSource === "clone" ? t("chat.cloneVoice") : t("chat.synthVoice")}
+            </p>
           )}
         </div>
       );

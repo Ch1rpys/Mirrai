@@ -185,6 +185,7 @@ import { blindRouter } from "./routers-v6/blind";
 import { materialRouter } from "./routers-v6/material";
 import { pushRouter } from "./routers-v6/push";
 import { adapterRouter } from "./routers-v6/adapter";
+import { voiceCloneRouter } from "./routers-v6/voice-clone";
 import { startAdapterServer } from "./adapter/server-manager";
 import { rehearsalRouter } from "./routers-v6/rehearsal";
 import { checkinRouter } from "./routers-v6/checkin";
@@ -8683,6 +8684,7 @@ export const appRouter = router({
   material: materialRouter,
   push: pushRouter,
   adapter: adapterRouter,
+  voiceClone: voiceCloneRouter,
   rehearsal: rehearsalRouter,
   checkin: checkinRouter,
   journal: journalRouter,

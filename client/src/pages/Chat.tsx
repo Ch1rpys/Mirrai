@@ -784,6 +784,8 @@ export default function Chat() {
       id: m.id, role: m.role as "user" | "assistant",
       content: m.content, messageType: m.messageType, mediaUrl: m.mediaUrl, mediaDuration: m.mediaDuration,
       kind: m.metadata?.kind ?? null,
+      voiceSource: m.metadata?.voiceSource ?? null,
+      voiceCloneMode: m.metadata?.voiceCloneMode ?? null,
       emotionalState: m.emotionalState, channel: m.channel, createdAt: m.createdAt,
       origin: originFromHistory(m),
       replyToId: m.replyToId ?? null,
@@ -1116,6 +1118,8 @@ export default function Chat() {
                           mediaUrl: info.voice.url,
                           mediaDuration: info.voice.durationSec,
                           kind: "voice-note",
+                          voiceSource: info.voice.source ?? null,
+                          voiceCloneMode: info.voice.mode ?? null,
                         }
                       : {}),
                   }
@@ -1258,6 +1262,8 @@ export default function Chat() {
                     mediaUrl: result.voice.url,
                     mediaDuration: result.voice.durationSec,
                     kind: "voice-note",
+                    voiceSource: result.voice.source ?? null,
+                    voiceCloneMode: result.voice.mode ?? null,
                   }
                 : {}),
             }
@@ -1522,6 +1528,8 @@ export default function Chat() {
               id: m.id, role: m.role as "user" | "assistant",
               content: m.content, messageType: m.messageType, mediaUrl: m.mediaUrl,
               mediaDuration: m.mediaDuration, kind: m.metadata?.kind ?? null,
+              voiceSource: m.metadata?.voiceSource ?? null,
+              voiceCloneMode: m.metadata?.voiceCloneMode ?? null,
               emotionalState: m.emotionalState,
               channel: m.channel, createdAt: m.createdAt,
             }));

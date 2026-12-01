@@ -26,6 +26,7 @@ import V5FidelityEditors from "@/components/V5FidelityEditors";
 import LexiconEditor from "@/components/v6/LexiconEditor";
 import WorldEditors from "@/components/v6/WorldEditors";
 import PersonaSwitches from "@/components/v6/PersonaSwitches";
+import VoiceClonePanel from "@/components/v6/VoiceClonePanel";
 import StickerLibrary from "@/components/v6/StickerLibrary";
 import AvatarPicker from "@/components/v6/AvatarPicker";
 import SkinPicker from "@/components/v6/SkinPicker";
@@ -601,6 +602,7 @@ export default function PersonaEdit() {
               </span>
             </label>
             <PersonaSwitches personaId={personaId} name={name} />
+            <VoiceClonePanel personaId={personaId} name={name} />
             <PersonaSampling personaId={personaId} />
             <StickerLibrary personaId={personaId} name={name} />
           </div>

@@ -435,6 +435,23 @@ else
   [ -f "$RESOURCES/adapter-runtime/runtime.json" ] || die "The adapter runtime manifest is missing after preparation."
   log "Adapter runtime ready: $(du -sh "$RESOURCES/adapter-runtime" | awk '{print $1}') (signed with the bundle below)."
 fi
+# The local voice runtime (B7.7) is a second, much smaller runtime: the
+# Qwen3-TTS bridge needs a Python with torch, and the model weights are
+# downloaded by the user later. It is skipped together with the adapter
+# runtime and on Intel builds for the same reason: it is an arm64 binary.
+if [ "$SKIP_ADAPTER_RUNTIME" = "1" ]; then
+  log "Skipping the local voice runtime (SKIP_ADAPTER_RUNTIME=1)."
+elif [ "$NODE_ARCH" != "arm64" ]; then
+  log "NOTE: the bundled voice runtime is built for Apple Silicon; this is an ${NODE_ARCH} build, so it is skipped."
+else
+  log "Preparing the local voice runtime (Qwen3-TTS; Python and inference packages are downloaded now)..."
+  node "$PROJECT_DIR/scripts/voice/prepare-runtime.mjs" \
+    --platform darwin-arm64 \
+    --out "$RESOURCES/voice-runtime" \
+    --mirror "$ADAPTER_RUNTIME_MIRROR"
+  [ -f "$RESOURCES/voice-runtime/runtime.json" ] || die "The voice runtime manifest is missing after preparation."
+  log "Voice runtime ready: $(du -sh "$RESOURCES/voice-runtime" | awk '{print $1}') (signed with the bundle below)."
+fi
 
 # ─── Step 6c: sign the bundle ───────────────────────────────────────────────
 #

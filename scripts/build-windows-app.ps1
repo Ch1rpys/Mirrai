@@ -357,6 +357,28 @@ if ($SkipAdapterRuntime) {
         Write-Warning "The adapter runtime is larger than 2.5 GB ($RuntimeGb GB); the ZIP and the installer will be large."
     }
 }
+# The local voice runtime (B7.7): Python + torch + the Qwen3-TTS bridge.
+# The model weights are downloaded from the UI later, so this directory is
+# small enough to ship in the ZIP/installer.
+if (-not $SkipAdapterRuntime) {
+    Log "Preparing the local voice runtime (Qwen3-TTS; Python + inference packages)..."
+    $VoiceRuntimeDir = Join-Path $DistDir "voice-runtime"
+    Push-Location $ProjectDir
+    try {
+        & node "scripts\voice\prepare-runtime.mjs" --platform win32-x64 --out "$VoiceRuntimeDir" --mirror $AdapterRuntimeMirror
+    } finally {
+        Pop-Location
+    }
+    if ($LASTEXITCODE -ne 0) {
+        Die "The local voice runtime could not be prepared. Rerun with -SkipAdapterRuntime to ship without it."
+    }
+    if (-not (Test-Path (Join-Path $VoiceRuntimeDir "runtime.json"))) {
+        Die "The voice runtime was prepared but runtime.json is missing; refusing to package a broken runtime."
+    }
+    $VoiceRuntimeBytes = (Get-ChildItem -Path $VoiceRuntimeDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
+    if (-not $VoiceRuntimeBytes) { $VoiceRuntimeBytes = 0 }
+    Log "Voice runtime: $([math]::Round($VoiceRuntimeBytes / 1GB, 2)) GB (inside the bundle)."
+}
 
 $readme = @"
 Mirrai - AI Digital Persona Platform

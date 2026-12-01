@@ -976,6 +976,7 @@ describe("runConversation", () => {
     expect(done.voice).toEqual({
       url: "/uploads/tts/1/voice.mp3",
       durationSec: 1,
+      source: "neutral",
       content: "在的。",
     });
   });

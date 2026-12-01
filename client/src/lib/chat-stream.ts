@@ -67,7 +67,13 @@ export interface StreamDoneInfo {
     mediaUrl?: string | null;
   }>;
   /** The reply was sent as a voice note (B7.4). */
-  voice?: { url: string; durationSec: number; content: string };
+  voice?: {
+    url: string;
+    durationSec: number;
+    content: string;
+    source?: "neutral" | "clone";
+    mode?: "local" | "cloud";
+  };
 }
 
 export interface StreamChatCallbacks {
