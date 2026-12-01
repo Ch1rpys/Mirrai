@@ -3901,6 +3901,12 @@ export const zhHant = {
     "previewPlaceholder": "輸入一句話試聽",
     "preview": "試聽",
     "delete": "刪除複刻",
+    "clonedOk": "複刻完成（voice_id：{{voiceId}}），已儲存到雲端模式。",
+    "cloneForMe": "讓 Mirrai 幫我複刻（¥9.9）",
+    "cloning": "正在複刻…",
+    "cloneCostConfirmTitle": "雲端複刻會收費",
+    "cloneCostConfirm": "MiniMax 會從你的帳號收取約 ¥9.9 的複刻費，之後合成按字元計費。確定繼續嗎？",
+    "cloneCostConfirmLabel": "繼續複刻",
     "deleted": "已刪除複刻",
     "footer": "複刻只用於這個分身的語音條；音訊不會匯出、不會走微信/飛書等通道。刪除分身或點「刪除複刻」會一併清理。"
   },

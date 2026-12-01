@@ -50,14 +50,13 @@ const MIRRORS = {
   cn: "https://pypi.tuna.tsinghua.edu.cn/simple",
 };
 
-/** The pinned package set the model code was tested with. */
-const PACKAGES = [
-  "qwen-tts==1.0.0",
-  "torch",
-  "soundfile",
-  "numpy<2",
-  "huggingface_hub",
-];
+/** The Python side of each backend: MLX on Apple Silicon, torch elsewhere. */
+const MLX_PACKAGES = ["mlx-audio", "soundfile", "numpy<2", "huggingface_hub"];
+const TORCH_PACKAGES = ["qwen-tts==1.0.0", "torch", "soundfile", "numpy<2", "huggingface_hub"];
+
+function packagesFor(platform) {
+  return platform === "darwin-arm64" ? MLX_PACKAGES : TORCH_PACKAGES;
+}
 
 function parseArgs(argv) {
   const options = { platform: "", out: "", python: "3.12", mirror: "global", dryRun: false, force: false };
@@ -121,7 +120,7 @@ function main() {
     pythonPath,
     "--index-url",
     MIRRORS[options.mirror],
-    ...PACKAGES,
+    ...packagesFor(options.platform),
   ]);
   copyFileSync(BRIDGE_SOURCE, path.join(out, "qwen_tts_bridge.py"));
   writeFileSync(

@@ -5,6 +5,7 @@ import { useLocale } from "@/contexts/LocaleContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 /**
  * The persona's cloned voice (B7.7).
@@ -72,6 +73,14 @@ export default function VoiceClonePanel(props: { personaId: number; name: string
   });
   const startDownload = trpc.voiceClone.downloadModel.useMutation({
     onSuccess: () => toast.success(t("voiceClone.downloadStarted")),
+    onError: (error) => toast.error(error.message),
+  });
+  const confirm = useConfirm();
+  const cloneCloud = trpc.voiceClone.cloneCloud.useMutation({
+    onSuccess: (result) => {
+      toast.success(t("voiceClone.clonedOk", { voiceId: result.voiceId }));
+      refresh();
+    },
     onError: (error) => toast.error(error.message),
   });
   const remove = trpc.voiceClone.delete.useMutation({
@@ -283,6 +292,32 @@ export default function VoiceClonePanel(props: { personaId: number; name: string
           </div>
           {data?.cloud.voiceIdSet && (
             <p className="text-[11px] text-muted-foreground">{t("voiceClone.cloudVoiceSaved")}</p>
+          )}
+          {(selected.length > 0 || uploadKey) && data?.cloud.configured && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={cloneCloud.isPending || !consent}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: t("voiceClone.cloneCostConfirmTitle"),
+                  description: t("voiceClone.cloneCostConfirm"),
+                  confirmLabel: t("voiceClone.cloneCostConfirmLabel"),
+                });
+                if (!ok) return;
+                cloneCloud.mutate({
+                  personaId: props.personaId,
+                  ...(uploadKey
+                    ? { uploadKey, ...(uploadTranscript.trim() ? { uploadTranscript: uploadTranscript.trim() } : {}) }
+                    : { mediaIds: selected }),
+                  consentVersion,
+                  confirmCost: true,
+                });
+              }}
+            >
+              {cloneCloud.isPending ? t("voiceClone.cloning") : t("voiceClone.cloneForMe")}
+            </Button>
           )}
         </div>
       </div>

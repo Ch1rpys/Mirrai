@@ -34,6 +34,7 @@ import {
   resolveVoiceApiKey,
 } from "../voice-clone/cloud/credentials";
 import { MinimaxVoiceError, getVoiceList, deleteVoice } from "../voice-clone/cloud/minimax";
+import { cloneConvenienceVoice } from "../voice-clone/cloud/convenience";
 import {
   deleteVoiceReferenceUploads,
   listVoiceReferences,
@@ -406,6 +407,75 @@ export const voiceCloneRouter = router({
       });
       await setPersonaSettings(input.personaId, ctx.user.id, next);
       return { voiceId };
+    }),
+
+  /**
+   * The optional convenience path: upload the picked clips and clone the
+   * voice here. The caller has already confirmed the one-off fee in the
+   * UI; the server stores the returned id and never repeats the upload.
+   */
+  cloneCloud: protectedProcedure
+    .use(rateLimit(RATE_LIMITS.llmHeavy))
+    .input(
+      z.object({
+        personaId: z.number(),
+        mediaIds: z.array(z.number().int().positive()).max(MAX_REFERENCE_CLIPS).optional(),
+        uploadKey: z.string().max(500).optional(),
+        uploadTranscript: z.string().max(20_000).optional(),
+        consentVersion: z.number().int(),
+        confirmCost: z.literal(true),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      consentOf("cloud", input.consentVersion);
+      const settings = await ownedSettings(ctx, input.personaId);
+      if (!input.mediaIds?.length && !input.uploadKey) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Pick at least one reference clip." });
+      }
+      const credentials = await resolveVoiceApiKey(ctx.user.id);
+      if (!credentials) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Save your MiniMax API key before cloning a voice on the cloud.",
+        });
+      }
+      const previousVoice = settings.voiceClone?.cloud?.voiceId;
+      if (previousVoice) {
+        await deleteVoice({
+          apiKey: credentials.apiKey,
+          baseUrl: credentials.baseUrl,
+          voiceId: previousVoice,
+        }).catch(() => undefined);
+      }
+      let cloned: { voiceId: string; activationMs: number };
+      try {
+        cloned = await cloneConvenienceVoice({
+          userId: ctx.user.id,
+          personaId: input.personaId,
+          ...(input.mediaIds ? { mediaIds: input.mediaIds } : {}),
+          ...(input.uploadKey ? { uploadKey: input.uploadKey } : {}),
+          ...(input.uploadTranscript ? { uploadTranscript: input.uploadTranscript } : {}),
+          apiKey: credentials.apiKey,
+          baseUrl: credentials.baseUrl,
+        });
+      } catch (error) {
+        mapError(error);
+      }
+      const base = settings.voiceClone ?? { mode: "off" as const };
+      const next = settingsWithVoiceClone(settings, {
+        ...base,
+        consentVersion: input.consentVersion,
+        consentAt: new Date().toISOString(),
+        cloud: {
+          voiceId: cloned.voiceId,
+          source: "in_app",
+          status: "ready",
+          clonedAt: new Date().toISOString(),
+          verifiedAt: new Date().toISOString(),
+        },
+      });
+      await setPersonaSettings(input.personaId, ctx.user.id, next);
+      return { voiceId: cloned.voiceId, activationMs: cloned.activationMs };
     }),
 
   /** Starts the model download if the local engine has none yet. */

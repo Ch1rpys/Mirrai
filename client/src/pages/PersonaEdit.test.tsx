@@ -31,6 +31,10 @@ let persona: any;
 /** How many of their text lines the material report currently counts. */
 let theirsText = 100;
 
+vi.mock("@/components/ConfirmDialog", () => ({
+  useConfirm: () => async () => true,
+}));
+
 vi.mock("@/lib/trpc", () => ({
   trpc: {
     voiceClone: {
@@ -49,6 +53,7 @@ vi.mock("@/lib/trpc", () => ({
       preview: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       uploadReference: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       downloadModel: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      cloneCloud: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       delete: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
     },
     encryption: { status: { useQuery: () => ({ data: { enabled: true } }) } },

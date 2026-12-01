@@ -179,6 +179,7 @@ vi.mock("@/lib/trpc", () => ({
       preview: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       uploadReference: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       downloadModel: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      cloneCloud: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
       delete: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
     },
     setup: { useQuery: () => ({ data: { hasLlmProvider: true, hasUserProvider: false } }) },

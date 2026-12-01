@@ -27,17 +27,21 @@ network: the model is loaded from the path Node passes in.
 from __future__ import annotations
 
 import base64
+import glob
 import hashlib
 import io
 import json
 import os
+import shutil
 import sys
+import tempfile
 import traceback
 import wave
 
 MODEL_DIR = sys.argv[1] if len(sys.argv) > 1 else ""
 DEVICE = os.environ.get("MIRRAI_VOICE_DEVICE", "auto")
 MAX_TEXT = int(os.environ.get("MIRRAI_VOICE_MAX_TEXT", "500"))
+BACKEND = os.environ.get("MIRRAI_VOICE_BACKEND", "auto")
 
 
 def _device() -> str:
@@ -186,8 +190,115 @@ class Worker:
         return _write_wav_bytes(wavs[0], sample_rate), int(sample_rate)
 
 
+
+def _mlx_available() -> bool:
+    try:
+        import mlx_audio  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+class MlxWorker:
+    """The same protocol over mlx-audio's Qwen3-TTS port.
+
+    MLX runs on the Apple GPU, where the same model synthesises a short
+    sentence roughly twice as fast as the PyTorch/MPS path. The reference
+    prompt is not reusable through mlx-audio's public API, so the joined
+    reference file is cached on disk and passed on every call; that is
+    still one cheap local read per sentence.
+    """
+
+    def __init__(self, model_dir: str):
+        from mlx_audio.tts.utils import load_model
+
+        if not model_dir or not os.path.isdir(model_dir):
+            raise SystemExit(f"model directory not found: {model_dir}")
+        self.model = load_model(model_dir)
+        self._ref_path = None
+        self._ref_key = None
+        self._work = tempfile.mkdtemp(prefix="mirrai-mlx-voice-")
+
+    def _reference_path(self, refs: list[str], ref_text: str) -> str:
+        digest = hashlib.sha256()
+        for path in refs:
+            with open(path, "rb") as handle:
+                while True:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+        digest.update(b"\x00")
+        digest.update((ref_text or "").encode("utf-8"))
+        key = digest.hexdigest()
+        if self._ref_path and self._ref_key == key:
+            return self._ref_path
+        audio, sample_rate = _concat_refs(refs)
+        target = os.path.join(self._work, "reference.wav")
+        with wave.open(target, "wb") as handle:
+            handle.setnchannels(1)
+            handle.setsampwidth(2)
+            handle.setframerate(int(sample_rate))
+            import numpy as np
+
+            pcm = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+            handle.writeframes(pcm)
+        self._ref_path = target
+        self._ref_key = key
+        return target
+
+    def prepare(self, refs: list[str], ref_text: str) -> None:
+        if not refs:
+            raise ValueError("no reference clips")
+        self._reference_path(refs, ref_text)
+
+    def synth(self, text: str, refs: list[str], ref_text: str, speed: float) -> tuple[bytes, int]:
+        from mlx_audio.tts.generate import generate_audio
+        import soundfile as sf
+
+        if not text:
+            raise ValueError("empty text")
+        ref_path = self._reference_path(refs, ref_text)
+        out_dir = tempfile.mkdtemp(prefix="mirrai-mlx-out-")
+        try:
+            generate_audio(
+                text=text[:MAX_TEXT],
+                model=self.model,
+                ref_audio=ref_path,
+                ref_text=ref_text or None,
+                lang_code="zh",
+                speed=max(0.5, min(2.0, float(speed or 1.0))),
+                output_path=out_dir,
+                file_prefix="out",
+                audio_format="wav",
+                save=True,
+                verbose=False,
+            )
+            files = sorted(glob.glob(os.path.join(out_dir, "out*.wav")))
+            if not files:
+                raise ValueError("the model returned no audio")
+            audio, sample_rate = sf.read(files[-1], dtype="float32", always_2d=False)
+            return _write_wav_bytes(audio, sample_rate), int(sample_rate)
+        finally:
+            shutil.rmtree(out_dir, ignore_errors=True)
+
+
+def _pick_worker(model_dir: str):
+    if BACKEND == "torch":
+        return Worker(model_dir)
+    if BACKEND == "mlx":
+        if not _mlx_available():
+            raise SystemExit("MIRRAI_VOICE_BACKEND=mlx but mlx-audio is not installed")
+        return MlxWorker(model_dir)
+    if _mlx_available() and sys.platform == "darwin":
+        try:
+            return MlxWorker(model_dir)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+    return Worker(model_dir)
+
 def main() -> None:
-    worker = Worker(MODEL_DIR)
+    worker = _pick_worker(MODEL_DIR)
     sys.stdout.write(json.dumps({"id": 0, "ok": True, "ready": True}) + "\n")
     sys.stdout.flush()
     for line in sys.stdin:

@@ -17,6 +17,19 @@ import { readVoiceModel } from "./runtime";
 
 /** The pinned model the local engine runs. */
 export const VOICE_MODEL_REPO = "Qwen/Qwen3-TTS-12Hz-0.6B-Base";
+/**
+ * The MLX conversion used on Apple Silicon.
+ *
+ * The bridge prefers MLX on a Mac (roughly twice as fast as the PyTorch
+ * MPS path); the weights are a converted copy of the same model, so the
+ * download has to fetch the conversion, not the original.
+ */
+export const VOICE_MODEL_REPO_MLX = "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16";
+
+/** The repository to download for a platform, or the original by default. */
+export function voiceModelRepo(platform: string = process.platform): string {
+  return platform === "darwin" ? VOICE_MODEL_REPO_MLX : VOICE_MODEL_REPO;
+}
 
 export interface VoiceModelDownloadStatus {
   state: "idle" | "downloading" | "ready" | "failed";
@@ -59,11 +72,11 @@ export function resetVoiceModelDownloadForTests(): void {
   job = { state: { state: "idle", modelDir: "", error: null, startedAt: null, finishedAt: null }, child: null };
 }
 
-function downloadPython(modelDir: string): string {
+function downloadPython(modelDir: string, platform: string = process.platform): string {
   return [
     "import json, sys",
     "from huggingface_hub import snapshot_download",
-    `snapshot_download(${JSON.stringify(VOICE_MODEL_REPO)}, local_dir=${JSON.stringify(modelDir)}, local_dir_use_symlinks=False)`,
+    `snapshot_download(${JSON.stringify(voiceModelRepo(platform))}, local_dir=${JSON.stringify(modelDir)}, local_dir_use_symlinks=False)`,
     'print("mirrai-voice-model-download-done", flush=True)',
   ].join("\n");
 }

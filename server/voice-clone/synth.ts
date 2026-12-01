@@ -73,10 +73,12 @@ export class VoiceCloneSynthError extends Error {
   }
 }
 
-const TTS_ROOT = path.join(ENV.uploadDir || "./uploads", "tts");
+function ttsRoot(): string {
+  return path.join(ENV.uploadDir || "./uploads", "tts");
+}
 
 function cachePath(userId: number, digest: string, extension: string): string {
-  return path.join(TTS_ROOT, String(userId), `${digest}.${extension}`);
+  return path.join(ttsRoot(), String(userId), `${digest}.${extension}`);
 }
 
 function cacheUrl(userId: number, digest: string, extension: string): string {
@@ -116,7 +118,7 @@ async function storeLocalAudio(
   digest: string,
   wav: Buffer,
 ): Promise<{ path: string; extension: string }> {
-  await mkdir(path.join(TTS_ROOT, String(userId)), { recursive: true, mode: 0o700 });
+  await mkdir(path.join(ttsRoot(), String(userId)), { recursive: true, mode: 0o700 });
   const wavPath = cachePath(userId, digest, "wav");
   await writeFile(wavPath, wav, { mode: 0o600 });
   if (!(await hasFfmpeg())) return { path: wavPath, extension: "wav" };
@@ -135,7 +137,7 @@ async function storeLocalAudio(
 }
 
 async function storeCloudAudio(userId: number, digest: string, mp3: Buffer): Promise<{ path: string; extension: string }> {
-  await mkdir(path.join(TTS_ROOT, String(userId)), { recursive: true, mode: 0o700 });
+  await mkdir(path.join(ttsRoot(), String(userId)), { recursive: true, mode: 0o700 });
   const target = cachePath(userId, digest, "mp3");
   await writeFile(target, mp3, { mode: 0o600 });
   return { path: target, extension: "mp3" };
@@ -285,5 +287,4 @@ export async function synthesizeVoiceClone(
   }
 }
 
-/** Exposed for the preview route and tests: the same cache directory shape. */
-export { TTS_ROOT as VOICE_CLONE_TTS_ROOT };
+
