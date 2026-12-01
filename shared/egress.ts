@@ -298,6 +298,48 @@ export const EGRESS_ITEMS: EgressItem[] = [
     },
   },
   {
+    id: "minimax-voice-tts",
+    side: "server",
+    destination: {
+      zh: "用户自己的 MiniMax 语音合成接口（api.minimaxi.com，用户自填 Key）",
+      en: "The user's own MiniMax speech synthesis endpoint (api.minimaxi.com, with a key the user provides)",
+    },
+    payload: {
+      zh: "要合成的文字与所选音色 voice_id，不发送参考录音",
+      en: "The text to synthesise and the chosen voice_id; the reference recording is not sent",
+    },
+    when: {
+      zh: "用户在“声音复刻”里选择云端 voice_id 并让分身发语音条时",
+      en: "When the user picks a cloud voice_id under voice cloning and has the persona send a voice message",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "不填 Key / 关闭复刻模式 / 用本机模型",
+      en: "Leave the key empty / turn clone mode off / use the local model",
+    },
+  },
+  {
+    id: "minimax-voice-clone",
+    side: "server",
+    destination: {
+      zh: "用户自己的 MiniMax 语音合成接口（api.minimaxi.com，用户自填 Key）",
+      en: "The user's own MiniMax speech synthesis endpoint (api.minimaxi.com, with a key the user provides)",
+    },
+    payload: {
+      zh: "参考录音文件字节（仅在用户点击“让 Mirrai 帮我复刻”时）",
+      en: "The bytes of the reference recording (only when the user presses “let Mirrai clone it for me”)",
+    },
+    when: {
+      zh: "用户明确点击便利复刻并确认费用时",
+      en: "When the user explicitly presses the convenient clone and confirms the cost",
+    },
+    defaultOn: false,
+    offHow: {
+      zh: "不用便利复刻，改为在 MiniMax 控制台自行复刻后只填 voice_id",
+      en: "Do not use the convenient clone; clone it in the MiniMax console and enter only the voice_id",
+    },
+  },
+  {
     id: "channel-wechat-ilink",
     side: "server",
     destination: {

@@ -232,6 +232,7 @@ describe("a scene of the user's own", () => {
         lockSettings: null,
         encryption: null,
         features: null,
+        voiceConfig: null,
     locale: "zh",
         addressStyle: null,
         boundaries: null,

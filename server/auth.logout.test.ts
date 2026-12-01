@@ -31,6 +31,7 @@ function createAuthContext(): { ctx: TrpcContext; clearedCookies: CookieCall[] }
     lockSettings: null,
     encryption: null,
     features: null,
+    voiceConfig: null,
     locale: "zh",
     addressStyle: null,
     boundaries: null,

@@ -83,6 +83,57 @@ describe("persona settings", () => {
     expect(mergePersonaSettings(merged, { adapterVoice: false }).adapterVoice).toBeUndefined();
   });
 
+  it("keeps no voice clone settings by default (B7.7)", () => {
+    // Missing is off: the layer, the model download and the cloud clone
+    // are all opt-in, so nothing about them belongs in the defaults.
+    expect(normalizePersonaSettings(null).voiceClone).toBeUndefined();
+    expect(normalizePersonaSettings({}).voiceClone).toBeUndefined();
+    expect(DEFAULT_PERSONA_SETTINGS).not.toHaveProperty("voiceClone");
+    expect(normalizePersonaSettings({ voiceClone: "local" }).voiceClone).toBeUndefined();
+    expect(normalizePersonaSettings({ voiceClone: null }).voiceClone).toBeUndefined();
+  });
+
+  it("normalises voice clone settings and lets unknown keys go", () => {
+    const settings = normalizePersonaSettings({
+      voiceClone: {
+        mode: "local",
+        consentVersion: 1,
+        reference: { mediaIds: [3, 4], mystery: true },
+        local: { engine: "gpt-sovits-v5", status: "ready", costume: "red" },
+        extra: true,
+      },
+      extra: true,
+    });
+    expect(settings).not.toHaveProperty("extra");
+    expect(settings.voiceClone).toEqual({
+      mode: "local",
+      consentVersion: 1,
+      reference: { mediaIds: [3, 4] },
+      local: { engine: "gpt-sovits-v5", status: "ready" },
+    });
+    // The whole settings object survives a jsonb round trip unchanged.
+    expect(normalizePersonaSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
+  });
+
+  it("merges a voice clone patch without dropping what it did not mention", () => {
+    const current = normalizePersonaSettings({
+      voiceClone: { mode: "local", reference: { mediaIds: [1, 2] } },
+    });
+    const merged = mergePersonaSettings(current, {
+      voiceClone: { mode: "cloud", cloud: { voiceId: "voice-0123456", status: "pending" } },
+    });
+    expect(merged.voiceClone?.mode).toBe("cloud");
+    expect(merged.voiceClone?.reference?.mediaIds).toEqual([1, 2]);
+    expect(merged.voiceClone?.cloud).toEqual({ status: "pending", voiceId: "voice-0123456" });
+    // Arrays replace rather than concatenate.
+    const replaced = mergePersonaSettings(merged, {
+      voiceClone: { reference: { mediaIds: [9] } },
+    });
+    expect(replaced.voiceClone?.reference?.mediaIds).toEqual([9]);
+    // Null clears the whole block, like sampling and the other optional objects.
+    expect(mergePersonaSettings(merged, { voiceClone: null }).voiceClone).toBeUndefined();
+  });
+
   it("asks about the reunion after graduation unless the user turned it off", () => {
     expect(normalizePersonaSettings({}).revisit).toBe(true);
     expect(normalizePersonaSettings({ revisit: false }).revisit).toBe(false);

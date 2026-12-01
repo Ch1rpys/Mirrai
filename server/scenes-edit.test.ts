@@ -63,6 +63,7 @@ function makeCtx(userId = 1): TrpcContext {
     lockSettings: null,
     encryption: null,
     features: null,
+    voiceConfig: null,
       locale: "zh",
       addressStyle: null,
       boundaries: null,

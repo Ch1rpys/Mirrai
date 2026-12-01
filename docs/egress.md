@@ -16,6 +16,8 @@
 | llm-dify | 用户配置的 Dify 地址 | 当前一句用户消息；密钥在请求里 | 这个分身被设成走 Dify 时 | 关 | 设置里不配 Dify | server |
 | llm-xunfei | 讯飞星火 wss://spark-api.xf-yun.com | 对话内容；鉴权写在 WebSocket URL 里 | 这个分身被设成走讯飞时 | 关 | 设置里不配讯飞密钥 | server |
 | tts-edge | 微软 Edge 在线朗读（edge-tts 包连到 Microsoft 的语音服务） | 要读出来的那段文字，以及所选的声音名 | 用户点朗读，TTS_ENABLED 未关，且 TTS_ENGINE 是 edge 时（其他引擎在本机合成） | 开 | 环境变量 TTS_ENABLED=false | server |
+| minimax-voice-tts | 用户自己的 MiniMax 语音合成接口（api.minimaxi.com，用户自填 Key） | 要合成的文字与所选音色 voice_id，不发送参考录音 | 用户在“声音复刻”里选择云端 voice_id 并让分身发语音条时 | 关 | 不填 Key / 关闭复刻模式 / 用本机模型 | server |
+| minimax-voice-clone | 用户自己的 MiniMax 语音合成接口（api.minimaxi.com，用户自填 Key） | 参考录音文件字节（仅在用户点击“让 Mirrai 帮我复刻”时） | 用户明确点击便利复刻并确认费用时 | 关 | 不用便利复刻，改为在 MiniMax 控制台自行复刻后只填 voice_id | server |
 | channel-wechat-ilink | 微信 iLink https://ilinkai.weixin.qq.com（会话里也可能被重定向到别的微信主机） | 登录、收发消息所需的协议字段；不含分身的系统提示词 | 用户在通道里启用微信并完成登录之后 | 关 | 设置 → 通道里停掉微信 | server |
 | channel-feishu | 飞书开放平台（@larksuiteoapi/node-sdk，含 WebSocket 长连接） | 应用凭证，以及这个通道上收发的消息正文 | 用户在通道里启用飞书并填入应用凭证之后 | 关 | 设置 → 通道里停掉飞书 | server |
 | collector-feishu | 飞书开放平台（子进程 feishu_auto_collector.py） | 应用凭证，以及要采集的会话范围 | 用户主动跑飞书采集器时 | 关 | 不要跑采集器；凭证留空它也不会发请求 | server |

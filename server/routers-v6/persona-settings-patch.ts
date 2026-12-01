@@ -5,6 +5,18 @@
  * still fills defaults and clamps after the merge.
  */
 import { z } from "zod";
+import {
+  MAX_REFERENCE_CLIPS,
+  MAX_REFERENCE_SECONDS,
+  VOICE_CLONE_CLOUD_SOURCES,
+  VOICE_CLONE_CLOUD_STATUSES,
+  VOICE_CLONE_ENGINES,
+  VOICE_CLONE_ERROR_MAX_CHARS,
+  VOICE_CLONE_LOCAL_STATUSES,
+  VOICE_CLONE_MODES,
+  VOICE_CLONE_UPLOAD_KEY_MAX_LENGTH,
+  VOICE_CLONE_VOICE_ID_MAX_LENGTH,
+} from "@shared/voice-clone";
 
 const layerPatch = z
   .object({
@@ -141,6 +153,54 @@ export const personaSettingsPatchSchema = z
     letterEmail: z.boolean().optional(),
     revisit: z.boolean().optional(),
     adapterVoice: z.boolean().optional(),
+    /**
+     * Voice cloning (B7.7).
+     *
+     * Every field is optional, and the object is strict: an unknown key
+     * is a client that expects a rule this server does not have. The
+     * server still normalises and clamps after the merge — the limits
+     * here stop an oversized request at the edge.
+     */
+    voiceClone: z
+      .object({
+        mode: z.enum(VOICE_CLONE_MODES).optional(),
+        consentVersion: z.number().int().positive().optional(),
+        consentAt: z.string().optional(),
+        reference: z
+          .object({
+            mediaIds: z
+              .array(z.number().int().positive())
+              .max(MAX_REFERENCE_CLIPS)
+              .optional(),
+            uploadKey: z.string().max(VOICE_CLONE_UPLOAD_KEY_MAX_LENGTH).optional(),
+            seconds: z.number().min(0).max(MAX_REFERENCE_SECONDS).optional(),
+          })
+          .strict()
+          .optional(),
+        local: z
+          .object({
+            engine: z.enum(VOICE_CLONE_ENGINES).optional(),
+            status: z.enum(VOICE_CLONE_LOCAL_STATUSES).optional(),
+            error: z.string().max(VOICE_CLONE_ERROR_MAX_CHARS).optional(),
+            modelVersion: z.string().optional(),
+            trainedAt: z.string().optional(),
+          })
+          .strict()
+          .optional(),
+        cloud: z
+          .object({
+            voiceId: z.string().max(VOICE_CLONE_VOICE_ID_MAX_LENGTH).optional(),
+            source: z.enum(VOICE_CLONE_CLOUD_SOURCES).optional(),
+            status: z.enum(VOICE_CLONE_CLOUD_STATUSES).optional(),
+            error: z.string().max(VOICE_CLONE_ERROR_MAX_CHARS).optional(),
+            clonedAt: z.string().optional(),
+            verifiedAt: z.string().optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .optional(),
     saidItHintShown: z.boolean().optional(),
     consentLink: z
       .object({

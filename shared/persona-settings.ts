@@ -6,6 +6,7 @@
  * every default: layers that do not cost a model call are on, layers
  * that cost money, time, or the network are off.
  */
+import { normalizeVoiceCloneSettings, type VoiceCloneSettings } from "./voice-clone";
 
 export interface PersonaSettings {
   /** Generation layers. Ones that do not cost a model call default true. */
@@ -91,6 +92,15 @@ export interface PersonaSettings {
    * configured model, which still writes the whole reply. Missing means off.
    */
   adapterVoice?: boolean;
+  /**
+   * The voice clone (B7.7), when the user started one.
+   *
+   * Missing means there are no clone settings at all, which is off. The
+   * local way trains on this machine; the cloud way keeps a MiniMax voice
+   * id. Whether it is actually used for a reply — including the consent
+   * check — is decided by `voiceCloneEffective`, not by reading this.
+   */
+  voiceClone?: VoiceCloneSettings;
   saidItHintShown?: boolean;
   consentLink?: { tokenHash: string; expiresAt: string; answeredAt?: string };
   disabledProfiles?: string[];
@@ -403,6 +413,8 @@ export function normalizePersonaSettings(value: unknown): PersonaSettings {
     revisit: asBoolean(source.revisit, true),
   };
   if (source.adapterVoice === true) settings.adapterVoice = true;
+  const voiceClone = normalizeVoiceCloneSettings(source.voiceClone);
+  if (voiceClone) settings.voiceClone = voiceClone;
 
   const sampling = normalizeSampling(source.sampling);
   if (sampling) settings.sampling = sampling;

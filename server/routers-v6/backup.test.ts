@@ -37,6 +37,7 @@ function ctxFor(userId: number, locale: "zh" | "en" = "zh"): TrpcContext {
       lockSettings: null,
       encryption: null,
       features: null,
+      voiceConfig: null,
       createdAt: new Date(),
       updatedAt: new Date(),
       lastSignedIn: new Date(),

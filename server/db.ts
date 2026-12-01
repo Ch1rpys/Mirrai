@@ -418,6 +418,103 @@ export async function updateUserProfile(
   await db.update(users).set(data).where(eq(users.id, id));
 }
 
+/**
+ * The cloud voice-clone credential of one account (B7.7).
+ *
+ * `provider` is `"minimax"` today. `keyEnc` is the API key wrapped by
+ * `encryptSecret`; this module never sees the plaintext, so the caller
+ * encrypts before writing and decrypts when it needs to call MiniMax.
+ * `updatedAt` is when the credential changed, and the two test fields
+ * are the last connection check.
+ */
+export interface UserVoiceConfig {
+  provider?: "minimax";
+  baseUrl?: string;
+  keyEnc?: string;
+  updatedAt?: string;
+  lastTestAt?: string;
+  lastTestOk?: boolean;
+}
+
+function isoStringOrUndefined(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return Number.isFinite(Date.parse(value)) ? value : undefined;
+}
+
+function voiceBaseUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  if (!text || text.length > 500) return undefined;
+  try {
+    const url = new URL(text);
+    return url.protocol === "http:" || url.protocol === "https:" ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Reads the stored jsonb into the complete typed shape.
+ *
+ * Empty means "no cloud voice". A value without a known provider is the
+ * same as no value: a hand-edited column must not make a caller think a
+ * credential exists. Unknown keys are dropped, and a bad timestamp or
+ * URL is dropped rather than repaired — a credentials read must never
+ * fail and must never invent a usable key.
+ */
+function normalizeUserVoiceConfig(value: unknown): UserVoiceConfig {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const raw = value as Record<string, unknown>;
+  if (raw.provider !== "minimax") return {};
+  const config: UserVoiceConfig = { provider: "minimax" };
+  const baseUrl = voiceBaseUrl(raw.baseUrl);
+  if (baseUrl !== undefined) config.baseUrl = baseUrl;
+  const keyEnc = typeof raw.keyEnc === "string" ? raw.keyEnc.trim() : "";
+  if (keyEnc && keyEnc.length <= 4096) config.keyEnc = keyEnc;
+  const updatedAt = isoStringOrUndefined(raw.updatedAt);
+  if (updatedAt !== undefined) config.updatedAt = updatedAt;
+  const lastTestAt = isoStringOrUndefined(raw.lastTestAt);
+  if (lastTestAt !== undefined) config.lastTestAt = lastTestAt;
+  if (typeof raw.lastTestOk === "boolean") config.lastTestOk = raw.lastTestOk;
+  return config;
+}
+
+/** The account's cloud voice credential; empty object when none is set. */
+export async function getUserVoiceConfig(userId: number): Promise<UserVoiceConfig> {
+  const db = await getDb();
+  if (!db) return normalizeUserVoiceConfig(null);
+  const [row] = await db
+    .select({ voiceConfig: users.voiceConfig })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return normalizeUserVoiceConfig(row?.voiceConfig);
+}
+
+/**
+ * Replaces the stored credential. `null` (or an empty value) clears it.
+ *
+ * Replace, not merge: the caller holds the plaintext key only long
+ * enough to wrap it, so the whole small object is written at once. The
+ * wrapped key is encrypted before this call — this module never handles
+ * the plaintext.
+ */
+export async function setUserVoiceConfig(
+  userId: number,
+  value: unknown,
+): Promise<UserVoiceConfig> {
+  const db = await getDb();
+  if (!db) return normalizeUserVoiceConfig(null);
+  return withTransaction(async (tx) => {
+    const next = normalizeUserVoiceConfig(value);
+    await tx
+      .update(users)
+      .set({ voiceConfig: Object.keys(next).length > 0 ? next : null })
+      .where(eq(users.id, userId));
+    return next;
+  });
+}
+
 // ─── The persona reaching out first ─────────────────────────────────────────
 
 /**

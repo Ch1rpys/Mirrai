@@ -177,6 +177,15 @@ export const users = pgTable("users", {
    * whole column empty means nothing has been turned on.
    */
   features: jsonb("features"),
+  /**
+   * The account's cloud voice-clone credential (B7.7).
+   *
+   * `{ provider: "minimax", baseUrl?, keyEnc, updatedAt?, lastTestAt?,
+   * lastTestOk? }`. The key is the user's own and is stored wrapped by
+   * `encryptSecret` in `keyEnc`, never in the clear. Empty means no cloud
+   * voice is configured; the local engines need no account.
+   */
+  voiceConfig: jsonb("voiceConfig"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
