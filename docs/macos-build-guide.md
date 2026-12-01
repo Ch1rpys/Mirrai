@@ -288,6 +288,14 @@ bash build-macos/Mirrai.app/Contents/Resources/start.sh
 - 设置 `SKIP_ADAPTER_RUNTIME=1` 可跳过；Intel Mac 构建会自动跳过（MLX 不适用）。
 - 用户侧的模型仍然要自己下载（发布包不带权重），下载线路在设置 → 本地适配器里选。
 
+## 语音运行时（音色克隆，默认打进 dmg）
+
+B7.7 的本地音色克隆是第二套更小的运行时：Qwen3-TTS 桥接进程需要 Python 与推理包，模型权重由用户启用时在应用里确认后下载。发布构建把它放进 `Contents/Resources/voice-runtime`：
+
+- 构建脚本调用 `node scripts/voice/prepare-runtime.mjs --platform darwin-arm64 --out "$RESOURCES/voice-runtime"`：下载固定版本 uv、装可搬移 Python 3.12、Apple Silicon 装 `mlx-audio` 链（其他平台是 `qwen-tts` + torch）、复制 `qwen_tts_bridge.py` 并写 `runtime.json`。
+- 与适配器运行时同一开关：`SKIP_ADAPTER_RUNTIME=1` 或 Intel 构建时跳过；运行时随 bundle 一起签名。
+- **这条链路没有在本机打过完整 dmg 验证过**（脚本和依赖准备实跑过，安装包未验）；只用云端 MiniMax 的用户不需要这个运行时。
+
 ## 相关文件
 
 | 文件 | 说明 |

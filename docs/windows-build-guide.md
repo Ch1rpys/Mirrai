@@ -238,6 +238,10 @@ GUI 启动器按 UTF-8 解码 stdout，但 PowerShell 5.1 默认写 GBK。**在 
 - 确实要一个不含运行时的包（例如用户全部用云端模型）时加 `-SkipAdapterRuntime`；此时 smoke test 会记录「适配器运行时被跳过」。
 - **注意**：本机没有 Windows 实机，这一节里的构建、PowerShell 语法、smoke test、ZIP64/安装包体积都还没有验证过；只在 macOS 上做了 dry-run、真实 uv 下载与桩编排验证。
 
+## 语音运行时（音色克隆，默认打进一键包）
+
+B7.7 的本地音色克隆是第二套更小的运行时：构建脚本调用 `node scripts/voice/prepare-runtime.mjs --platform win32-x64 --out "$DistDir\voice-runtime"`，准备可搬移 Python 3.12 + `qwen-tts` + torch + `qwen_tts_bridge.py`，并写 `runtime.json`；模型权重由用户启用时在应用里确认后下载。它与适配器运行时用同一个开关（`-SkipAdapterRuntime` 一并跳过），ZIP 与安装包会递归带上它。**Windows 实机没有验证过这条链路的构建与运行**；只用云端 MiniMax 的用户不需要它。
+
 ## 快速更新流程
 
 如果只改了前端/后端代码，不需要完整重新构建：

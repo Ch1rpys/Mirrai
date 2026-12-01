@@ -1,5 +1,7 @@
 请在 /Users/ch1rpy/Desktop/Mirrai 继续一个已经开始的长期任务。
 
+> **已过时（2026-10-27）**：新会话请用 `docs/SESSION-PROMPT.md`（指向 `docs/HANDOFF.md` 与 `docs/exec-v6-progress.md`）；本文件只留作历史。
+
 ## 第一步（必做，别跳）
 读这两个文件，它们是任务的权威上下文：
 1. `docs/HANDOFF.md` —— 施工图：目标、工具链、实机环境、已修好的、还没修的（按优先级排好）、

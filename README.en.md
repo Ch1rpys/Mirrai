@@ -17,7 +17,7 @@
 
 ![Mirrai landing page](docs/images/landing-hero.png)
 
-Mirrai is an open-source, self-hosted AI companion that rebuilds a person's digital persona from real chat history — their tone, their habits, even the moments they go cold. Every byte stays on your machine, 12 LLM providers plug in out of the box, and it ships with something no other companion product has: a **graduation mechanism** — designed not to keep you, but to help you say goodbye.
+Mirrai is an open-source, self-hosted AI companion that rebuilds a person's digital persona from real chat history — their tone, their habits, even the moments they go cold. Your records and uploads stay on your machine, 12 LLM providers plug in out of the box, and it ships with something no other companion product has: a **graduation mechanism** — designed not to keep you, but to help you say goodbye.
 
 > ⚠️ The app UI is Chinese-first: Simplified Chinese, plus a machine-converted Traditional Chinese interface. Full localisation into other languages is on the [roadmap](#roadmap). English-speaking users can still set it up, the landing page is bilingual, and the emotion trigger words have English versions.
 
@@ -48,7 +48,7 @@ Mirrai is an open-source, self-hosted AI companion that rebuilds a person's digi
 
 ## What stage six added
 
-Stage six had two goals: **sound more like them**, and **be useful enough to keep using**. Of the 164 proposals, 148 are implemented and tested, 14 pass every machine check but their effect still needs real records to measure, and two were decided against (B9.2 shallow fusion and B9.3 logit_bias/shape constraints); nothing is left unbuilt. Voice cloning (B7.7) has been reopened by the user (🟡: local Qwen3-TTS zero-shot works, 2.1–2.2 s per sentence on Apple MLX; the cloud voice id and the convenience clone have been exercised for real; still missing a real user-provided external voice id, the Windows/Linux installer and a blind listening review). A 🟡 line means **effect not yet measured on real records**.
+Stage six had two goals: **sound more like them**, and **be useful enough to keep using**. Of the 164 proposals, 148 are implemented and tested, 14 pass every machine check but still need real records, real accounts or devices, or a licensed counsellor to close, and two were decided against (B9.2 shallow fusion and B9.3 logit_bias/shape constraints); nothing is left unbuilt. Voice cloning (B7.7) has been reopened by the user (🟡: local Qwen3-TTS zero-shot works, 2.1–2.2 s per sentence on Apple MLX; the cloud voice id and the convenience clone have been exercised for real; still missing a real user-provided external voice id, the Windows/Linux installer and a blind listening review). A 🟡 line means the machine checks pass, but the real effect or the external-resource acceptance is still pending (the per-item list is in the progress file).
 
 Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md); the per-work-package status table is [`docs/roadmap-v6.md`](docs/roadmap-v6.md).
 
@@ -56,44 +56,52 @@ Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md
 
 - ✅ One record table for every source — uploads, collectors, screenshots, oral accounts, group chats — carrying message kind, original speaker, source file, line number and per-kind metadata (A1–A4); 17 built-in import formats — WeChat (two TXT shapes, CSV, JSON), QQ (TXT, MHT), Telegram, WhatsApp, LINE, KakaoTalk, Instagram/Messenger, Discord, Android SMS, iMessage database, generic line, column mapping, monologue — plus `.zip` archive unpacking, with a wizard that detects the format, asks who is who and previews the counts before writing, and re-imports that only add the new tail (C1.1–C1.3, C1.5). Records from different sources share one timeline and one scene, the upload page lists each record's source, and the same words on two platforms at the same moment are kept as two messages (C1.4).
 - ✅ Stickers, images, voice, video, location, links, transfers, red packets, pats, recalls, calls, files and system messages all enter the table as language-neutral tokens; optional redaction before import, and deleting a source deletes the records it brought in (C1.3, C1.6, C1.7).
-- 🟡 Import paths beyond chat logs: interviews (typed or recorded), diaries and articles, screenshots read into records, video (frames plus transcript), and public posts with their own measured register (C1.8, B7.10–B7.12; effect not yet measured on real records).
+- ✅ Import paths beyond chat logs: interviews (typed or recorded), diaries and articles, screenshots read into records, video (frames plus transcript), and public posts with their own measured register (C1.8, B7.10–B7.12).
 
 **Reading and measuring**
 
 - ✅ Chunked distillation: records are split into chunks, only new chunks are re-run, every conclusion carries the line it came from, and each rebuild keeps a version you can look at and restore (B1.1, B1.3, B1.7–B1.9).
 - ✅ One clarifying question at a time when the records are not enough; a tone fingerprint (endings, particles, laughter, length, emoji, words they never use), fingerprint distance and micro-rules; memories carry entities and an old, barely-mentioned memory is marked "you don't remember it clearly" in the prompt (B1.6, B3.1, B3.2, B6.7, B6.8).
 - 🟡 The quality of the mined candidate rules (B3.5) and of the per-mood imperfection drafts (B3.6): the machine checks pass, but "does this sound like them" needs real records (see the unverified list).
-- 🟡 Measurements taken from the records: acts conditioned on what you did, act clusters, emotional inertia, conflict scripts, triggers, closings, multi-point messages, in-session openers, reply-delay buckets, sleep window, typing rhythm, quirks, double texts, address history, private words, embedding-based exemplar retrieval, people, likes and dislikes, routine and life events, knowledge boundaries, fact checking, and the ledger of things they said (B2.3, B3.3, B3.4, B3.7, B3.8, B4.1–B4.8, B5.3–B5.7, B6.1–B6.6, B6.9; effect not yet measured on real records).
-- 🟡 New ways to measure "does it still sound like them": discriminator AUC, in-app blind sessions, layer-by-layer ablation, drift detection, multi-model auditions, and A/B-chosen rerank weights (B8.1–B8.5, B8.8; effect not yet measured on real records).
+- ✅ Measurements taken from the records: acts conditioned on what you did, act clusters, emotional inertia, conflict scripts, triggers, closings, multi-point messages, in-session openers, reply-delay buckets, sleep window, typing rhythm, quirks, double texts, address history, private words, likes and dislikes, routine and life events, fact checking, and the ledger of things they said (B3.3, B3.4, B3.7, B3.8, B4.1–B4.8, B5.3–B5.7, B6.2, B6.3, B6.5, B6.6, B6.9).
+- 🟡 Exemplar retrieval by embedding (B2.3): machine checks and several real-corpus rounds done, but the two arms flip direction across runs and independent blind judging showed no signal (51.1%); what is missing is a query-rewriting acceptance protocol — see the unverified list.
+- 🟡 The people table (B6.1) and the knowledge-boundary rule table (B6.4): offline defects fixed, but the people layer is neutral under blind judging and the boundary table has no ground truth — see the unverified list.
+- ✅ New ways to measure "does it still sound like them": discriminator AUC, in-app blind sessions, layer-by-layer ablation, drift detection, multi-model auditions, and A/B-chosen rerank weights (B8.1–B8.5, B8.8).
 
 **Generation**
 
 - ✅ One generation path: chat and eval call the same `planTurn` / `executePlan`, eval can switch individual layers off, and a persona with no stage-six data keeps its prompt byte-for-byte identical; any measured layer can be switched off from the inference view, and a message's true record lines can be underlined in chat (P0.3, P0.6, C10.6, C10.7).
-- 🟡 New prompt layers — seeded turns, ritual replies, style samples and drift reminders, act adjacency, act clusters, triggers, closings — and the expensive or unmeasured ways of generating: two-stage (decide the content first, then the voice), like/unlike contrast rewrites, length caps, fingerprint reranking, punctuation projection and cache-friendly prompt layout (B2.1, B2.2, B2.4–B2.7, B2.9, B3.3, B3.4, B4.1, B4.2, B4.5, B4.6; effect not yet measured on real records).
-- 🟡 The persona can call three tools: set a reminder, send a real photo attached to a memory, look up the weather on their side (C9.4; effect not yet measured on real records).
+- ✅ New prompt layers — seeded turns, ritual replies, style samples and drift reminders, act adjacency, act clusters, triggers, closings (B2.1, B2.2, B2.6, B4.1, B4.2, B4.5, B4.6).
+- ✅ Expensive or measured generation paths: two-stage (decide the content first, then the voice), like/unlike contrast rewrites, length caps, fingerprint reranking, punctuation projection and cache-friendly prompt layout (B2.4–B2.7, B2.9, B3.3, B3.4).
+- ✅ The persona can call three tools: set a reminder, send a real photo attached to a memory, look up the weather on their side (C9.4).
 
 **Time and rhythm**
 
 - ✅ A burst of messages is answered once, a later message takes the turn away, a half reply is never stored; time capsules unlock on their day; reminders keep their quiet hours and stop with the taper and the seal (B5.1, C5.3, C6.1, C6.2).
-- 🟡 Replying on their own clock — delay buckets, sleep window, typing indicator, deferred replies, in-session closings, typo fixes / recalls / pats, follow-up lines — and the same rhythm over channels: split bubbles, delayed delivery, one send per message (B5.2–B5.8; effect not yet measured on real records — for the channel half, what is missing is a real WeChat / Feishu account).
+- ✅ Replying on their own clock — delay buckets, sleep window, typing indicator, deferred replies, in-session closings, typo fixes / recalls / pats, follow-up lines (B5.2–B5.7).
+- 🟡 The same rhythm over channels — split bubbles, delayed delivery, one send per message (B5.8): what is missing is a real WeChat / Feishu account.
 
 **Beyond text**
 
-- 🟡 Stickers: the measured probability of a sticker in each mood is used when generating (B7.1; effect not yet measured on real records).
-- 🟡 Voice: imported voice notes become media, optionally transcribed by a local whisper.cpp; real recordings can be played, downloaded and favourited; synthesised voice notes and read-aloud take speed and pauses from the measured prosody, using Edge, local piper or a local HTTP engine (B7.2–B7.6; effect not yet measured on real records).
-- 🟡 Photos: EXIF, a photo timeline, avatars only from real photos, in-browser face clustering; generation can send a real photo attached to the recalled memory (B7.8, B7.9; effect not yet measured on real records).
-- 🟡 Video (frames plus transcript), phone mode (live speech both ways), call-habit profile, three chat skins (B7.10, B7.13–B7.15; effect not yet measured on real records).
+- ✅ Stickers: the measured probability of a sticker in each mood is used when generating (B7.1).
+- ✅ Voice: imported voice notes become media, optionally transcribed by a local whisper.cpp; real recordings can be played, downloaded and favourited; synthesised voice notes and read-aloud take speed and pauses from the measured prosody, using Edge, local piper or a local HTTP engine (B7.2–B7.6).
+- 🟡 Voice cloning (B7.7): sound only, no face; local Qwen3-TTS zero-shot (2.1–2.2 s per sentence on Apple MLX, SIM 0.87–0.91) plus the cloud MiniMax voice id and the convenience clone have been exercised for real, and it only runs when the user turns on voice-note chat, labelled "AI generated · cloned from recordings"; still missing a real user-provided external voice id, the Windows/Linux installer and a blind listening review.
+- ✅ Photos: EXIF, a photo timeline, avatars only from real photos, in-browser face clustering; generation can send a real photo attached to the recalled memory (B7.8, B7.9).
+- ✅ Video (frames plus transcript), call-habit profile, three chat skins (B7.10, B7.13, B7.15).
+- 🟡 Phone mode (live speech both ways; B7.14): the protocol, interruption/hangup and device-side latency are verified; a real microphone and a human listening test are missing.
 
 **Looking back at real records**
 
 - ✅ A record reader with paging, jump-to-line from search or a quote, bookmarks and annotations, sticker rendering and harm-line folding; "did they say this", keyword search, your shared vocabulary, on this day, firsts and lasts (C2.1–C2.3, C2.6, C2.7, C2.10).
-- 🟡 The yearly report and the relationship heart-rate chart (span, active days, longest silence, heat map, yearly frequent words, turning points you confirm or reject), plus the map and songs, the printable manual and semantic recall on top of the search index (C2.4, C2.5, C2.8, C2.9, C8.6, C8.7; effect not yet measured on real records).
+- ✅ The yearly report and the relationship heart-rate chart (span, active days, longest silence, heat map, yearly frequent words, turning points you confirm or reject), the printable manual and semantic recall on top of the search index (C2.4, C2.5, C2.9, C8.6, C8.7).
+- 🟡 The map and songs (C2.8): real tiles and coordinates were checked in a desktop browser and a simulator; a physical phone and a real tile service are not verified yet.
 
 **Bringing it back to the real person — and your side**
 
 - ✅ The exit list: things said only here are collected in one place and you decide whether to say them; "I said it" is recorded, and the system never sends anything (C3.3, C3.5).
-- 🟡 Rehearsal room (only action-level possibilities, no promise-shaped conclusions), role reversal (time-boxed, once a day), wording helper (three rewrites, applied only when you take one), "read this line", the wait gauge (C3.1, C3.2, C3.4, C3.6, C4.4; effect not yet measured on real records).
-- 🟡 The mirror: your side measured and shown only to you; trends and graduation conditions stated without scores; a printable summary for a counsellor or for yourself (C4.1, C4.3, C4.6; effect not yet measured on real records).
+- ✅ Rehearsal room (only action-level possibilities, no promise-shaped conclusions), role reversal (time-boxed, once a day), wording helper (three rewrites, applied only when you take one), "read this line", the wait gauge (C3.1, C3.2, C3.4, C3.6, C4.4).
+- ✅ The mirror: your side measured and shown only to you; trends and graduation conditions stated without scores (C4.1, C4.3).
+- 🟡 A printable summary for a counsellor or for yourself (C4.6): the export/print path and the wording are done; it still needs a licensed counsellor to read it (see the unverified list).
 - ✅ A check-in after a long conversation, your own journal and personal timeline; the "no surveillance" rule is a structural test (C4.2, C4.5, C10.4).
 - ✅ On the meeting day and the day contact resumes, the "things to say when they are back" list is put in front of you — one line, no dialog, no notification (C3.7).
 
@@ -101,16 +109,18 @@ Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md
 
 - ✅ Reunion countdown, their local weather and sunrise/sunset (the city name is sent once, then only coarse coordinates), letter replies by email, a reunion summary, a four-step taper and sealing a persona (name and dates only until the day) (C5.1, C5.2, C5.4–C5.5, C6.1, C6.2).
 - ✅ Three kept quotes and a printable memory book with automatic redaction in the shared version (C6.3, C6.4).
-- 🟡 Finishing an unfinished sentence for you, reading letters side by side, a post-graduation check-in, and four different endings each with its own letter (C6.5, C6.6; effect not yet measured on real records).
+- ✅ Finishing an unfinished sentence for you, reading letters side by side, a post-graduation check-in, and four different endings each with its own letter (C6.5, C6.6).
 - ✅ Family sharing (each member keeps their own side, C7.2); the machine-checked half of Voices (listen, download, favourite, C7.3).
-- 🟡 The model-level effect of the memorial rule (C7.1: no talk of "now", says it is a reconstruction when asked), and real-model extraction from oral accounts, real-recording transcription and the two-account browser path (C7.4) — not yet measured.
+- ✅ The model-level effect of the memorial rule (C7.1: no talk of "now", says it is a reconstruction when asked), and real-model extraction from oral accounts, real-recording transcription and the two-account browser path (C7.4).
 
 **Daily use and safety**
 
 - ✅ A global inbox, complete backup and restore (a backup is required before encryption can be enabled; restore goes into an empty instance only; local folder / WebDAV / S3), app lock (PIN, passkey, idle lock) and encryption at rest for database text; recycle bin with undo, marks / pins / quoted records, one-click diagnostics (19 checks), accessibility settings, Traditional Chinese UI and English emotion trigger words (C8.2–C8.5, C8.10–C8.12, C8.14).
-- 🟡 Web push (notifications while the app is closed), native shells (macOS menu bar, Windows tray, PWA share target, plus thin iPhone and Android clients with APNs/FCM system notifications; the phone shell source is in `mobile/`, and a real build, signing and delivery are not verified yet — see [docs/native-shells.md](docs/native-shells.md)), a cost panel (tokens and spend, with prices you enter), the scene panel (talk inside a stretch of records or one day) (C8.1, C8.8, C8.9, C8.13; effect not yet measured on real records).
+- ✅ Web push (notifications while the app is closed) and the scene panel (talk inside a stretch of records or one day) (C8.1, C8.13).
+- 🟡 A cost panel (tokens and spend, with prices you enter; C8.9): the panel and the usage arithmetic are verified; a real provider bill is still missing.
+- 🟡 Native shells (macOS menu bar, Windows tray, PWA share target, plus thin iPhone and Android clients with APNs/FCM system notifications; the phone shell source is in `mobile/`, and a real build, signing, on-device delivery are not verified yet — see [docs/native-shells.md](docs/native-shells.md)) (C8.8).
 - ✅ Safety and ethics: harm-line detection and filtering, a consent tool (a "no" purges that persona's records and keeps no content), late-night protection (the chat dims and animations stop), the inference view, provenance underlines; the persona's own words never become facts about the real person, and the crisis numbers were checked one by one (A8, A9, C10.1, C10.3, C10.5–C10.7).
-- 🟡 Semantic crisis recognition: indirect wording plus local embedding similarity, alongside the keyword table (C10.2; thresholds measured on the real bge-m3 — 150/150 crisis exemplars heard, 0/164 harmless exemplars wrongly heard at floor 0.72 / margin 0.05 — effect not yet measured on real chat records).
+- ✅ Semantic crisis recognition: indirect wording plus local embedding similarity, alongside the keyword table (C10.2; thresholds measured on the real bge-m3 — 150/150 crisis exemplars heard, 0/164 harmless exemplars wrongly heard at floor 0.72 / margin 0.05).
 
 **Channels and ecosystem**
 
@@ -121,9 +131,9 @@ Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md
 
 **Model layer**
 
-- 🟡 Per-purpose provider roles (classification / planning / reply / rewrite), per-persona sampling, `extraBody`, `--tune` grid search; `logit_bias` to ban words they would never use, and a grammar to cap lines (B2.8, B9.3; effect not yet measured on real records).
-- 🟡 The local adapter and shallow fusion (B9.1, B9.2): the training-data cutter (held-out lines excluded, whole bursts, preference pairs), the training plan and its dependency list, `pnpm adapter` (`status` / `plan` / `export` / `train`), the mlx-lm training config and command generation, the adapter manifest with hashes, inference loading (verified weights, loopback-only service), a default-off model-routing switch (the local adapter answers first when on, and **any failure falls back to the configured model**) and the minimal shallow-fusion rerank (three local candidates, reranked by the persona's own character n-gram; off by default). The recommended runtime is now the **voice-reference mode**, switched on per persona in its settings page (off by default): the local adapter first summarises how they talk from the records (refreshed on the first import and every later append), then writes one tone sample per turn; both go into the system prompt, and **the configured strong model still writes the whole reply**. The reply-replacement mode and shallow fusion stay as documented alternatives. The training packages (`mlx-lm` etc.) are installed with the user's approval in an isolated venv (`~/.mirrai-adapter`) and the whole pipeline was checked end to end with a stub model and a stub training command — but **no model was downloaded, nothing was really trained and there are no weights**; the real records and effect can only be measured on the user's own machine. Picture turns still go to the configured model (the local adapter is text-only and never receives them). Since 2026-11-29, non-Apple platforms use **HF PEFT** (upstream llama.cpp removed `finetune`): the Windows/macOS release packages ship an `adapter-runtime` (pinned uv + Python 3.12.10 + CPU training/inference packages + the training and serving scripts), and Settings gained a **Local adapter** panel with three steps — download a model (mainland-China or global download routes, including the `hf-mirror.com` mirror), train, enable. On an NVIDIA/AMD machine the app can install a CUDA/ROCm PyTorch build into a separate accelerator layer after confirmation, falling back to CPU on failure. Both training and inference use **4-bit QLoRA**: on Windows/Linux bitsandbytes performs the NF4 quantization (CPU and GPU), while Apple Silicon first converts the model with `mlx_lm convert -q` to a 4-bit MLX model; an NVIDIA GPU with 8 GB+ gets Qwen3-4B, while smaller cards, AMD, Intel and CPU-only machines get Qwen3-1.7B. The code, build scripts and unit tests are in place, but **no Windows machine, real model download, real GPU install, real 4-bit training or inference has been verified**; details and the unverified list are in [docs/local-adapter.md](docs/local-adapter.md).
-- ⛔ Shallow fusion (B9.2) and logit_bias/shape constraints (B9.3) were decided against in this stage; voice cloning (B7.7) has been reopened (🟡, sound only, no face). A generated face and an animated avatar are still decided against in this stage.
+- ✅ Per-purpose provider roles (classification / planning / reply / rewrite), per-persona sampling, `extraBody`, `--tune` grid search (B2.8).
+- ✅ The local adapter (B9.1): the training-data cutter (held-out lines excluded, whole bursts, preference pairs), the training plan and its dependency list, `pnpm adapter` (`status` / `plan` / `export` / `train`), the mlx-lm training config and command generation, the adapter manifest with hashes, inference loading (verified weights, loopback-only service), a default-off model-routing switch (the local adapter answers first when on, and **any failure falls back to the configured model**). The recommended runtime is the **voice-reference mode**, switched on per persona in its settings page (off by default): the local adapter first summarises how they talk from the records (refreshed on the first import and every later append), then writes one tone sample per turn; both go into the system prompt, and **the configured strong model still writes the whole reply**. On 2026-11-29 the 1.7B/4B 4-bit QLoRA training and local inference were really run on this machine, and independent blind judging of the voice-reference mode moved it to ✅ (62:34 = 64.6%, p=0.0056). Windows/Linux (HF PEFT), AMD ROCm and real-GPU training are still unverified; details in [docs/local-adapter.md](docs/local-adapter.md).
+- ⛔ Shallow fusion (B9.2) and logit_bias/shape constraints (B9.3) were decided against in this stage (implementations kept, off by default). A generated face and an animated avatar are still decided against in this stage.
 
 ## Quick start
 
@@ -250,6 +260,7 @@ The full list, with longer comments, is in `.env.example`. These are the variabl
 - Only upload chat logs **you have the right to use**; model real people with their consent.
 - Mirrai is **not a replacement for real relationships** — it's a space to finish unfinished conversations. That's why graduation exists.
 - **AI transparency**: by default, a persona admits it's an AI when asked in earnest (set `PERSONA_AI_TRANSPARENCY=false` for full immersion mode).
+- **Your uploads stay on this machine.** Model calls send only what the provider you configured needs; the cloud voice clone uploads reference audio only after you explicitly confirm. The full outbound list is [docs/egress.md](docs/egress.md).
 - **Not a substitute for professional help**. If you're struggling, please talk to a professional.
 
 ### Rate limiting and multiple instances: Redis works out of the box
@@ -307,7 +318,7 @@ an empty database — use `db:push` there.
 - [docs/mcp.md](docs/mcp.md) — the MCP server: setup, five tools, what leaves the machine
 - [docs/plugins.md](docs/plugins.md) — local plugins: the switch, the two plugin shapes, and safety
 - [docs/egress.md](docs/egress.md) — everything the app connects to
-- [docs/open-items.md](docs/open-items.md) — what is still unfinished, why, and how much work it would be
+- [docs/open-items.md](docs/open-items.md) — the 2026-10-25 closure record for what used to be unfinished (all done now; current status in the stage-six progress file)
 - [docs/product-concept.md](docs/product-concept.md) — the product concept and its principles
 - [docs/creation-story.md](docs/creation-story.md) — the story behind it (in Chinese)
 
@@ -336,8 +347,8 @@ an empty database — use `db:push` there.
 - [x] Complete backup / app lock / encryption at rest / recycle bin / diagnostics / accessibility (C8.3–C8.5, C8.10–C8.12, C8.14)
 - [x] Safety and ethics: harm filter, consent tool, late-night protection, inference view, provenance underlines, semantic crisis recognition (C10.1–C10.7; effect partly not yet measured on real records)
 - [x] Channels and ecosystem: Telegram / Discord / Matrix / QQ, OpenAI-compatible endpoint, MCP, CLI, persona bundles, local plugins (C9.1–C9.7; effect partly not yet measured on real records)
-- [x] Model layer: per-purpose roles, sampling, `extraBody`, `logit_bias`, grammar (B2.8, B9.3; effect not yet measured on real records)
-- [x] Local adapter and shallow fusion (B9.1, B9.2; machine-checked and checked end to end with a stub model, **nothing really trained, effect not yet measured**)
+- [x] Model layer: per-purpose roles, sampling, `extraBody` (B2.8); `logit_bias` / grammar were decided against in this stage (B9.3, implementations kept off by default)
+- [x] Local adapter (B9.1; 1.7B/4B 4-bit QLoRA and the voice-reference mode were really run on this machine and blind-judged; Windows/Linux real machines still unverified); shallow fusion (B9.2) was decided against (implementation kept off by default)
 
 ## The story
 
