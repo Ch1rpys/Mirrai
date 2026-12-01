@@ -1194,7 +1194,7 @@ REVIEW4「新发现」同时记录 C6.6 后续缺陷（减法人称翻转、嵌�
 - `a5601c9a`（门禁）：`shared/wording.ts` 的「一」按输入匹配加 `i18n:allow-input` 标记。
 - C4.6 等持证咨询师；材料字数表按 raw 更正（186/215/133/160）。
 
-**验证（收尾后补）**：`corepack pnpm gate` exit 0 —— **793 文件（766 passed | 27 skipped）/ 7482 用例（7336 passed | 146 skipped）**、doc-links 119/48、all seven steps passed；带库测试 **31 文件 / 158 用例 / 0 跳过**（fresh `db:push`）；迁移无新增；`mirrai_v6_testdb` 已 drop，`r11/x111/x112/x121/x122` 保留供第五轮复核复现；本轮真实模型调用 **22 次**（C3.6 11、C6.6 11），另有 0-call 回放/确定性验证。push 与 CI：[[R14_PUSH_CI]]。第五轮复核包：桌面 `Mirrai-review5-2026-12-01/`（C3.6 单次生产调用验证；C6.6 后续缺陷记录；C4.6 等持证者）。
+**验证（收尾后补）**：`corepack pnpm gate` exit 0 —— **793 文件（766 passed | 27 skipped）/ 7482 用例（7336 passed | 146 skipped）**、doc-links 119/48、all seven steps passed；带库测试 **31 文件 / 158 用例 / 0 跳过**（fresh `db:push`）；迁移无新增；`mirrai_v6_testdb` 已 drop，`r11/x111/x112/x121/x122` 保留供第五轮复核复现；本轮真实模型调用 **22 次**（C3.6 11、C6.6 11），另有 0-call 回放/确定性验证。push 与 CI：push `0e52e449..900e5be3`（5 个代码/测试提交 + 1 个文档提交）；CI 46540536891 ✓、CodeQL 46540536773 ✓、Semgrep 46540536532 ✓、Persona structure 46540536534 ✓。第五轮复核包：桌面 `Mirrai-review5-2026-12-01/`（C3.6 单次生产调用验证；C6.6 后续缺陷记录；C4.6 等持证者）。
 
 
 ### 2026-12-01 · 第十三轮：第三轮真人复核（B3.7、C3.2 翻绿）+ 剩余 4 条继续修
