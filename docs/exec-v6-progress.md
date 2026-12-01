@@ -187,7 +187,7 @@ corepack pnpm eval -- --persona <id> --user <id> --audition
 
 ### 六、交接边界
 
-- 分支：2026-11-29 用户要求把 `exec/v6` fast-forward 合并进 `main` 后，工作一直在 `main` 上推进：当前 HEAD `34a86b64`，与 `origin/main` 同步、工作区干净；最近一次推送与 CI/CodeQL/Semgrep 记录见顶部摘要与批次日志。
+- 分支：2026-11-29 用户要求把 `exec/v6` fast-forward 合并进 `main` 后，工作一直在 `main` 上推进：`main` 与 `origin/main` 同步、工作区干净；最近一次功能提交是 `34a86b64`（此后为文档对齐提交，最新 HEAD 以 `git log -1` 为准），推送与 CI/CodeQL/Semgrep 记录见顶部摘要与批次日志。
 - 版本号：`package.json` 的 `version` 仍是 `1.3.0`；没有打新标签。发布说明草稿在 [`releases/v1.4.0-draft.md`](releases/v1.4.0-draft.md)。
 - 文档站：`corepack pnpm docs:build` 只在本地生成静态站点（`docs/.vitepress/dist/`，git-ignored），从未部署。
 - 独立验收：P18.4（独立抽查，从每个工作包随机抽 3 条从头重跑 + 必查清单）**已于 2026-11-27 由另开的、不带实施上下文的验收会话完成**：每包抽 3 条（SHA-256 种子）共 57 条 + 必查 14 条（去重后 66 条）逐条重跑，全部通过；没有条目降级，1 条文档口径观察与 3 条环境/健壮性观察记在批次日志。本阶段 ⬜ 归零。验收发现 4 条低影响跟进项（A1 文档口径、egress 注释误报、空串备份口令、邮件主题换行），同日由实现会话处理：A1 补偏差 605，其余三条带回归测试修复（提交 02b25d6、b5e402d、da7ce1d，偏差 606–608）。（2026-11-27 的全程独立验收已经把 27 条状态改回 ⬜、6 条改为 🟡；它发现的问题与证据见批次日志。）

@@ -19,7 +19,7 @@ Mirrai（「不在身边的时候，TA 还在这里」）：上传聊天记录�
 
 ## 当前状态（2026-12-01）
 
-- `main` HEAD `34a86b64`，与 `origin/main` 同步，工作区干净；CI / CodeQL / Semgrep 全绿（最后一次记录见 `docs/exec-v6-progress.md` 顶部摘要）。
+- `main` 与 `origin/main` 同步，工作区干净；最近一次功能提交是 `34a86b64`（之后是文档对齐提交，最新 HEAD 以 `git log -1` 为准）。CI / CodeQL / Semgrep 在具体提交上的记录见 `docs/exec-v6-progress.md` 顶部摘要与提交记录。
 - 第六阶段 176 行：**✅160 · 🟡14 · ⛔2 · 🔒0 · ⬜0**（164 条建议：148 ✅ / 14 🟡 / 2 ⛔）。**没有剩余工程待办**：所有机器/AI 判官能完成的条目已收口。
 - 14 条 🟡 全部是外部资源/已接受决策项：B2.3、B3.5/B3.6、B5.8、B6.1/B6.4、B7.7、B7.14、C2.8、C4.6、C8.8、C8.9、C9.1、C9.8。逐条缺什么、该跑什么命令、谁来跑，见 `docs/exec-v6-progress.md` 的「未验证清单」。
 - 2 条 ⛔：B9.2 浅融合、B9.3 logit_bias/形状约束。用户 2026-12-01 决定本阶段不做（公开 API 只给 top-k logprobs、无完整 logits/GBNF）；实现保留、默认关。
