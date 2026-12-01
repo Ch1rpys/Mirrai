@@ -233,6 +233,11 @@ export async function synthesizeVoiceClone(
     throw new VoiceCloneSynthError("Too many reference clips are selected.", "no-reference");
   }
 
+  // A work directory this call owns: the prepared WAVs are temporary and
+  // are removed below. Passing it in (rather than letting the reference
+  // module create one) keeps the cleanup to a directory we created — a
+  // path like /tmp must never be removed.
+  const workDir = await mkdtemp(path.join(tmpdir(), "mirrai-voice-synth-"));
   let prepared: PreparedReferenceAudio | null = null;
   let transcripts: string[];
   try {
@@ -241,6 +246,7 @@ export async function synthesizeVoiceClone(
       userId: input.userId,
       ...(mediaIds ? { mediaIds } : { uploadKey: uploadKey! }),
       requireTranscript: true,
+      workDir,
     });
     transcripts = mediaIds ? await referenceTranscripts(input.personaId, input.userId, mediaIds) : [];
     if (prepared.totalSeconds < MIN_REFERENCE_SECONDS) {
@@ -280,10 +286,8 @@ export async function synthesizeVoiceClone(
       "local-error",
     );
   } finally {
-    // The prepared WAVs live in their own temp directory; remove it now
-    // that the worker has read them. (The digest is already computed.)
-    const parent = prepared?.files[0]?.path ? path.dirname(prepared.files[0].path) : "";
-    if (parent && parent.startsWith(tmpdir())) await rm(parent, { recursive: true, force: true });
+    // Only the directory this call created is removed; never its parent.
+    await rm(workDir, { recursive: true, force: true });
   }
 }
 
