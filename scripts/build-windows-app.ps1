@@ -107,19 +107,13 @@ try {
             Remove-Item (Join-Path $ProjectDir "node_modules\.pnpm") -Recurse -Force
         }
     }
-    # Drop packages that are no longer in the dependency tree; pnpm would
-    # otherwise keep them around and they would be shipped inside the bundle.
-    corepack pnpm prune
+    # `pnpm prune` used to run here to drop packages outside the current
+    # dependency tree. It also re-linked node_modules with pnpm's default
+    # isolated layout, recreating the `.pnpm` store whose paths are longer
+    # than Inno Setup can read on Windows. The tree was just installed from
+    # a frozen lockfile, so there is nothing to prune; build it and keep the
+    # hoisted layout the installer can read.
     corepack pnpm build
-    # `pnpm prune` / `pnpm build` can recreate the virtual store after it was
-    # removed above. Remove it last, so the bundle copy is the flat tree
-    # only: its paths are longer than Inno Setup can read on Windows.
-    if (Test-Path (Join-Path $ProjectDir "node_modules\.pnpm")) {
-        cmd /c rmdir /s /q node_modules\.pnpm 2>&1 | Out-Null
-        if (Test-Path (Join-Path $ProjectDir "node_modules\.pnpm")) {
-            Remove-Item (Join-Path $ProjectDir "node_modules\.pnpm") -Recurse -Force
-        }
-    }
 } finally {
     Pop-Location
 }
