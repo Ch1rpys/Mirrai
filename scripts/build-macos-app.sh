@@ -472,10 +472,14 @@ fi
 log "Signing the app bundle..."
 SIGN_IDENTITY=""
 if command -v security >/dev/null 2>&1; then
+  # No Developer ID identity is the normal case on a CI runner, and that
+  # makes `grep` exit 1. Under `set -euo pipefail` that would kill the script
+  # before the ad-hoc fallback below, so treat "no identity" as an empty
+  # result instead.
   SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null \
     | grep -E 'Developer ID Application:' \
     | head -1 \
-    | sed -E 's/.*"(.*)"/\1/')
+    | sed -E 's/.*"(.*)"/\1/' || true)
 fi
 if [ -n "$SIGN_IDENTITY" ]; then
   log "Signing with: $SIGN_IDENTITY"

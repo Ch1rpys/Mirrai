@@ -107,7 +107,14 @@ function main() {
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const python = process.platform === "win32" ? "python.exe" : path.join("bin", "python3");
+  // A uv-created virtualenv puts the interpreter under bin/ on POSIX and
+  // under Scripts/ on Windows. Derive it from the target platform, not the
+  // build host: a Windows release is built on Windows, but the manifest has
+  // to describe the layout the Windows app will find.
+  const python =
+    options.platform === "win32-x64"
+      ? path.join("Scripts", "python.exe")
+      : path.join("bin", "python3");
   const pythonPath = path.join(out, "python", python);
 
   console.log("[voice-runtime] creating the virtualenv…");
