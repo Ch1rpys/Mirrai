@@ -27,8 +27,10 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -107,10 +109,30 @@ function main() {
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
+  // A bundled Python has to be inside the app. A uv-managed interpreter is
+  // normally installed into ~/.local/share/uv, and a virtualenv made from it
+  // symlinks back there — a macOS bundle with such a symlink is rejected by
+  // `codesign --verify --deep`, and the link would break when the app moves
+  // to /Applications. So install the standalone Python under the runtime
+  // directory and point the virtualenv's interpreter at it with a *relative*
+  // symlink.
+  const pythonBase = path.join(out, "python-base");
+  console.log("[voice-runtime] installing a standalone Python…");
+  run("uv", ["python", "install", "--install-dir", pythonBase, options.python]);
+  const cpythonDir = readdirSync(pythonBase)
+    .filter((entry) => entry.startsWith("cpython-"))
+    .sort()[0];
+  if (!cpythonDir) throw new Error(`uv did not install a Python into ${pythonBase}`);
+  const basePython = path.join(
+    pythonBase,
+    cpythonDir,
+    options.platform === "win32-x64" ? "python.exe" : path.join("bin", "python3"),
+  );
+  if (!existsSync(basePython)) throw new Error(`The installed Python is missing: ${basePython}`);
+
   // A uv-created virtualenv puts the interpreter under bin/ on POSIX and
   // under Scripts/ on Windows. Derive it from the target platform, not the
-  // build host: a Windows release is built on Windows, but the manifest has
-  // to describe the layout the Windows app will find.
+  // build host.
   const python =
     options.platform === "win32-x64"
       ? path.join("Scripts", "python.exe")
@@ -118,10 +140,13 @@ function main() {
   const pythonPath = path.join(out, "python", python);
 
   console.log("[voice-runtime] creating the virtualenv…");
-  // `--copies` keeps the interpreter inside the bundle. uv otherwise
-  // symlinks to its managed Python in ~/.local/share/uv, and a macOS bundle
-  // with a symlink out of the app is rejected by `codesign --verify --deep`.
-  run("uv", ["venv", "--python", options.python, "--copies", path.join(out, "python")]);
+  run("uv", ["venv", "--python", basePython, path.join(out, "python")]);
+  if (options.platform !== "win32-x64") {
+    const interpreterLink = path.join(out, "python", "bin", "python");
+    const relativeToBase = path.relative(path.dirname(interpreterLink), basePython);
+    rmSync(interpreterLink, { force: true });
+    symlinkSync(relativeToBase, interpreterLink);
+  }
   console.log("[voice-runtime] installing the inference packages…");
   run("uv", [
     "pip",
