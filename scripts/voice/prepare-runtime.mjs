@@ -55,7 +55,7 @@ const MIRRORS = {
 
 /** The Python side of each backend: MLX on Apple Silicon, torch elsewhere. */
 const MLX_PACKAGES = ["mlx-audio", "soundfile", "numpy<2", "huggingface_hub"];
-const TORCH_PACKAGES = ["qwen-tts==1.0.0", "torch", "soundfile", "numpy<2", "huggingface_hub"];
+const TORCH_PACKAGES = ["qwen-tts==0.1.1", "torch", "soundfile", "numpy<2", "huggingface_hub"];
 
 function packagesFor(platform) {
   return platform === "darwin-arm64" ? MLX_PACKAGES : TORCH_PACKAGES;
@@ -176,7 +176,7 @@ function main() {
         version: RUNTIME_VERSION,
         platform: options.platform,
         pythonRelPath: path.join("python", python).split(path.sep).join("/"),
-        packages: { "qwen-tts": "1.0.0", torch: "unpinned", soundfile: "unpinned" },
+        packages: { "qwen-tts": "0.1.1", torch: "unpinned", soundfile: "unpinned" },
         builtAt: new Date().toISOString(),
       },
       null,

@@ -41,7 +41,7 @@ async function runtimeFixture(): Promise<{
       version: 1,
       platform: process.platform,
       pythonRelPath: "python/bin/python3",
-      packages: { "qwen-tts": "1.0.0" },
+      packages: { "qwen-tts": "0.1.1" },
       builtAt: "2026-12-01T00:00:00.000Z",
     }),
   );
