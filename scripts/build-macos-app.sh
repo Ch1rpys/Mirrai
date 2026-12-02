@@ -456,6 +456,27 @@ else
   log "Voice runtime ready: $(du -sh "$RESOURCES/voice-runtime" | awk '{print $1}') (signed with the bundle below)."
 fi
 
+# ─── Sign the runtime binaries ─────────────────────────────────────────────
+#
+# The Python runtimes are added under Resources after the app's own binaries
+# were signed. `codesign --deep` on the bundle does not reliably cover loose
+# Mach-O files under Resources, and `codesign --verify --deep --strict`
+# rejects an unsigned nested binary. Sign every Mach-O file in these trees
+# first (symlinks are skipped; their targets are signed).
+sign_runtime_tree() {
+  local root="$1"
+  local label="$2"
+  [ -d "$root" ] || return 0
+  log "Signing binaries under ${label}..."
+  while IFS= read -r -d '' f; do
+    file -b "$f" 2>/dev/null | grep -q "Mach-O" || continue
+    codesign --force --sign - "$f" >/dev/null 2>&1 || die "Could not sign $f."
+  done < <(find "$root" -type f -print0)
+}
+
+sign_runtime_tree "$RESOURCES/adapter-runtime" "the local adapter runtime"
+sign_runtime_tree "$RESOURCES/voice-runtime" "the local voice runtime"
+
 # ─── Step 6c: sign the bundle ───────────────────────────────────────────────
 #
 # The bundle itself was not signed — only the binaries inside it were.
