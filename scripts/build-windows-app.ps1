@@ -111,6 +111,15 @@ try {
     # otherwise keep them around and they would be shipped inside the bundle.
     corepack pnpm prune
     corepack pnpm build
+    # `pnpm prune` / `pnpm build` can recreate the virtual store after it was
+    # removed above. Remove it last, so the bundle copy is the flat tree
+    # only: its paths are longer than Inno Setup can read on Windows.
+    if (Test-Path (Join-Path $ProjectDir "node_modules\.pnpm")) {
+        cmd /c rmdir /s /q node_modules\.pnpm 2>&1 | Out-Null
+        if (Test-Path (Join-Path $ProjectDir "node_modules\.pnpm")) {
+            Remove-Item (Join-Path $ProjectDir "node_modules\.pnpm") -Recurse -Force
+        }
+    }
 } finally {
     Pop-Location
 }
