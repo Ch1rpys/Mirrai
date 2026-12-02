@@ -14,7 +14,7 @@
 
 ## 一、这是什么
 
-这一页说明两项可选的本地模型能力（2026-11-28 用户决定要做）：
+这一页说明本地模型相关的两项能力：本地适配器（可用）与浅融合（2026-12-01 决定本阶段不做，实现保留、默认关）：
 
 - **B9.1 本地适配器。** QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`）；其他平台用 **HF PEFT**（torch + transformers + peft）训练、用自带的 `scripts/adapter/serve_peft.py` 推理——原来的 llama.cpp 训练路线已随上游移除 `finetune` 不可用（[be6d7c07d](https://github.com/ggml-org/llama.cpp/commit/be6d7c079173d941b4f784500f9148f46cec2724)，PR #8669）；旧的 `llama.cpp` 引擎只保留读已有清单。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。**两种运行时**：① **语气参考模式**（在分身的设置页打开「让本地适配器只参考语气」，推荐）——本地适配器先从 TA 的记录里总结说话方式（首次导入与每次追加记录时在后台刷新），再在每轮写一条语气示例，两者都放进系统提示词的围栏里，**完整回复仍由设置里的强模型生成**；② **替换模式**（`MIRRAI_ADAPTER_INFERENCE=on`，上一版的最小实现，保留作备选）——这个分身的整个回复由本地适配器模型生成，失败回退原模型。两者默认关、可同时配置但以语气参考模式为准。训练数据本身**只包含文字**（媒体行不进训练，见第五节）。
 - **B9.2 浅融合。** 完整形态是逐 token 的 logits processor：把 TA 自己的字 n-gram 模型接成处理器，在每个 token 上加权。**这需要本地后端交出每个 token 的 logits**。这一版能接的本地服务是 mlx-lm 的 OpenAI 兼容服务器，它只回文本（`mlx_lm/server.py` 的 `/v1/chat/completions` 不回 logits）——所以按用户批准的「混合/重排最小版本」落地：本地模型写几条候选，n-gram 模型重排。逐 token 的纯函数接口（`fusionBias` + `applyFusionBias`）保留并有测试，等一个能导出 logits 的后端时接上即可。

@@ -19,6 +19,8 @@ pnpm db:push
 pnpm dev
 ```
 
+> Node 24 自带 corepack。如果 `pnpm` 不在 PATH 里，把上面的 `pnpm` 命令换成 `corepack pnpm`（例如 `corepack pnpm install`）。
+
 ## 提交 Pull Request
 
 1. 从 `main` 创建功能分支：`git checkout -b feat/your-feature`
