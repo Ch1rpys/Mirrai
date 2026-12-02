@@ -32,5 +32,5 @@ Mirrai（「不在身边的时候，TA 还在这里」）：上传聊天记录�
 - **禁止** `git checkout -- .` / `git restore .`；只能对单个文件 `git checkout HEAD -- <file>`。
 - 改了代码跑 `corepack pnpm gate`；改了数据库按「迁移四步 + 带库测试」复验；改了文档跑 `node scripts/check-doc-links.mjs`。
 - 诚实：没验证的写「未验证」，不声称已上线/已修复；「已上线」需要部署或线上证据（本项目的文档站只在本地构建，从未部署）。
-- 只读文档，不要编辑：`docs/exec-v6.md`（施工手册）、`docs/exec-v6-acceptance-2026-11-27.md`（验收报告）、`docs/ideas-v6.md`（建议池）。
+- 三份定稿文档默认只读：`docs/exec-v6.md`（施工手册）、`docs/exec-v6-acceptance-2026-11-27.md`（验收报告）、`docs/ideas-v6.md`（建议池）。2026-12-02 用户批准做过一次性状态同步（B7.7 重开、B9 状态），之后仍按只读处理，要改先问。
 - 交接入口：`docs/HANDOFF.md`；状态源：`docs/exec-v6-progress.md`；工作包视图：`docs/roadmap-v6.md`；实机验证环境与命令在 `docs/HANDOFF.md`。

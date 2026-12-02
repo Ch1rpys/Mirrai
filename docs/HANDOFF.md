@@ -7,7 +7,7 @@
 > | 当前状态、逐条未验证清单、每轮证据、偏差表 | [`exec-v6-progress.md`](exec-v6-progress.md) |
 > | 按 19 个工作包整理的状态表 | [`roadmap-v6.md`](roadmap-v6.md) |
 > | Round 1 全量审计与修复存档（2026-10 月，历史） | [`AGENT-MISSION.md`](AGENT-MISSION.md) |
-> | 施工手册 / 独立验收报告 / 建议池（用户定稿，只读） | [`exec-v6.md`](exec-v6.md) · [`exec-v6-acceptance-2026-11-27.md`](exec-v6-acceptance-2026-11-27.md) · [`ideas-v6.md`](ideas-v6.md) |
+> | 施工手册 / 独立验收报告 / 建议池（用户定稿；2026-12-02 经批准做过一次状态同步，之后仍只读） | [`exec-v6.md`](exec-v6.md) · [`exec-v6-acceptance-2026-11-27.md`](exec-v6-acceptance-2026-11-27.md) · [`ideas-v6.md`](ideas-v6.md) |
 
 ## 一、你的任务（用户原话，逐字）
 
@@ -24,7 +24,7 @@
 - **14 条 🟡 全部是外部资源/已接受决策项**：B2.3、B3.5/B3.6、B5.8、B6.1/B6.4、B7.7、B7.14、C2.8、C4.6、C8.8、C8.9、C9.1、C9.8。每条缺什么、该跑什么命令、谁来跑，见进度文件「未验证清单（2026-12-01 第十七轮后）」。
 - **2 条 ⛔**：B9.2 浅融合、B9.3 logit_bias/形状约束。用户 2026-12-01 决定本阶段不做（公开 API 只给 top-k logprobs、无完整 logits/GBNF，目标用户几乎都用大模型 API）；实现保留、默认关、测试继续维护。
 - **B7.7 音色克隆**（用户 2026-12-01 重开；只克隆声音、不做脸）：本机 Qwen3-TTS 0.6B 零样本（Apple MLX 2.13–2.18 秒/句、SIM 0.87–0.91；其他平台 PyTorch 兜底）+ 云端 MiniMax（默认外部 voice_id、参考音不经 Mirrai；便利复刻真跑通 10.3s、¥9.9、测试音色已删）。只在用户打开「发语音条聊天」时使用，气泡标注「AI 合成 · 复刻自录音」。仍缺：真实用户外部 voice_id、Windows/Linux 运行时与安装包、真人盲评。
-- 最近一次机器验证（2026-12-01，文档对齐后重跑）：`corepack pnpm gate` exit 0 / 七步全过 / 802 文件（775 passed | 27 skipped）/ 7665 用例（7519 passed | 146 skipped）/ doc-links 129/49（第十七轮时为 118/49，本轮文档增补链接后重跑）；带库测试 38 文件 / 303 用例 / 0 跳过；迁移 0089（journal 87、表 63 / 列 662，迁移 / replay / 回滚 0089 / 装回四步通过）。
+- 最近一次机器验证（2026-12-01/02，文档对齐与定稿文档状态同步后重跑）：`corepack pnpm gate` exit 0 / 七步全过 / 802 文件（775 passed | 27 skipped）/ 7665 用例（7519 passed | 146 skipped）/ doc-links 133/49（第十七轮时为 118/49，之后的文档整理增补链接后重跑）；带库测试 38 文件 / 303 用例 / 0 跳过；迁移 0089（journal 87、表 63 / 列 662，迁移 / replay / 回滚 0089 / 装回四步通过）。
 
 
 ## 三、实机验证环境（改完服务端要重启再验）
@@ -68,7 +68,7 @@ nohup node dist/index.js > /tmp/mirrai_server.log 2>&1 &
 | **禁止** `git checkout -- .` / `git restore .` | 会把整个工作区还原掉；只允许针对单个文件 `git checkout HEAD -- <file>` |
 | 诚实 | 不许假装修好了；修不好就写「已知未修 + 原因」，没验证的写「未验证」 |
 | 必须验证 | 改代码跑 `corepack pnpm gate`；改 DB 跑「迁移四步 + 带库测试」；改文档跑 `node scripts/check-doc-links.mjs` |
-| 只读文档 | `docs/exec-v6.md`、`docs/exec-v6-acceptance-2026-11-27.md`、`docs/ideas-v6.md` 是用户定稿输入，**不要编辑** |
+| 只读文档 | `docs/exec-v6.md`、`docs/exec-v6-acceptance-2026-11-27.md`、`docs/ideas-v6.md` 是用户定稿输入，默认**不要编辑**；2026-12-02 用户批准过一次状态同步，之后仍要改先问 |
 | 不声称上线 | 文档站只在本地构建、从未部署；「已上线」要有部署或线上证据 |
 | 子代理 | 可以开；卡住不动的要主动停掉，否则占资源 |
 
