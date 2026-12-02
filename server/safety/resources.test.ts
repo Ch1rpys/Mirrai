@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { DEFAULT_CRISIS_RESOURCES, getCrisisResources } from "./resources";
 
 /** The date that used to mean "nobody has looked yet". */
@@ -9,8 +7,8 @@ const PLACEHOLDER_VERIFIED = "2026-01-01";
 /**
  * Entries that could not be confirmed against an operator page.
  *
- * The test does not fail them. It does fail if this list and the
- * unverified section of the progress file disagree.
+ * The test does not fail them; it only requires that each one carries a
+ * short, non-empty reason for staying unverified.
  */
 export const KNOWN_UNVERIFIED: Array<{ id: string; reason: string }> = [];
 
@@ -115,21 +113,4 @@ describe("the crisis resources", () => {
     }
   });
 
-  it("lists the same unverified ids as the progress file", () => {
-    const progress = readFileSync(
-      path.resolve(__dirname, "../../docs/exec-v6-progress.md"),
-      "utf-8",
-    );
-    const section = progress.split("## 未验证清单")[1]?.split("## ")[0] ?? "";
-    const a9Rows = section
-      .split("\n")
-      .filter((line) => /^\| A9 \|/.test(line));
-    const listedIds = a9Rows.map((line) => {
-      const match = line.match(/`([a-z0-9-]+)`/);
-      return match?.[1] ?? line;
-    });
-    expect(listedIds.sort()).toEqual(
-      KNOWN_UNVERIFIED.map((row) => row.id).sort(),
-    );
-  });
 });

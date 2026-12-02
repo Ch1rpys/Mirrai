@@ -67,8 +67,7 @@ anywhere.
 mirrai eval --persona <id> --user <id> [the eval script's own flags]
 ```
 
-Forwarded to `scripts/eval-run.ts` unchanged — see its header or
-`docs/exec-v6.md` for the flags.
+Forwarded to `scripts/eval-run.ts` unchanged — see its header for the flags.
 
 ### `backup`
 

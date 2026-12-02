@@ -32,8 +32,7 @@ name: Persona structure
 #
 #     pnpm eval -- --persona 1 --user 1 --compare
 #
-# and its numbers are written into docs/eval/baseline.md for a human to
-# read.
+# and its numbers are recorded for a human to read.
 on:
   pull_request:
     paths:

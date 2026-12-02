@@ -4,8 +4,7 @@
  *
  * Typecheck, the full test suite, the copy audit, the fidelity structure
  * gate, the client build, the server bundle, and the documentation links.
- * Each step is the same `node` invocation as docs/exec-v6.md §2.1 (the
- * doc-links step is WP18's P18.1). None of them go through a shell.
+ * Each step is a plain `node` invocation; none of them go through a shell.
  *
  * `--fast` skips the two builds, for mid-work checks. A commit still
  * needs the full run.

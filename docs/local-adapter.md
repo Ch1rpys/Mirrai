@@ -14,7 +14,7 @@
 
 ## 一、这是什么
 
-来自 `ideas-v6.md` 的两条建议（v5 起一直 🔒，2026-11-28 用户决定要做）：
+这一页说明两项可选的本地模型能力（2026-11-28 用户决定要做）：
 
 - **B9.1 本地适配器。** QLoRA：Apple Silicon 上用 [MLX](https://github.com/ml-explore/mlx)（`mlx-lm`）；其他平台用 **HF PEFT**（torch + transformers + peft）训练、用自带的 `scripts/adapter/serve_peft.py` 推理——原来的 llama.cpp 训练路线已随上游移除 `finetune` 不可用（[be6d7c07d](https://github.com/ggml-org/llama.cpp/commit/be6d7c079173d941b4f784500f9148f46cec2724)，PR #8669）；旧的 `llama.cpp` 引擎只保留读已有清单。训练对是「上下文窗口 → TA 的整段连发」，留出句不进训练，B2.5 的负例对做对比。它和 B2.4 配合：强模型管内容，适配器只管声音。落点：`server/adapter/`。**两种运行时**：① **语气参考模式**（在分身的设置页打开「让本地适配器只参考语气」，推荐）——本地适配器先从 TA 的记录里总结说话方式（首次导入与每次追加记录时在后台刷新），再在每轮写一条语气示例，两者都放进系统提示词的围栏里，**完整回复仍由设置里的强模型生成**；② **替换模式**（`MIRRAI_ADAPTER_INFERENCE=on`，上一版的最小实现，保留作备选）——这个分身的整个回复由本地适配器模型生成，失败回退原模型。两者默认关、可同时配置但以语气参考模式为准。训练数据本身**只包含文字**（媒体行不进训练，见第五节）。
 - **B9.2 浅融合。** 完整形态是逐 token 的 logits processor：把 TA 自己的字 n-gram 模型接成处理器，在每个 token 上加权。**这需要本地后端交出每个 token 的 logits**。这一版能接的本地服务是 mlx-lm 的 OpenAI 兼容服务器，它只回文本（`mlx_lm/server.py` 的 `/v1/chat/completions` 不回 logits）——所以按用户批准的「混合/重排最小版本」落地：本地模型写几条候选，n-gram 模型重排。逐 token 的纯函数接口（`fusionBias` + `applyFusionBias`）保留并有测试，等一个能导出 logits 的后端时接上即可。
@@ -81,7 +81,7 @@ adapter-runtime/
 
 `client/src/components/v6/AdapterSettings.tsx` 挂在「设置 → 本地适配器」，对应 `server/routers-v6/adapter.ts`：
 
-1. **下载模型**：按硬件自动选**两个固定档之一**——8 GB 以上显存的 NVIDIA 与 Apple Silicon ≥16 GB 用 **`Qwen/Qwen3-4B-Instruct-2507`**（约 8.06 GB），小于 8 GB 的显卡、AMD、Intel 和纯 CPU 用 **`Qwen/Qwen3-1.7B`**（约 4.08 GB）；两者都 Apache-2.0、revision 固定、纯文本 `Qwen3ForCausalLM`。**训练与推理都使用 4-bit QLoRA**：Windows/Linux 由 bitsandbytes 在加载时做 NF4 量化，Apple Silicon 先用 `mlx_lm convert -q --q-bits 4` 转成 4-bit MLX 模型再训练/推理。目录表、官方地址、`hf-mirror.com` 镜像与 ModelScope 备用页在 `server/adapter/model-registry.ts`；显存估算、档位规则、为什么不是 Qwen3.5/14B、下载询问流程与进度条设计见 [本地适配器模型设计](local-adapter-model.md)。模型目录在数据根 `models/<id>/`。下载器是 Node 实现（`server/adapter/model-download.ts`）：按 region 选 Hugging Face 官方或 `hf-mirror.com`，逐文件下载、`Range` 断点续传、LFS SHA-256 校验、`.part` 清理，完成才写 `model.json`；只下载、不上传，不发送任何记录。打开设置页时若没有模型会自动弹出确认框（显示体积、许可证、来源、磁盘空间），用户确认后显示总进度条（字节/百分比/速度/预计剩余），可取消并续传。
+1. **下载模型**：按硬件自动选**两个固定档之一**——8 GB 以上显存的 NVIDIA 与 Apple Silicon ≥16 GB 用 **`Qwen/Qwen3-4B-Instruct-2507`**（约 8.06 GB），小于 8 GB 的显卡、AMD、Intel 和纯 CPU 用 **`Qwen/Qwen3-1.7B`**（约 4.08 GB）；两者都 Apache-2.0、revision 固定、纯文本 `Qwen3ForCausalLM`。**训练与推理都使用 4-bit QLoRA**：Windows/Linux 由 bitsandbytes 在加载时做 NF4 量化，Apple Silicon 先用 `mlx_lm convert -q --q-bits 4` 转成 4-bit MLX 模型再训练/推理。目录表、官方地址、`hf-mirror.com` 镜像与 ModelScope 备用页在 `server/adapter/model-registry.ts`；显存估算、档位规则与「为什么不是 Qwen3.5/14B」的理由见 `server/adapter/model-registry.ts` 和设置页文案。模型目录在数据根 `models/<id>/`。下载器是 Node 实现（`server/adapter/model-download.ts`）：按 region 选 Hugging Face 官方或 `hf-mirror.com`，逐文件下载、`Range` 断点续传、LFS SHA-256 校验、`.part` 清理，完成才写 `model.json`；只下载、不上传，不发送任何记录。打开设置页时若没有模型会自动弹出确认框（显示体积、许可证、来源、磁盘空间），用户确认后显示总进度条（字节/百分比/速度/预计剩余），可取消并续传。
 2. **训练**：用户选分身，确认后写 `approval.json`（记录 engine/modelId/时间），后台 job 调 `trainAdapterForPersona`：确认批准 →（MLX 路线先做一次 4-bit 转换）→ 读记录切训练集 → 在 `adapter-work/<personaId>/` 写 JSONL 与 4-bit QLoRA 配置（NF4、双量化、compute dtype 自动）→ 用随包 Python 跑训练、逐行解析进度 → 成功后把权重与 `adapter.json` 放进数据目录；**训练集在 finally 里删除**，取消/失败不留半套适配器。CLI 的 `MIRRAI_ADAPTER_TRAINING_APPROVED=yes` 仍然有效（两条批准路径都算用户批准）。
 3. **启用**：回到分身设置打开「让本地适配器只参考语气」。设置页说明了这一点，并给出跳转链接。
 

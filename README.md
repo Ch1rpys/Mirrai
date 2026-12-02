@@ -289,11 +289,7 @@ jsonb 还在不在、Layer 0 那条底线还在不在。几秒钟跑完，不花
 
 ## 第三阶段路线
 
-完整的验收清单在 [`docs/roadmap-v3.md`](docs/roadmap-v3.md)——
-每一条都写了它落在哪个文件的哪个函数里，以及怎么算做完了。
-
-标答与基线在 [`docs/eval/baseline.md`](docs/eval/baseline.md)，
-人工盲测协议在 [`docs/eval/blind-test.md`](docs/eval/blind-test.md)。
+第三阶段把「像」变成了「是」：语气指纹、判别规则、分态不完美、行为画像、两遍告别信、毕业出口。这些功能都在应用里。
 
 ## 第四阶段路线
 
@@ -314,9 +310,7 @@ jsonb 还在不在、Layer 0 那条底线还在不在。几秒钟跑完，不花
 | **日常** | 没有推送、没有全局信箱、上传素材不能删、没有完整备份、搜索是全表扫 |
 | **出口** | 出口把**用户**的话带回真人了，但它的镜像——「TA 想说而没说的话」——还没有 |
 
-完整的验收清单在 [`docs/roadmap-v4.md`](docs/roadmap-v4.md)——
-每一条都写了它落在哪个文件的哪个函数里、怎么算做完了，
-以及**凭什么这么判断**（每条断言都能追到具体的文件、函数或字段）。
+
 
 ## 第五阶段路线
 
@@ -324,13 +318,13 @@ jsonb 还在不在、Layer 0 那条底线还在不在。几秒钟跑完，不花
 
 第三阶段已经有尺子、判别规则、分态不完美和行为画像。第四阶段把时间、生活、传输层散在各条轴上。第五阶段只取会改变下一句话的部分，排成可开工的顺序：先让「不像」能被指认，再拿掉所有人共用的句子，然后用 TA 自己的旧回复和这一轮的动作来生成。四倍费用的重排、按 TA 的节奏延迟和沉默，都是默认关闭的开关。
 
-做法、落点和验收在 [`docs/roadmap-v5.md`](docs/roadmap-v5.md)。
+这些做法现在都已经在应用里。
 
 ## 第六阶段
 
-第六阶段的目标只有两条：**更像 TA**，以及**功能足够多且实用**。164 条建议里，148 条已实现并有测试，14 条机器验收全部通过、但效果要真实记录才能量，2 条决定不做（B9.2 浅融合、B9.3 logit_bias/形状约束），没有未做的条目。B7.7 音色克隆已按用户决定重开（🟡：本机 Qwen3-TTS 零样本可用、Apple MLX 2.1–2.2 秒/句，云端 voice_id 与便利复刻已真跑通；仍缺真实用户外部 voice_id、Windows/Linux 安装包与真人盲评）。标 🟡 的条目，机器验收已过，但真实效果或外部资源验收还没完成（逐条见进度文件的「未验证清单」）。
+第六阶段的目标只有两条：**更像 TA**，以及**功能足够多且实用**。164 条建议里，148 条已实现并有测试，14 条机器验收全部通过、但效果要真实记录才能量，2 条决定不做（B9.2 浅融合、B9.3 logit_bias/形状约束），没有未做的条目。B7.7 音色克隆已按用户决定重开（🟡：本机 Qwen3-TTS 零样本可用、Apple MLX 2.1–2.2 秒/句，云端 voice_id 与便利复刻已真跑通；仍缺真实用户外部 voice_id、Windows/Linux 安装包与真人盲评）。标 🟡 的条目，机器验收已过，但真实效果或外部资源验收还没完成（逐条见 [undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)）。
 
-每条的落点、证据和未验证清单在 [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md)，按工作包整理的状态表在 [`docs/roadmap-v6.md`](docs/roadmap-v6.md)。
+完整的更新内容见 [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md)；还没做完、还在等真实条件验证的部分见 [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)。
 
 ### 记录库与导入
 
@@ -344,12 +338,12 @@ jsonb 还在不在、Layer 0 那条底线还在不在。几秒钟跑完，不花
 
 - ✅ 分块蒸馏：记录分块、逐块抽观察卡和事实卡、只重跑新增的块；每条结论带原话与记录 id；人设写回前后各存一版，可回看、可恢复（B1.1、B1.3、B1.7–B1.9）。
 - ✅ 记录不够时系统问一轮澄清问题，答案写回人设；语气指纹（句末标点、语气词、笑、长度、emoji、从不用的词）、指纹距离、微观规则（B1.6、B3.1、B3.2）。
-- 🟡 候选规则的质量（B3.5）与分态不完美草稿像不像本人（B3.6）：机器验收通过，但「像不像这个人」要真实记录才能判（见未验证清单）。
+- 🟡 候选规则的质量（B3.5）与分态不完美草稿像不像本人（B3.6）：机器验收通过，但「像不像这个人」要真实记录才能判（见 [undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)）。
 - ✅ 记忆带实体（人物、地点、东西）；久远且只提过一次的记忆在提示词里标「记不太清」，锚点和置顶不受影响（B6.7、B6.8）。
 - ✅ 行为和措辞的测量：按「我做了什么」抽动作、动作簇、情绪惯性、冲突剧本、雷区、收尾、多点消息、会话内起话头、延迟分桶、睡眠窗、打字节奏、怪癖、追一句、称呼史、专属词（B3.3、B3.4、B3.7、B3.8、B4.1–B4.8、B5.3–B5.7）。
-- 🟡 示范嵌入检索（B2.3）：机器验收与多轮真实语料测量都做过（离线检索 embedding≈词法、生成方向跨轮翻转、双 persona 独立盲判合并 51.1% 无信号），缺一个「按语义改写 query」的验收协议；见未验证清单。
+- 🟡 示范嵌入检索（B2.3）：机器验收与多轮真实语料测量都做过（离线检索 embedding≈词法、生成方向跨轮翻转、双 persona 独立盲判合并 51.1% 无信号），缺一个「按语义改写 query」的验收协议；见 [undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)。
 - ✅ TA 的世界：喜恶、作息与生活事件、知识边界、事实核查和重写、TA 说过的账本（B6.2、B6.3、B6.5、B6.6、B6.9）。
-- 🟡 人物表（B6.1）与知识边界规则表（B6.4）：离线缺陷已修好，但真实盲测里人物层中性、知识边界缺 ground truth；见未验证清单。
+- 🟡 人物表（B6.1）与知识边界规则表（B6.4）：离线缺陷已修好，但真实盲测里人物层中性、知识边界缺 ground truth；见 [undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)。
 - ✅ 尺子本身的几种新量法：判别器 AUC、真人盲测、逐层消融、漂移检测、多模型试镜、二选一训练重排权重（B8.1–B8.5、B8.8）。
 
 ### 生成层
@@ -388,7 +382,7 @@ jsonb 还在不在、Layer 0 那条底线还在不在。几秒钟跑完，不花
 - ✅ 出口清单：把只说在这里的话收进清单，自己决定说不说；标记「说出口了」，系统不代发（C3.3、C3.5）。
 - ✅ 排练室（只给动作层面的几种可能、不给承诺类结论）、角色互换（限时、一天一次）、措辞助手（三种改写，点「采用」才改）、读懂这一句、等待尺（C3.1、C3.2、C3.4、C3.6、C4.4）。
 - ✅ 镜子：把「我」这一侧量出来只给你看；趋势与毕业条件清单只有陈述、没有分数（C4.1、C4.3）。
-- 🟡 给咨询师或自己的可打印摘要（C4.6）：导出/打印与文字层已完成，仍需持证咨询师读一遍（见未验证清单）。
+- 🟡 给咨询师或自己的可打印摘要（C4.6）：导出/打印与文字层已完成，仍需持证咨询师读一遍（见 [undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)）。
 - ✅ 聊完之后的回访、我的日记与个人时间线；「不监视」守则做成了结构测试（C4.2、C4.5、C10.4）。
 - ✅ 见面那天与重新联系上那天，把「等 TA 回来再说」的清单拿出来（只留一行入口，不弹窗、不推送）（C3.7）。
 
@@ -553,21 +547,21 @@ Redis 是可选的：不装也能跑，限流会退回进程内计数。想让�
 
 ## 文档
 
-- [docs/open-items.md](docs/open-items.md) — 2026-10-25 的未完成项结案记录（这些都已做完；当前状态见第六阶段进度）
-- [docs/roadmap-v2.md](docs/roadmap-v2.md) — 第二阶段路线（把「用户」和「关系」变成一等公民）的验收清单
-- [docs/roadmap-v3.md](docs/roadmap-v3.md) — 第三阶段路线（把「像」变成「是」）的验收清单
-- [docs/roadmap-v4.md](docs/roadmap-v4.md) — 第四阶段路线（把「一段关系」还给它自己的时间）的缺口分析
-- [docs/roadmap-v5.md](docs/roadmap-v5.md) — 第五阶段路线（下一句先像 TA 的动作）的施工计划
-- [docs/roadmap-v6.md](docs/roadmap-v6.md) — 第六阶段路线（记录库、更像 TA、功能实用化）的状态表
+- [docs/api.md](docs/api.md) — OpenAI 兼容端点的接口，以及与真 OpenAI 的差异
 - [docs/cli.md](docs/cli.md) — 命令行（`pnpm mirrai`）的每个子命令、`--json` 与退出码
 - [docs/mcp.md](docs/mcp.md) — MCP 服务：怎么配置、五个工具、什么会被发出去
+- [docs/qq-bot.md](docs/qq-bot.md) — QQ 官方机器人通道
 - [docs/plugins.md](docs/plugins.md) — 本机插件的开关、两种插件的形状与安全说明
 - [docs/egress.md](docs/egress.md) — 这个应用会连到哪里：出站清单
-- [docs/api.md](docs/api.md) — OpenAI 兼容端点的接口，以及与真 OpenAI 的差异
 - [docs/backup.md](docs/backup.md) — 完整备份与还原
 - [docs/encryption.md](docs/encryption.md) — 数据库文字的静态加密
+- [docs/native-shells.md](docs/native-shells.md) — 手机原生外壳与系统推送
+- [docs/local-adapter.md](docs/local-adapter.md) — 本地适配器与浅融合（可选）
+- [docs/macos-build-guide.md](docs/macos-build-guide.md) / [docs/windows-build-guide.md](docs/windows-build-guide.md) — 自行构建安装包
 - [docs/product-concept.md](docs/product-concept.md) — 产品概念与设计原则
 - [docs/creation-story.md](docs/creation-story.md) — 创作背景
+- [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md) — v1.4.0 更新内容
+- [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md) — v1.4.0 还没完成、还在等真实条件验证的部分
 
 ## 路线图
 

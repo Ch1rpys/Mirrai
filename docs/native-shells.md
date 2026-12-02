@@ -9,7 +9,7 @@
 | 部分 | 在哪 | 状态 |
 |---|---|---|
 | PWA：分享进来、快捷入口 | `client/public/manifest.webmanifest`、`client/public/sw.js`、`client/src/pages/ShareInbox.tsx` | ✅ 网页侧可验（真机分享未验；**iOS 的 Safari 不支持 Web Share Target**，iPhone 上要从「文件」App 选文件，导入向导会提示） |
-| macOS 菜单栏外壳 | `scripts/macos/MirraiMenu.swift`、`scripts/build-macos-app.sh` | ✅ 本机编译过，实际菜单/快捷键见未验证清单 |
+| macOS 菜单栏外壳 | `scripts/macos/MirraiMenu.swift`、`scripts/build-macos-app.sh` | ✅ 本机编译过，实际菜单/快捷键还没在真实桌面环境验过 |
 | Windows 托盘启动器 | `scripts/windows/launcher/MainForm.cs` | 🟡 本机可用 `-p:EnableWindowsTargeting=true` 交叉编译，未在 Windows 上运行 |
 | **iPhone 外壳** | `mobile/ios/`（WKWebView + APNs） | ✅ 模拟器构建/安装/启动/桥/模拟通知（2026-11-29）；🟡 真机签名与真实 APNs 未验 |
 | **Android 外壳** | `mobile/android/`（WebView + Firebase Messaging） | ✅ 无 Firebase 配置的 debug 构建/安装/启动/桥（2026-11-29）；🟡 真机签名、真实 FCM 与通知展示未验 |
@@ -102,7 +102,7 @@
 - **真实数据**：默认不带内容的通知在锁屏上到底长什么样、会不会泄露「有消息」这个事实，由你决定是否接受。
 - **发布包**：没有 App Store / Play Store 图标、元数据、签名与上架流程，两个壳都只有 Debug 包。
 
-验的顺序：先 HTTPS 真机可达 → 再 iOS/Android 各冒烟一次（设置页能看到手机、能收到「有一条新消息」）→ 再验点开通知、预览开关与死令牌清理。验完把结果写回 `docs/exec-v6-progress.md` 的未验证清单；在那之前 C8.8 保持 🟡。
+验的顺序：先 HTTPS 真机可达 → 再 iOS/Android 各冒烟一次（设置页能看到手机、能收到「有一条新消息」）→ 再验点开通知、预览开关与死令牌清理。验完之前，这一项在发布说明里仍标着「待验证」。
 
 **本机已经验到哪一步**：2026-11-28 的实现会话只做到 `swiftc -typecheck`、`plutil -lint`、`xmllint` 和结构测试；2026-11-29 补齐了模拟器/模拟器上的真实构建、安装、启动、桥与模拟通知，逐条命令和证据路径见第九节。一句话汇总：iOS 构建/启动/桥/`simctl push` ✅，Android debug 构建/启动/桥/点击路由 ✅，真机与真实推送 ❌。
 

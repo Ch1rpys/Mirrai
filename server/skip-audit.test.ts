@@ -16,8 +16,8 @@ import path from "node:path";
  *
  * The `DATABASE_TEST_FILES` list is the code-side record of the
  * database-gated tests. Adding one means adding it here and recording
- * the new skip count in `docs/exec-v6-progress.md`; deleting one from
- * the list without deleting the file is refused.
+ * the new skip count in the change that adds it; deleting one from the
+ * list without deleting the file is refused.
  */
 
 const ROOT = path.resolve(__dirname, "..");

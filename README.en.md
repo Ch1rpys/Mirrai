@@ -48,9 +48,9 @@ Mirrai is an open-source, self-hosted AI companion that rebuilds a person's digi
 
 ## What stage six added
 
-Stage six had two goals: **sound more like them**, and **be useful enough to keep using**. Of the 164 proposals, 148 are implemented and tested, 14 pass every machine check but still need real records, real accounts or devices, or a licensed counsellor to close, and two were decided against (B9.2 shallow fusion and B9.3 logit_bias/shape constraints); nothing is left unbuilt. Voice cloning (B7.7) has been reopened by the user (🟡: local Qwen3-TTS zero-shot works, 2.1–2.2 s per sentence on Apple MLX; the cloud voice id and the convenience clone have been exercised for real; still missing a real user-provided external voice id, the Windows/Linux installer and a blind listening review). A 🟡 line means the machine checks pass, but the real effect or the external-resource acceptance is still pending (the per-item list is in the progress file).
+Stage six had two goals: **sound more like them**, and **be useful enough to keep using**. Of the 164 proposals, 148 are implemented and tested, 14 pass every machine check but still need real records, real accounts or devices, or a licensed counsellor to close, and two were decided against (B9.2 shallow fusion and B9.3 logit_bias/shape constraints); nothing is left unbuilt. Voice cloning (B7.7) has been reopened by the user (🟡: local Qwen3-TTS zero-shot works, 2.1–2.2 s per sentence on Apple MLX; the cloud voice id and the convenience clone have been exercised for real; still missing a real user-provided external voice id, the Windows/Linux installer and a blind listening review). A 🟡 line means the machine checks pass, but the real effect or the external-resource acceptance is still pending (the per-item list is in [undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)).
 
-Per-item evidence lives in [`docs/exec-v6-progress.md`](docs/exec-v6-progress.md); the per-work-package status table is [`docs/roadmap-v6.md`](docs/roadmap-v6.md).
+The full list of updates is in [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md); what is still unfinished or waiting on real conditions is in [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md).
 
 **Records and import**
 
@@ -310,17 +310,21 @@ an empty database — use `db:push` there.
 
 ## Documentation
 
-- [docs/roadmap-v2.md](docs/roadmap-v2.md) — the acceptance checklist for the second stage (making the *user* and the *relationship* first-class citizens)
-- [docs/roadmap-v4.md](docs/roadmap-v4.md) — the gap analysis for the fourth stage (giving a relationship its own time)
-- [docs/roadmap-v5.md](docs/roadmap-v5.md) — the construction plan for the fifth stage (the next line should match what they would *do*)
-- [docs/roadmap-v6.md](docs/roadmap-v6.md) — the status table for the sixth stage (one record table, sounding more like them, useful features)
+- [docs/api.md](docs/api.md) — the OpenAI-compatible endpoint and how it differs from OpenAI
 - [docs/cli.md](docs/cli.md) — the command line: every subcommand, `--json`, exit codes
 - [docs/mcp.md](docs/mcp.md) — the MCP server: setup, five tools, what leaves the machine
+- [docs/qq-bot.md](docs/qq-bot.md) — the official QQ bot channel
 - [docs/plugins.md](docs/plugins.md) — local plugins: the switch, the two plugin shapes, and safety
 - [docs/egress.md](docs/egress.md) — everything the app connects to
-- [docs/open-items.md](docs/open-items.md) — the 2026-10-25 closure record for what used to be unfinished (all done now; current status in the stage-six progress file)
+- [docs/backup.md](docs/backup.md) — complete backup and restore
+- [docs/encryption.md](docs/encryption.md) — encryption at rest for database text
+- [docs/native-shells.md](docs/native-shells.md) — the native phone shells and system push
+- [docs/local-adapter.md](docs/local-adapter.md) — the optional local adapter
+- [docs/macos-build-guide.md](docs/macos-build-guide.md) / [docs/windows-build-guide.md](docs/windows-build-guide.md) — building the installers yourself
 - [docs/product-concept.md](docs/product-concept.md) — the product concept and its principles
 - [docs/creation-story.md](docs/creation-story.md) — the story behind it (in Chinese)
+- [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md) — what v1.4.0 changes
+- [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md) — what v1.4.0 still leaves unfinished or waiting on real conditions
 
 ## Roadmap
 

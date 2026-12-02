@@ -9,9 +9,8 @@
  *
  * The measurements here are deliberately computable without a human in
  * the loop, because a ruler that needs a person to operate is a ruler
- * nobody reaches for. There is also a blind protocol for the humans
- * (`docs/eval/blind-test.md`), but this file is what runs on every
- * change.
+ * nobody reaches for. There is also a blind protocol for humans, but
+ * this file is what runs on every change.
  *
  * Four numbers, because four different things can go wrong:
  *

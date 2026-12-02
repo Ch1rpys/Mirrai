@@ -33,13 +33,11 @@ const AMBIENT = new Set([
 ]);
 
 /**
- * WP18's P18.1 requires every variable the handbook's appendix B added to
- * be in `.env.example`. Some of them are read through a helper that takes
- * the name as an argument (`readLimit("MAX_IMPORT_BYTES", …)`), so the
+ * Every environment variable the app reads should be documented in
+ * `.env.example`. Some of them are read through a helper that takes the
+ * name as an argument (`readLimit("MAX_IMPORT_BYTES", …)`), so the
  * literal `process.env.NAME` scan below cannot see them; this list keeps
  * them honest.
- *
- * Source: docs/exec-v6.md appendix B.
  */
 const APPENDIX_B = [
   "MAX_IMPORT_BYTES",
