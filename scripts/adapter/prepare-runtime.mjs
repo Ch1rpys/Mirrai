@@ -797,8 +797,20 @@ async function ensurePython(plan, options) {
       timeoutMs: TIMEOUTS.pythonInstall,
       label: `uv python install ${plan.pythonVersion}`,
     });
-    python = findPython(plan.pythonRoot, plan.platform);
   }
+  // uv also leaves an alias such as
+  // `cpython-3.12-macos-aarch64-none -> /build/path/cpython-3.12.10-...`.
+  // It is an absolute symlink, and a macOS app bundle cannot contain one:
+  // `codesign --verify --deep` reports "invalid destination for symbolic
+  // link in bundle", and the link would dangle after the app moves. The
+  // real versioned directory stays.
+  for (const entry of readdirSync(plan.pythonRoot)) {
+    const entryPath = path.join(plan.pythonRoot, entry);
+    if (entry.startsWith("cpython-") && lstatSync(entryPath).isSymbolicLink()) {
+      rmSync(entryPath, { force: true });
+    }
+  }
+  python = findPython(plan.pythonRoot, plan.platform);
   if (!python) {
     fail(`uv finished, but no Python executable was found under ${plan.pythonRoot}.`);
   }
