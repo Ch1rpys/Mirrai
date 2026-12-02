@@ -118,7 +118,10 @@ function main() {
   const pythonPath = path.join(out, "python", python);
 
   console.log("[voice-runtime] creating the virtualenv…");
-  run("uv", ["venv", "--python", options.python, path.join(out, "python")]);
+  // `--copies` keeps the interpreter inside the bundle. uv otherwise
+  // symlinks to its managed Python in ~/.local/share/uv, and a macOS bundle
+  // with a symlink out of the app is rejected by `codesign --verify --deep`.
+  run("uv", ["venv", "--python", options.python, "--copies", path.join(out, "python")]);
   console.log("[voice-runtime] installing the inference packages…");
   run("uv", [
     "pip",

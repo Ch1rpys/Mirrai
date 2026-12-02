@@ -375,15 +375,18 @@ if (-not $SkipAdapterRuntime) {
     } finally {
         Pop-Location
     }
-    if ($LASTEXITCODE -ne 0) {
-        Die "The local voice runtime could not be prepared. Rerun with -SkipAdapterRuntime to ship without it."
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $VoiceRuntimeDir "runtime.json"))) {
+        # Local voice cloning is macOS-only for now: the Python package
+        # (qwen-tts) has no Windows distribution at this version. The app
+        # falls back to cloud voice and works normally; do not fail the
+        # whole Windows installer over an optional runtime.
+        Write-Warning "The local voice runtime could not be prepared; the Windows bundle ships without it. Cloud voice cloning is unaffected."
+        if (Test-Path $VoiceRuntimeDir) { Remove-Item -Recurse -Force $VoiceRuntimeDir }
+    } else {
+        $VoiceRuntimeBytes = (Get-ChildItem -Path $VoiceRuntimeDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
+        if (-not $VoiceRuntimeBytes) { $VoiceRuntimeBytes = 0 }
+        Log "Voice runtime: $([math]::Round($VoiceRuntimeBytes / 1GB, 2)) GB (inside the bundle)."
     }
-    if (-not (Test-Path (Join-Path $VoiceRuntimeDir "runtime.json"))) {
-        Die "The voice runtime was prepared but runtime.json is missing; refusing to package a broken runtime."
-    }
-    $VoiceRuntimeBytes = (Get-ChildItem -Path $VoiceRuntimeDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
-    if (-not $VoiceRuntimeBytes) { $VoiceRuntimeBytes = 0 }
-    Log "Voice runtime: $([math]::Round($VoiceRuntimeBytes / 1GB, 2)) GB (inside the bundle)."
 }
 
 $readme = @"
