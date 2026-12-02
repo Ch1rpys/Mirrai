@@ -58,7 +58,7 @@ Stage six made two things shippable: **sound more like them**, and **be useful e
 - Farewell and daily use: time capsules, the taper, sealing, the memory book, memorial mode and family sharing; backup and restore, app lock, encryption at rest, push, channels, MCP / CLI / plugins / group chat.
 - The optional local model: the tone reference is generated on your own machine, off by default. Setup and limits are in [docs/local-adapter.md](docs/local-adapter.md).
 
-The full release notes are in [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md) (Chinese); what is still unfinished or waiting on real conditions is in [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md).
+The full release notes are in [docs/releases/v1.4.0.md](docs/releases/v1.4.0.md) (Chinese); what is still unfinished or waiting on real conditions is in [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md).
 
 ## Quick start
 
@@ -248,7 +248,7 @@ an empty database — use `db:push` there.
 - [docs/macos-build-guide.md](docs/macos-build-guide.md) / [docs/windows-build-guide.md](docs/windows-build-guide.md) — building the installers yourself
 - [docs/product-concept.md](docs/product-concept.md) — the product concept and its principles
 - [docs/creation-story.md](docs/creation-story.md) — the story behind it (in Chinese)
-- [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md) — what v1.4.0 changes
+- [docs/releases/v1.4.0.md](docs/releases/v1.4.0.md) — what v1.4.0 changes
 - [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md) — what v1.4.0 still leaves unfinished or waiting on real conditions
 
 ## Roadmap

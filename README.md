@@ -332,7 +332,7 @@ jsonb 还在不在、Layer 0 那条底线还在不在。几秒钟跑完，不花
 - 告别与日常：时间胶囊、减量、封存、纪念册、悼念模式、家人共用；备份还原、应用锁、静态加密、推送、通道、MCP / CLI / 插件 / 群聊。
 - 可选的本地模型：让 TA 的语气参考在你自己的机器上生成，默认关；配置与限制见 [本地适配器文档](docs/local-adapter.md)。
 
-完整的更新内容见 [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md)；还没做完、还在等真实条件的部分见 [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)。
+完整的更新内容见 [docs/releases/v1.4.0.md](docs/releases/v1.4.0.md)；还没做完、还在等真实条件的部分见 [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md)。
 
 ## 与同类产品对比
 
@@ -477,7 +477,7 @@ Redis 是可选的：不装也能跑，限流会退回进程内计数。想让�
 - [docs/macos-build-guide.md](docs/macos-build-guide.md) / [docs/windows-build-guide.md](docs/windows-build-guide.md) — 自行构建安装包
 - [docs/product-concept.md](docs/product-concept.md) — 产品概念与设计原则
 - [docs/creation-story.md](docs/creation-story.md) — 创作背景
-- [docs/releases/v1.4.0-draft.md](docs/releases/v1.4.0-draft.md) — v1.4.0 更新内容
+- [docs/releases/v1.4.0.md](docs/releases/v1.4.0.md) — v1.4.0 更新内容
 - [docs/releases/undone-v1.4.0.md](docs/releases/undone-v1.4.0.md) — v1.4.0 还没完成、还在等真实条件验证的部分
 
 ## 路线图

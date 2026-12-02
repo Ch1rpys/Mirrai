@@ -40,7 +40,7 @@ export default defineConfig({
       { text: "命令行", link: "/cli" },
       { text: "MCP", link: "/mcp" },
       { text: "出站清单", link: "/egress" },
-      { text: "发布说明", link: "/releases/v1.4.0-draft" },
+      { text: "发布说明", link: "/releases/v1.4.0" },
     ],
     sidebar: [
       {
@@ -75,7 +75,7 @@ export default defineConfig({
       {
         text: "发布说明",
         items: [
-          { text: "v1.4.0（当前）", link: "/releases/v1.4.0-draft" },
+          { text: "v1.4.0（当前）", link: "/releases/v1.4.0" },
           { text: "v1.4.0 还没完成的部分", link: "/releases/undone-v1.4.0" },
           { text: "v1.3.0", link: "/releases/v1.3.0" },
           { text: "v1.2.0", link: "/releases/v1.2.0" },
