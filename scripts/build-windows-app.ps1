@@ -363,6 +363,12 @@ if ($SkipAdapterRuntime) {
 if (-not $SkipAdapterRuntime) {
     Log "Preparing the local voice runtime (Qwen3-TTS; Python + inference packages)..."
     $VoiceRuntimeDir = Join-Path $DistDir "voice-runtime"
+    # The voice runtime build uses the uv.exe the adapter-runtime step just
+    # downloaded, so it does not assume uv is on this machine's PATH.
+    $AdapterUvDir = Join-Path $DistDir "adapter-runtime\bin"
+    if (Test-Path (Join-Path $AdapterUvDir "uv.exe")) {
+        $env:PATH = "$AdapterUvDir;$env:PATH"
+    }
     Push-Location $ProjectDir
     try {
         & node "scripts\voice\prepare-runtime.mjs" --platform win32-x64 --out "$VoiceRuntimeDir" --mirror $AdapterRuntimeMirror

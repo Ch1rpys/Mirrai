@@ -445,6 +445,9 @@ elif [ "$NODE_ARCH" != "arm64" ]; then
   log "NOTE: the bundled voice runtime is built for Apple Silicon; this is an ${NODE_ARCH} build, so it is skipped."
 else
   log "Preparing the local voice runtime (Qwen3-TTS; Python and inference packages are downloaded now)..."
+  # The voice runtime build uses the same uv binary the adapter-runtime step
+  # just downloaded, so it does not assume uv is on this machine's PATH.
+  export PATH="$RESOURCES/adapter-runtime/bin:$PATH"
   node "$PROJECT_DIR/scripts/voice/prepare-runtime.mjs" \
     --platform darwin-arm64 \
     --out "$RESOURCES/voice-runtime" \
