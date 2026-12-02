@@ -26,6 +26,7 @@ import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -119,9 +120,19 @@ function main() {
   const pythonBase = path.join(out, "python-base");
   console.log("[voice-runtime] installing a standalone Python…");
   run("uv", ["python", "install", "--install-dir", pythonBase, options.python]);
-  const cpythonDir = readdirSync(pythonBase)
-    .filter((entry) => entry.startsWith("cpython-"))
-    .sort()[0];
+  // uv also drops an alias such as `cpython-3.12-macos-aarch64-none ->
+  // cpython-3.12.16-...`, and that alias is an *absolute* symlink to the
+  // build path. Inside an app bundle macOS rejects it, and after the app
+  // moves it would dangle. Pick the real directory and remove the aliases.
+  const cpythonEntries = readdirSync(pythonBase).filter((entry) => entry.startsWith("cpython-"));
+  for (const entry of cpythonEntries) {
+    const entryPath = path.join(pythonBase, entry);
+    if (lstatSync(entryPath).isSymbolicLink()) rmSync(entryPath, { force: true });
+  }
+  const cpythonDir = cpythonEntries
+    .filter((entry) => existsSync(path.join(pythonBase, entry)))
+    .sort()
+    .find((entry) => lstatSync(path.join(pythonBase, entry)).isDirectory());
   if (!cpythonDir) throw new Error(`uv did not install a Python into ${pythonBase}`);
   const basePython = path.join(
     pythonBase,
