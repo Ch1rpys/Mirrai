@@ -70,6 +70,23 @@ registry.registerFactory(
 );
 
 registry.registerFactory(
+  "OpenDesignGo",
+  (cfg) =>
+    new OpenAIProvider(
+      "OpenDesignGo",
+      cfg.apiKey ?? "",
+      cfg.baseUrl ?? "https://amr-link.open-design.ai/v1",
+      cfg.model ?? "deepseek-v4.1-flash",
+      cfg.systemMessage,
+    ),
+  {
+    apiKey: ENV.openDesignGoApiKey,
+    baseUrl: ENV.openDesignGoBaseUrl,
+    model: ENV.openDesignGoModel,
+  },
+);
+
+registry.registerFactory(
   "Kimi",
   (cfg) =>
     new OpenAIProvider(

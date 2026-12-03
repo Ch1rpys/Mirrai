@@ -203,6 +203,10 @@ export const ENV = {
   cheaperInferenceBaseUrl: process.env.CHEAPER_INFERENCE_BASE_URL ?? "https://api.cheaperinference.com/v1",
   cheaperInferenceModel: process.env.CHEAPER_INFERENCE_MODEL ?? "gpt-5.4-mini",
 
+  openDesignGoApiKey: process.env.OPENDESIGN_GO_API_KEY ?? "",
+  openDesignGoBaseUrl: process.env.OPENDESIGN_GO_BASE_URL ?? "https://amr-link.open-design.ai/v1",
+  openDesignGoModel: process.env.OPENDESIGN_GO_MODEL ?? "deepseek-v4.1-flash",
+
   deepseekApiKey: process.env.DEEPSEEK_API_KEY ?? "",
   deepseekBaseUrl: process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/v1",
   deepseekModel: process.env.DEEPSEEK_MODEL ?? "deepseek-chat",
