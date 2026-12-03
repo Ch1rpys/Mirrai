@@ -267,19 +267,38 @@ bundle_binaries "$PG_DEST"
 
 # ─── Step 3c: ICU data ─────────────────────────────────────────────────────
 # The ICU data library is loaded with dlopen rather than linked, so the
-# dependency walk above never sees it.
-for icudir in "$(brew --prefix icu4c@78 2>/dev/null)/lib" "$(brew --prefix icu4c 2>/dev/null)/lib"; do
-  [ -d "$icudir" ] || continue
-  for f in "$icudir"/libicudata*.dylib; do
-    [ -f "$f" ] || continue
-    libname=$(basename "$f")
-    if [ ! -f "$PG_DEST/lib/$libname" ]; then
-      cp "$f" "$PG_DEST/lib/"
-      chmod +w "$PG_DEST/lib/$libname"
-      log "Copied ICU data: $libname"
-    fi
+# dependency walk above never sees it. The data library's major version must
+# match the libicuuc/libicui18n that were just copied: a Homebrew PostgreSQL
+# bottle can be built against a newer icu4c than the default `icu4c` formula
+# (16.16 linked 79 while `brew --prefix icu4c` was 78), and copying whatever
+# `icu4c` happens to be installed produces an app that cannot start.
+rm -f "$PG_DEST"/lib/libicudata.*.dylib
+for icuuc in "$PG_DEST"/lib/libicuuc.*.dylib; do
+  [ -f "$icuuc" ] || continue
+  icuver=$(basename "$icuuc" | sed -E 's/^libicuuc\.([0-9]+)\.dylib$/\1/')
+  [ -n "$icuver" ] || continue
+  data_found=""
+  for prefix in \
+    "$(brew --prefix "icu4c@$icuver" 2>/dev/null || true)" \
+    "$(brew --prefix icu4c 2>/dev/null || true)" \
+    "/opt/homebrew/opt/icu4c@$icuver" \
+    "/opt/homebrew/opt/icu4c" \
+    "/usr/local/opt/icu4c@$icuver" \
+    "/usr/local/opt/icu4c"; do
+    [ -n "$prefix" ] || continue
+    for f in "$prefix/lib/libicudata.$icuver"*.dylib "$prefix/lib/libicudata.$icuver.dylib"; do
+      [ -f "$f" ] || continue
+      data_found="$f"
+      break 2
+    done
   done
-  break
+  [ -n "$data_found" ] || die "ICU data for libicuuc.$icuver was not found."
+  target="$PG_DEST/lib/libicudata.$icuver.dylib"
+  if [ ! -f "$target" ]; then
+    cp "$data_found" "$target"
+    chmod +w "$target"
+    log "Copied ICU data ($icuver): $(basename "$data_found")"
+  fi
 done
 
 log "PostgreSQL binaries ready."

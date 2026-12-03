@@ -54,6 +54,21 @@ jobs:
       - name: Build the DMG
         run: bash scripts/build-macos-app.sh
 
+      - name: Smoke-test the bundled PostgreSQL
+        # The app's database binary is the first thing a new install needs.
+        # A missing ICU data library (dlopen'd, so `otool -L` does not show
+        # it) produced a DMG whose PostgreSQL died on launch; this runs the
+        # same initdb/start/stop sequence before the disk image is attached.
+        run: |
+          APP="build-macos/Mirrai.app"
+          "$APP/Contents/Resources/pgsql/bin/postgres" --version
+          DATA=$(mktemp -d)
+          "$APP/Contents/Resources/pgsql/bin/initdb" -D "$DATA" -U mirrai -A trust --encoding=UTF8 --locale=C > /dev/null
+          "$APP/Contents/Resources/pgsql/bin/pg_ctl" -D "$DATA" -o "-p 55433 -k /tmp" -l "$DATA/pg.log" start > /dev/null
+          "$APP/Contents/Resources/pgsql/bin/pg_isready" -h localhost -p 55433
+          "$APP/Contents/Resources/pgsql/bin/pg_ctl" -D "$DATA" -m fast stop > /dev/null
+          rm -rf "$DATA"
+
       - name: Attach the DMG to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

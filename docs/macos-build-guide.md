@@ -93,7 +93,7 @@ https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-arm64.tar.gz
 
 **共享库**：递归收集所有 Homebrew 路径的 dylib 依赖（最多 5 轮迭代扫描 bin/* 和 lib/*.dylib）。
 
-**ICU 数据库**：`libicudata.78.dylib` 通过 dlopen 加载，`otool -L` 看不到，必须从 `brew --prefix icu4c@78` 显式复制。
+**ICU 数据库**：`libicudata.<N>.dylib` 通过 dlopen 加载，`otool -L` 看不到。`<N>` 必须与 `libicuuc.<N>.dylib` / `libicui18n.<N>.dylib` 的主版本一致，不能假定默认 `icu4c` 公式就是那个版本；构建脚本从 `brew --prefix icu4c@<N>`（或 `/opt/homebrew/opt/icu4c@<N>`）复制对应的 data 库。
 
 **share 文件**：initdb 需要 `postgresql@16/share/` 下的配置模板。
 
@@ -192,7 +192,7 @@ DMG 内含 `Mirrai.app`、`Applications` 快捷方式、`README.txt`。
 
 ### 缺少 libicudata
 
-PostgreSQL 通过 `dlopen` 加载 ICU 数据库，`otool -L` 不会列出这个依赖。如果只靠 otool 收集依赖会遗漏它。**必须从 `brew --prefix icu4c@78` 显式复制 `libicudata*.dylib`。**
+PostgreSQL 通过 `dlopen` 加载 ICU 数据库，`otool -L` 不会列出这个依赖。如果只靠 otool 收集依赖会遗漏它。**必须复制与 `libicuuc` 主版本一致的 `libicudata.<N>.dylib`；Homebrew PostgreSQL 16.16 链接的是 ICU 79，而默认 `icu4c` 可能是 78。**
 
 ### dylib 的传递依赖
 
