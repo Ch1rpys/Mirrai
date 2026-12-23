@@ -43,6 +43,27 @@ function toOpenAIToolChoice(options?: LLMOptions): unknown {
   return { type: "function", function: { name: choice.name } };
 }
 
+/**
+ * Whether an OpenAI model expects `max_completion_tokens` instead of
+ * `max_tokens` (o-series reasoning models, GPT-4.1+, GPT-5+).
+ *
+ * Scoped to OpenAI itself (`name === "OpenAI"` or `api.openai.com`) so
+ * third-party OpenAI-compatible endpoints keep sending `max_tokens` unless
+ * they explicitly ask for `max_completion_tokens`.
+ */
+function usesMaxCompletionTokens(providerName: string, baseUrl: string, model: string): boolean {
+  const isOpenAI =
+    providerName === "OpenAI" || /(?:^|\/\/|\.)openai\.com(?:\/|$)/i.test(baseUrl);
+  if (!isOpenAI) return false;
+  return /^(?:o[134](?:-|$)|gpt-4\.1(?:-|$)|gpt-5(?:-|$))/i.test(model.trim());
+}
+
+function isMaxTokensUnsupportedError(status: number, errText: string): boolean {
+  if (status !== 400) return false;
+  const lower = errText.toLowerCase();
+  return lower.includes("max_tokens") && lower.includes("max_completion_tokens");
+}
+
 export class OpenAIProvider implements LLMProvider {
   constructor(
     public name: string,
@@ -121,11 +142,19 @@ export class OpenAIProvider implements LLMProvider {
     });
   }
 
-  private buildBody(messages: LLMMessage[], options: LLMOptions | undefined, stream: boolean) {
+  private buildBody(
+    messages: LLMMessage[],
+    options: LLMOptions | undefined,
+    stream: boolean,
+    useMaxCompletionTokens: boolean,
+  ) {
+    const maxTokens = options?.maxTokens ?? 4096;
     const body: Record<string, unknown> = {
       model: this.model,
       messages: this.wireMessages(messages),
-      max_tokens: options?.maxTokens ?? 4096,
+      ...(useMaxCompletionTokens
+        ? { max_completion_tokens: maxTokens }
+        : { max_tokens: maxTokens }),
       temperature: options?.temperature ?? 0.7,
     };
     if (options?.topP != null) body.top_p = options.topP;
@@ -207,24 +236,45 @@ export class OpenAIProvider implements LLMProvider {
     }
   }
 
+  private async postChat(
+    url: string,
+    messages: LLMMessage[],
+    options: LLMOptions | undefined,
+    stream: boolean,
+  ): Promise<Response> {
+    const headers = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${this.apiKey}`,
+    };
+    const sentMaxCompletionTokens = usesMaxCompletionTokens(this.name, this.baseUrl, this.model);
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: this.buildBody(messages, options, stream, sentMaxCompletionTokens),
+      signal: options?.signal,
+    });
+    if (response.ok) return response;
+
+    const err = await response.text();
+    if (!sentMaxCompletionTokens && isMaxTokensUnsupportedError(response.status, err)) {
+      const retry = await fetch(url, {
+        method: "POST",
+        headers,
+        body: this.buildBody(messages, options, stream, true),
+        signal: options?.signal,
+      });
+      if (retry.ok) return retry;
+      const retryErr = await retry.text();
+      throw new Error(`[${this.name}] LLM error ${retry.status}: ${retryErr}`);
+    }
+    throw new Error(`[${this.name}] LLM error ${response.status}: ${err}`);
+  }
+
   async invoke(messages: LLMMessage[], options?: LLMOptions): Promise<string> {
     const url = `${this.baseUrl.replace(/\/+$/, "")}/chat/completions`;
     // A failed call must not leave the previous call's tools behind.
     this.lastToolCalls = null;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: this.buildBody(messages, options, false),
-      signal: options?.signal,
-    });
-
-    if (!response.ok) {
-      const err = await response.text();
-      throw new Error(`[${this.name}] LLM error ${response.status}: ${err}`);
-    }
+    const response = await this.postChat(url, messages, options, false);
 
     const data = await response.json();
     /**
@@ -289,20 +339,7 @@ export class OpenAIProvider implements LLMProvider {
   async *stream(messages: LLMMessage[], options?: LLMOptions): AsyncGenerator<{ text: string }> {
     const url = `${this.baseUrl.replace(/\/+$/, "")}/chat/completions`;
     this.lastToolCalls = null;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: this.buildBody(messages, options, true),
-      signal: options?.signal,
-    });
-
-    if (!response.ok) {
-      const err = await response.text();
-      throw new Error(`[${this.name}] LLM error ${response.status}: ${err}`);
-    }
+    const response = await this.postChat(url, messages, options, true);
 
     for await (const payload of parseSSEData(response)) {
       if (payload === "[DONE]") return;

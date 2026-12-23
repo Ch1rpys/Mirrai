@@ -19,6 +19,10 @@
 
 Mirrai is an open-source, self-hosted AI companion that rebuilds a person's digital persona from real chat history — their tone, their habits, even the moments they go cold. Your records and uploads stay on your machine, 12 LLM providers plug in out of the box, and it ships with something no other companion product has: a **graduation mechanism** — designed not to keep you, but to help you say goodbye.
 
+[![Try Mirrai online](https://socialistic.ai/api/embed/mirrai-5f4a9f?lang=en)](https://socialistic.ai/en/skill/mirrai-5f4a9f?utm_source=github&utm_medium=readme&utm_campaign=20261213-recent-fortune-companion-apps&utm_content=badge)
+
+Want to see how it works before setting up Docker, Node.js, and PostgreSQL locally? You can [try Mirrai persona distillation and companion chat online](https://socialistic.ai/en/skill/mirrai-5f4a9f?utm_source=github&utm_medium=readme&utm_campaign=20261213-recent-fortune-companion-apps&utm_content=hyperlink) right in your browser (exported persona packs, farewell letters, and memory exports persist via Artifacts; for private real-world logs, self-hosting locally below keeps everything on your own machine).
+
 > ⚠️ The app UI is Chinese-first: Simplified Chinese, plus a machine-converted Traditional Chinese interface. Full localisation into other languages is on the [roadmap](#roadmap). English-speaking users can still set it up, the landing page is bilingual, and the emotion trigger words have English versions.
 
 ## Why Mirrai is different

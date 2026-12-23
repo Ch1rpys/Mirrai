@@ -21,6 +21,10 @@
 
 记录与素材存在本机，12 家 LLM 提供商即插即用，还有一个同类产品没有的东西：**毕业机制** — 它不是让你留下，是帮你好好告别。
 
+[![在线试用 Mirrai](https://socialistic.ai/api/embed/mirrai-5f4a9f?lang=zh)](https://socialistic.ai/zh/skill/mirrai-5f4a9f?utm_source=github&utm_medium=readme&utm_campaign=20261213-recent-fortune-companion-apps&utm_content=badge)
+
+不想先装 Docker、Node.js 或 PostgreSQL？可以先在浏览器里[在线体验 Mirrai 人格蒸馏与分身对话](https://socialistic.ai/zh/skill/mirrai-5f4a9f?utm_source=github&utm_medium=readme&utm_campaign=20261213-recent-fortune-companion-apps&utm_content=hyperlink)（生成的数字人格包、告别信和记忆导出可通过 Artifacts 跨会话保留；日常使用真实私人记录仍建议按下方步骤部署在本机）。
+
 ---
 
 ## 目录
